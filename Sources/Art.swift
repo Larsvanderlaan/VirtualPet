@@ -54,6 +54,9 @@ struct PuppyArt {
             case .sheepdog:
                 return Look(fur: 0x8995A4, dark: 0x687788, light: 0xFAF1E8,
                             width: 74, depth: 34, legs: 13, head: 1.02, muzzle: 23)
+            case .dachshund:
+                return Look(fur: 0x503D38, dark: 0x3B2621, light: 0xDF9449,
+                            width: 91, depth: 28, legs: 7, head: 0.83, muzzle: 33)
             case .boxer:
                 return Look(fur: 0xC68143, dark: 0x764729, light: 0xF5E2C7,
                             width: 69, depth: 30, legs: 22, head: 1, muzzle: 24, neck: 6)
@@ -223,6 +226,7 @@ struct PuppyArt {
         case .corgi: return puppy ? CGPoint(x: 130, y: 144) : CGPoint(x: 135, y: 140)
         case .pug: return puppy ? CGPoint(x: 126, y: 144) : CGPoint(x: 133, y: 138)
         case .boxer: return puppy ? CGPoint(x: 145, y: 143) : CGPoint(x: 146, y: 124)
+        case .dachshund: return puppy ? CGPoint(x: 150, y: 157) : CGPoint(x: 160, y: 153)
         case .cat: return .zero
         }
     }
@@ -272,7 +276,7 @@ struct PuppyArt {
         let bark = pose == .bark && time != 1 ? DogSprites.barkPulse(at: phase) : 0
         let running = [.run, .carryRun, .boneRun, .tailChase].contains(pose)
         let bounce: CGFloat = pose == .play || pose == .pounce ? CGFloat(sin(.pi * phase)) * 6
-            : running ? abs(CGFloat(sin(time * 22))) * 2 : bark * 1.8
+            : running && breed != .dachshund ? abs(CGFloat(sin(time * 22))) * 2 : bark * 1.8
         let rotation = CGFloat(phase * .pi * 4)
         let spin: CGFloat = [.spin, .tailChase].contains(pose) ? cos(rotation) : 1
         let direction = spin < 0 ? -facing : facing
@@ -314,15 +318,20 @@ struct PuppyArt {
                 motionArt = sprites.barkArt(at: phase, reduced: time == 1)
             } else if pose == .walk, let walkStep, time != 1 {
                 motionArt = sprites.footwork(frame, cycle: walkStep)
+            } else if running && time != 1 && breed == .dachshund {
+                let carrying = holdsLetter || pose == .carryRun || pose == .boneRun
+                motionArt = sprites.dachshundRun(cycle: walkStep ?? time * 3.7, carrying: carrying)
             } else {
                 motionArt = tugArt
             }
-            let image = art?.image ?? motionArt ?? sprites.art(for: frame, pose: pose, time: time, bite: time == 1 ? 0 : bite)
+            let tuck = rest?.curlStep.flatMap(sprites.curlArt)
+            let image = art?.image ?? tuck ?? motionArt ?? sprites.art(for: frame, pose: pose, time: time, bite: time == 1 ? 0 : bite)
             c.draw(image, in: CGRect(x: -48, y: 0, width: 96, height: 96))
             if wardrobe.sweater || wardrobe.hat {
                 c.translateBy(x: -48, y: 96)
                 c.scaleBy(x: 0.5, y: -0.5)
-                DogClothes.draw(wardrobe, for: sprites, breed: breed, stage: stage, frame: frame, sleepArt: art, in: c)
+                DogClothes.draw(wardrobe, for: sprites, breed: breed, stage: stage, frame: frame, sleepArt: art,
+                                motionArt: breed == .dachshund ? tuck ?? motionArt : nil, in: c)
             }
             if opacity < 1 { c.endTransparencyLayer() }
             c.restoreGState()
@@ -759,8 +768,8 @@ struct PuppyArt {
         case .yorkie:
             yorkieFace(c, look: look, closed: closed, eye: eye)
             nose = CGPoint(x: 17, y: -1.5)
-        case .lab, .goldenRetriever, .boxer:
-            retrieverFace(c, look: look, blocky: breed != .goldenRetriever, closed: closed, eye: eye)
+        case .lab, .goldenRetriever, .boxer, .dachshund:
+            retrieverFace(c, look: look, blocky: breed == .lab || breed == .boxer, closed: closed, eye: eye)
             nose = CGPoint(x: look.muzzle - 3, y: 0)
         case .australianShepherd:
             shepherdFace(c, look: look, closed: closed, eye: eye)
