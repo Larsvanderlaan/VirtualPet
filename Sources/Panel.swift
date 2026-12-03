@@ -392,7 +392,7 @@ struct CarePanel: View {
                 case .fetch: Text("\(app.pet.name) is fetching the ball.")
                 case .cursor: Text("Move your pointer and \(app.pet.name) will chase it.")
                 case .tug:
-                    Text("Swing the rope near your dog. Give \(app.pet.objectPronoun) slack and \(app.pet.subjectPronoun) will pull it tight.")
+                    Text("Swing the rope near your dog or hold it just above \(app.pet.objectPronoun) for a jump. Give it a firm pull to win it back.")
                 case .bone: Text("\(app.pet.name) is enjoying a bone.")
                 }
             } else if app.aimingFetch {

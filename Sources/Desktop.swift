@@ -270,7 +270,7 @@ final class DogWindow {
         let door = house ? DogHouse(breed: canvas.breed, stage: canvas.stage).doorBounds : .null
         let clickRect = house ? NSRect(x: x + door.minX, y: floor + 11 - door.maxY, width: door.width, height: door.height)
             : inBed ? NSRect(x: x - 55, y: floor + 3, width: 110, height: 53)
-            : NSRect(x: x - 51, y: floor + 8, width: 102, height: petHeight)
+            : NSRect(x: x - 51, y: floor + 8 + (canvas.tugStance?.lift ?? 0), width: 102, height: petHeight)
         let interactive = canvas.click != nil && clickRect.contains(mouse)
         if window.ignoresMouseEvents == interactive { window.ignoresMouseEvents = !interactive }
 
@@ -969,7 +969,7 @@ final class Desktop {
     func playTug() {
         guard canStartSoloPlay else { return }
         approachingLedge = nil
-        start(.tug(TugRound(startX: home.x, startsAt: now)), kind: .tug)
+        start(.tug(TugRound(startX: home.x, startsAt: now, playfulness: pet.traits.playful)), kind: .tug)
         home.act(.idle, for: 0.3, now: now)
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { startClock(framesPerSecond: 60) }
     }
@@ -1012,6 +1012,8 @@ final class Desktop {
         playEffort = 0
         home.canvas.tugShift = 0
         home.canvas.tugStep = nil
+        home.canvas.tugStance = nil
+        home.canvas.tugResting = false
         rope.clear()
         ball.clear()
         nextWalk = now + 5
@@ -1024,7 +1026,7 @@ final class Desktop {
 
     private func stepGame(on screen: NSScreen, floor: CGFloat, at timestamp: Double, delta: Double) {
         guard let game else { return }
-        if [.run, .carryRun, .tug].contains(home.canvas.pose) { playEffort += delta }
+        if [.run, .carryRun].contains(home.canvas.pose) { playEffort += delta }
         switch game {
         case .fetch(let round):
             switch round.next(ballFlying: ball.flying, dogMoving: home.target != nil) {
@@ -1071,19 +1073,22 @@ final class Desktop {
         if let homeFloor, homeFloor > floor + 1 { return }
         var round = round
         let canvas = home.canvas
-        let muzzle = PuppyArt.tugMuzzle(breed: canvas.breed, stage: canvas.stage, in: canvas.artBounds)
+        let dog = PuppyArt.tugDog(breed: canvas.breed, stage: canvas.stage, in: canvas.artBounds)
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let visible = screen.visibleFrame
         round.advance(pointer: NSEvent.mouseLocation, floor: floor, visible: visible,
                       dogLimits: point(0, on: screen)...point(1, on: screen),
-                      muzzle: muzzle, delta: delta, reducedMotion: reduced)
+                      dog: dog, delta: delta, reducedMotion: reduced)
+        if round.gripping || round.stance.lift > 0 { playEffort += delta }
         canvas.facing = round.facing
-        home.tugStep(to: round.x, moving: round.gripping && !reduced)
-        canvas.tugShift = round.brace
+        home.tugStep(to: round.x, moving: round.gripping && round.stance.lift == 0 && !reduced)
+        if !reduced, let step = round.airborneStep { canvas.tugStep = step }
+        canvas.tugStance = round.stance
+        canvas.tugResting = round.resting
         let moving = abs(round.velocity) > (home.pose == .run ? 12 : 20)
-        let pose: Pose = round.gripping ? .tug : moving ? .run : .idle
+        let pose: Pose = round.bracing ? .tug : moving ? .run : .idle
         if home.pose != pose || home.until <= time { home.act(pose, for: round.endsAt - time, now: time) }
-        rope.draw(round.points, in: TugRound.drawingBounds(in: visible, floor: floor))
+        rope.draw(round.points, in: TugRound.drawingBounds(in: visible, floor: floor), below: home.window)
         game = .tug(round)
     }
 
