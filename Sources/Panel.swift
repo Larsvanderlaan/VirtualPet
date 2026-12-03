@@ -12,6 +12,7 @@ private let rule = forest.opacity(0.17)
 struct CarePanel: View {
     @ObservedObject var app: Controller
     let checkForUpdates: (() -> Void)?
+    let closePanel: () -> Void
     @State private var name = ""
     @State private var renaming = false
     @State private var aimingFetch = false
@@ -30,7 +31,11 @@ struct CarePanel: View {
 
     private var saveRecovery: some View {
         VStack(alignment: .leading, spacing: 12) {
-            section("Your pet’s save needs recovery")
+            HStack {
+                section("Your pet’s save needs recovery")
+                Spacer(minLength: 4)
+                closeButton
+            }
             Text("VirtualPet couldn’t read your save. Restore a backup or start fresh. Your old save will be kept.")
                 .font(.system(size: 12))
                 .fixedSize(horizontal: false, vertical: true)
@@ -103,17 +108,32 @@ struct CarePanel: View {
                     .minimumScaleFactor(0.78)
             }
             Spacer(minLength: 2)
-            Button {
-                if renaming { saveName() }
-                else { name = app.pet.name; renaming = true }
-            } label: {
-                Image(systemName: renaming ? "checkmark" : "pencil")
-                    .frame(width: 24, height: 24)
+            HStack(spacing: 5) {
+                Button {
+                    if renaming { saveName() }
+                    else { name = app.pet.name; renaming = true }
+                } label: {
+                    Image(systemName: renaming ? "checkmark" : "pencil")
+                        .frame(width: 24, height: 28)
+                }
+                .buttonStyle(.borderless)
+                .help(renaming ? "Save name" : "Rename your dog")
+                .accessibilityLabel(renaming ? "Save name" : "Rename your dog")
+                closeButton
             }
-            .buttonStyle(.borderless)
-            .help(renaming ? "Save name" : "Rename your dog")
-            .accessibilityLabel(renaming ? "Save name" : "Rename your dog")
         }
+    }
+
+    private var closeButton: some View {
+        Button(action: closePanel) {
+            Image(systemName: "xmark")
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 28, height: 28)
+                .background(forest.opacity(0.10), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .help("Close panel")
+        .accessibilityLabel("Close panel")
     }
 
     private var tabs: some View {
