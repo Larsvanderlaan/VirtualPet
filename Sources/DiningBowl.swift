@@ -3,26 +3,43 @@ import AppKit
 enum DishContents {
     case kibble, water
 
-    var duration: Double { self == .kibble ? 4.6 : 2.8 }
+    var duration: Double { self == .kibble ? 5.0 : 3.15 }
 
-    func isLookingUp(at elapsed: Double) -> Bool {
-        switch self {
-        case .kibble: return (1.45...2.16).contains(elapsed)
-        case .water: return (1.18...1.43).contains(elapsed)
-        }
-    }
+    private static let bites = [0.45, 0.88, 1.31, 1.74, 2.76, 3.19, 3.62, 4.05]
+    private static let sips = [0.38, 0.66, 0.94, 1.22, 1.89, 2.17, 2.45, 2.73]
 
-    func remaining(at elapsed: Double) -> Int {
-        guard self == .kibble else { return 0 }
-        let eatingTime = elapsed - max(0, min(elapsed - 1.45, 0.71))
-        return max(0, 8 - Int(max(0, eatingTime) / 0.46))
+    func motion(at elapsed: Double) -> DiningMotion {
+        let eating = self == .kibble
+        let contacts = eating ? Self.bites : Self.sips
+        let lowered: [ClosedRange<Double>] = eating ? [0.25...1.94, 2.57...4.23] : [0.22...1.35, 1.75...2.83]
+        let headDown = lowered.contains { $0.contains(elapsed) }
+        let last = contacts.last { $0 <= elapsed }
+        let next = contacts.first { $0 > elapsed }
+        let since = last.map { elapsed - $0 } ?? .infinity
+        let lead = next.map { $0 - elapsed } ?? .infinity
+        let contact = max(0, 1 - min(lead, since) / 0.15)
+        let chewing = eating && (0...0.72).contains(since)
+            ? 0.64 * abs(sin(since * 22)) * (1 - since / 0.86) : 0
+        let edge = lowered.map { min(abs($0.lowerBound - elapsed), abs($0.upperBound - elapsed)) }.min() ?? 0
+        return DiningMotion(headDown: headDown, jaw: CGFloat(headDown ? contact : chewing),
+                            dip: CGFloat(headDown ? 0 : max(0, 1 - edge / 0.22)),
+                            remaining: eating ? contacts.count { $0 > elapsed } : 0,
+                            contactAge: since)
     }
+}
+
+struct DiningMotion {
+    let headDown: Bool
+    let jaw: CGFloat
+    let dip: CGFloat
+    let remaining: Int
+    let contactAge: Double
 }
 
 @MainActor
 final class DiningBowl {
-    private let canvas = DishCanvas(frame: CGRect(x: 0, y: 0, width: 34, height: 19))
-    private let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 34, height: 19),
+    private let canvas = DishCanvas(frame: CGRect(x: 0, y: 0, width: 34, height: 29))
+    private let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 34, height: 29),
                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
 
     init() {
@@ -36,16 +53,18 @@ final class DiningBowl {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenNone, .ignoresCycle]
     }
 
-    func show(_ contents: DishContents, at x: CGFloat, floor: CGFloat) {
+    func show(_ contents: DishContents, at x: CGFloat, floor: CGFloat, facing: CGFloat) {
         canvas.contents = contents
-        update(elapsed: 0, drinking: false)
+        canvas.facing = facing
+        update(contents.motion(at: 0))
         window.setFrameOrigin(CGPoint(x: x - canvas.bounds.midX, y: floor + 3))
         window.orderFrontRegardless()
     }
 
-    func update(elapsed: Double, drinking: Bool) {
-        canvas.remaining = canvas.contents.remaining(at: elapsed)
-        canvas.ripple = drinking ? (elapsed * 2.8).truncatingRemainder(dividingBy: 1) : nil
+    func update(_ motion: DiningMotion) {
+        canvas.remaining = motion.remaining
+        canvas.contactAge = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .infinity : motion.contactAge
+        canvas.nudge = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : motion.jaw
         canvas.needsDisplay = true
     }
 
@@ -55,9 +74,15 @@ final class DiningBowl {
 private final class DishCanvas: NSView {
     var contents: DishContents = .kibble
     var remaining = 8
-    var ripple: Double?
+    var contactAge = Double.infinity
+    var facing: CGFloat = 1
+    var nudge: CGFloat = 0
 
     override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.translateBy(x: 0.65 * nudge * facing, y: -0.45 * nudge)
         let lip = NSBezierPath(ovalIn: CGRect(x: 2.5, y: 8, width: 29, height: 9))
         let base = NSBezierPath()
         base.move(to: CGPoint(x: 3, y: 12))
@@ -88,7 +113,17 @@ private final class DishCanvas: NSView {
                 NSBezierPath(roundedRect: CGRect(x: x, y: y, width: 3.5, height: 2.5),
                              xRadius: 0.9, yRadius: 0.9).fill()
             }
-        } else if let ripple {
+            if (0...0.24).contains(contactAge) {
+                let progress = contactAge / 0.24
+                let hop = CGFloat(sin(progress * .pi))
+                NSColor(srgbRed: 0.62, green: 0.38, blue: 0.19, alpha: (1 - progress) * 0.92).setFill()
+                NSBezierPath(ovalIn: CGRect(x: 16 - facing * (3 + 5 * progress), y: 13 + 9 * hop,
+                                            width: 2.7, height: 2.0)).fill()
+                NSBezierPath(ovalIn: CGRect(x: 19 + facing * 5 * progress, y: 13 + 5 * hop,
+                                            width: 1.8, height: 1.4)).fill()
+            }
+        } else if (0...0.35).contains(contactAge) {
+            let ripple = contactAge / 0.35
             let width = 4 + 16 * ripple
             let crest = NSBezierPath(ovalIn: CGRect(x: 17 - width / 2, y: 11.5 - width / 9,
                                                      width: width, height: width * 2 / 9))

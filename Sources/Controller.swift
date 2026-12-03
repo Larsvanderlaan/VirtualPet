@@ -175,6 +175,11 @@ final class Controller: ObservableObject {
         desktop.playTug()
     }
 
+    func giveBone() {
+        guard canPlaySolo else { return }
+        desktop.giveBone()
+    }
+
     func endSoloPlay() { desktop.endSoloPlay() }
 
     func reward() {
@@ -245,6 +250,11 @@ final class Controller: ObservableObject {
         save()
     }
 
+    func setBarkSounds(_ enabled: Bool) {
+        pet.barkSounds = enabled
+        save()
+    }
+
     func toggleWindowPerches() {
         pet.windowPerches = !pet.exploresWindows
         save()
@@ -291,20 +301,28 @@ final class Controller: ObservableObject {
     func configureFriendsRelay() {
         let alert = NSAlert()
         alert.messageText = "Friends relay"
-        alert.informativeText = "Enter the HTTPS address of a relay you or a friend hosts."
+        alert.informativeText = "Paste an HTTPS relay address or a friend's VirtualPet invite link."
         alert.addButton(withTitle: "Connect")
         alert.addButton(withTitle: "Cancel")
         if let bundledRelay, server != bundledRelay {
             alert.addButton(withTitle: "Use Shared Relay")
         }
-        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 22))
+        let input = LinkInput(frame: NSRect(x: 0, y: 0, width: 245, height: 22))
         input.stringValue = server ?? ""
-        alert.accessoryView = input
+        alert.accessoryView = input.withPasteButton()
         alert.window.initialFirstResponder = input
         NSApp.activate(ignoringOtherApps: true)
         let choice = alert.runModal()
         if choice == .alertFirstButtonReturn {
-            Task { await connect(input.stringValue) }
+            let text = input.stringValue
+            Task {
+                if Invite(text) != nil {
+                    showingFriends = true
+                    await add(text)
+                } else {
+                    await connect(text)
+                }
+            }
         } else if choice == .alertThirdButtonReturn, let bundledRelay {
             Task { await connect(bundledRelay) }
         }
@@ -323,9 +341,15 @@ final class Controller: ObservableObject {
 
     func copyInvite() {
         guard let invite else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(invite, forType: .string)
-        network = "Invite link copied."
+        network = PetClipboard.copy(invite) ? "Invite link copied." : "Couldn't copy the invite. Try again."
+    }
+
+    func pasteInvite() {
+        guard let text = PetClipboard.text() else {
+            network = "Copy a VirtualPet invite link first."
+            return
+        }
+        inviteText = text
     }
 
     func refresh() async {
@@ -603,10 +627,9 @@ extension Controller {
     func copyDogRestoreLink() {
         do {
             let link = try DogBackup(pet: pet).restoreLink()
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(link.absoluteString, forType: .string)
             showingFriends = false
-            note = "Restore link copied. It includes your pet and progress."
+            note = PetClipboard.copy(link.absoluteString) ? "Restore link copied. It includes your pet and progress."
+                : "Couldn't copy the restore link. Try again."
         } catch {
             reportBackupError(error)
         }
@@ -628,13 +651,13 @@ extension Controller {
         alert.informativeText = "Paste your VirtualPet restore link or backup code."
         alert.addButton(withTitle: "Continue")
         alert.addButton(withTitle: "Cancel")
-        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 22))
+        let input = LinkInput(frame: NSRect(x: 0, y: 0, width: 245, height: 22))
         input.placeholderString = "virtualpet://restore?code=…"
-        if let clipboard = NSPasteboard.general.string(forType: .string),
+        if let clipboard = PetClipboard.text(),
            let url = URL(string: clipboard), DogBackup.isRestoreLink(url) {
             input.stringValue = clipboard
         }
-        alert.accessoryView = input
+        alert.accessoryView = input.withPasteButton()
         alert.window.initialFirstResponder = input
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn { openDogBackupLink(input.stringValue) }

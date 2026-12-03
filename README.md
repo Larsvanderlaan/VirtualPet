@@ -24,18 +24,19 @@ Updating keeps your pet, progress, and friends.
 
 ## Add friends
 
-**Got an invite?** Open the link, or paste it under **Paw menu → Friends → Add a friend** and click **Add**. VirtualPet connects to the same relay as your friend.
+**Got an invite?** Open the link, or copy it and use **Paw menu → Friends → Paste → Add**. VirtualPet connects to the same relay as your friend.
 
 **Sending an invite?** Open **Paw menu → Friends → Copy invite** and share the link.
 
-**Missing Copy invite?** First connect to a relay, the server your pets use to find each other. One person sets it up for the group. If you already have a relay address, enter it under **… → Friends Settings → Relay Address…** and click **Connect**. [Relay setup guide](docs/maintainers.md#run-a-shared-relay)
+**Missing Copy invite?** First connect to a relay, the server your pets use to find each other. One person sets it up for the group. If you already have a relay address, use **… → Friends Settings → Relay Address… → Paste → Connect**. [Relay setup guide](docs/maintainers.md#run-a-shared-relay)
 
 **Ready to visit?** Choose **Visit → Just visit**. Your friend clicks **Welcome**. For a live playdate, they then choose **Start live playdate** and you choose **Join live**.
 
 ## Take care of your pet
 
 - Open **Care** to choose a dog or cat, feed them, and practice tricks.
-- Choose **Customize** to pick a bed and outfit, or **Play** for fetch, cursor chase, and tug-of-war.
-- Click **Bedtime** to tuck your pet in. Use **… → Backup** to save or restore a copy of your pet's progress.
+- Choose **Customize** to pick a bed and outfit, or **Play** for fetch, cursor chase, tug-of-war, and **Give bone**.
+- Your dog may give a little woof when they come over for attention. Use **… → Bark sounds** if you want to hear it.
+- Click **Bedtime** to tuck your pet in. A sleeping dog will sometimes dream. Use **… → Backup** to save or restore a copy of your pet's progress.
 
 [Hosting, building, and releasing VirtualPet](docs/maintainers.md)

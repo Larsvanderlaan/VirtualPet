@@ -181,6 +181,7 @@ struct Pet: Codable {
     var wearsSweater: Bool?
     var wearsHat: Bool?
     var chosenOutfitColor: String?
+    var barkSounds: Bool?
 
     var kind: PetKind { selectedKind ?? .dog }
     var stage: Int {

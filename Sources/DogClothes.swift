@@ -30,7 +30,7 @@ enum DogClothes {
         case .runReach, .runGather:
             if hound { return Fit(0.45, 0.58, 0.45, 0.32, 0.17, 0.71, 0.18) }
             return Fit(0.39, 0.67, 0.42, 0.33, 0.13, 0.68, tallEars ? 0.32 : 0.22)
-        case .stretch, .bow:
+        case .stretch, .bow, .bowRest:
             if hound { return Fit(0.42, 0.51, 0.45, 0.30, 0.71, 0.74, 0.45) }
             return Fit(0.36, 0.60, 0.48, 0.37, 0.43, 0.67, tallEars ? 0.41 : 0.28)
         case .paw:
@@ -52,6 +52,9 @@ enum DogClothes {
         let colors = wardrobe.color.fabric
         let image = sprites[frame]
         let tile = CGFloat(DogSprites.tile)
+        let width = min(breed == .italianGreyhound ? 33 : 45, box.width * 0.31)
+        let crown = crownPosition(for: breed, puppy: stage <= 0, frame: frame, fit: fit,
+                                  silhouette: sprite, width: width)
         if wardrobe.sweater {
             c.saveGState()
             c.translateBy(x: 0, y: tile)
@@ -59,6 +62,8 @@ enum DogClothes {
             c.clip(to: CGRect(x: 0, y: 0, width: tile, height: tile), mask: sprite.mask)
             c.scaleBy(x: 1, y: -1)
             c.translateBy(x: 0, y: -tile)
+            c.addPath(sweaterArea(breed: breed, frame: frame, crown: crown, headWidth: width))
+            c.clip()
             let origin = CGPoint(x: box.minX + box.width * fit.body.x, y: box.minY + box.height * fit.body.y)
             let placement = CGAffineTransform(translationX: origin.x, y: origin.y).rotated(by: fit.slope)
             sweater(in: c, shape: sprite, art: image, through: placement,
@@ -66,10 +71,7 @@ enum DogClothes {
             c.restoreGState()
         }
         if wardrobe.hat && frame != .sleep && frame != .roll {
-            let width = min(breed == .italianGreyhound ? 33 : 45, box.width * 0.31)
             let upright = breed == .corgi || breed == .yorkie
-            let crown = crownPosition(for: breed, puppy: stage <= 0, frame: frame, fit: fit,
-                                      silhouette: sprite, width: width)
             let tilt: CGFloat = frame == .sniff ? 0.37 : frame == .runReach ? -0.14 : -0.09
             c.saveGState()
             c.translateBy(x: crown.x, y: max(width * 0.62, crown.y))
@@ -78,6 +80,27 @@ enum DogClothes {
             c.restoreGState()
             if upright { showNearEar(in: c, image: image, crown: crown, width: width) }
         }
+    }
+
+    private static func sweaterArea(breed: Breed, frame: DogSprites.Frame, crown: CGPoint, headWidth: CGFloat) -> CGPath {
+        let tile = CGFloat(DogSprites.tile)
+        let lowered = [.stretch, .bow, .bowRest, .sniff, .sleep, .roll].contains(frame)
+        let cheek = crown.x - headWidth * (breed == .yorkie || breed == .sheepdog ? 1.03 : 0.90)
+        let chin = crown.y + headWidth * (frame == .carry ? 1.26 : 1.13)
+        let collar = CGMutablePath()
+        collar.move(to: .zero)
+        collar.addLine(to: CGPoint(x: cheek, y: 0))
+        if lowered {
+            collar.addLine(to: CGPoint(x: cheek, y: tile))
+        } else {
+            collar.addLine(to: CGPoint(x: cheek, y: chin))
+            collar.addQuadCurve(to: CGPoint(x: cheek + headWidth * 0.56, y: chin + headWidth * 0.44),
+                                control: CGPoint(x: cheek + 1, y: chin + headWidth * 0.40))
+            collar.addLine(to: CGPoint(x: cheek + headWidth * 0.56, y: tile))
+        }
+        collar.addLine(to: CGPoint(x: 0, y: tile))
+        collar.closeSubpath()
+        return collar
     }
 
     private static func crownPosition(for breed: Breed, puppy: Bool, frame: DogSprites.Frame, fit: Fit,
