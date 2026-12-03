@@ -36,7 +36,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #else
         let updateAction: (() -> Void)? = nil
         #endif
-        popover.contentViewController = NSHostingController(rootView: CarePanel(app: controller, checkForUpdates: updateAction))
+        let panel = CarePanel(app: controller, checkForUpdates: updateAction) { [weak self] in
+            self?.popover.performClose(nil)
+        }
+        popover.contentViewController = NSHostingController(rootView: panel)
         controller.badge = { [weak self] count in
             self?.status.button?.title = count > 0 ? " \(count)" : ""
             self?.status.button?.setAccessibilityLabel(count > 0 ? "VirtualPet, \(count) visits" : "VirtualPet")
