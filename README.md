@@ -4,6 +4,8 @@
 
 Open **VirtualPet.app** on macOS 13 or later. Your pet appears along the bottom of the screen and a paw appears in the menu bar. Click the paw or right-click your pet to open its controls. When upgrading, replace the old app bundle to keep one copy registered for invite links. Your existing pet and progress stay on your Mac.
 
+Earlier preview ZIPs use ad-hoc signing and macOS Gatekeeper may block them. Distributable builds use a Developer ID signature and Apple notarization.
+
 - **Care and growth.** Pick **Dog** or **Cat** in **Care**. Dogs have six selectable breeds plus the original mixed breed. Dogs grow from puppy to young dog to adult dog. Cats grow from kitten to young cat to adult cat. Their looks change at each stage, and switching between dogs and cats keeps each stage and bond with you.
 - **Cats.** A kitten builds trust more slowly, seeks higher perches, bats at toys, and loafs. **Allow solo outings** in the footer menu lets your cat wander offscreen briefly. They return on their own, or you can choose **Come home**. When you send a cat to a friend, they head offscreen and your friend can welcome the visit.
 - **Trick book.** Every dog can practice Come here and Spin, plus one specialty. When a visitor shows a new specialty trick, your dog adds it to their trick book. Three rewarded practices teach a trick.
@@ -71,7 +73,13 @@ Choose **Copy Restore Link** for a compressed copy of your pet's progress that w
 
 If VirtualPet can’t read an existing save, it opens recovery. Restore a backup file or link, or choose **Start Fresh…**. VirtualPet keeps the old save in the data folder.
 
-## Package a signed release
+## Package a notarized release
+
+Install a **Developer ID Application** certificate and its private key in the release Mac’s keychain. Store the notary credentials in a [`notarytool` keychain profile](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow). Set `VIRTUALPET_DEVELOPER_ID` to the certificate’s full identity and `VIRTUALPET_NOTARY_PROFILE` to the profile name.
+
+Run `bash scripts/package-notarized.sh` for a standalone ZIP. The script signs the universal app, submits it to Apple, staples the accepted ticket to the app, and verifies the extracted copy before saving the ZIP in `build/releases`.
+
+### Include Sparkle updates
 
 Use [Sparkle's full release archive](https://github.com/sparkle-project/Sparkle/releases/tag/2.10.1). Set `VIRTUALPET_SPARKLE_DIR` to the extracted folder. Generate the release signing key once on the release Mac with `"$VIRTUALPET_SPARKLE_DIR/bin/generate_keys" --account com.virtualpet.desktop`. Keep the private key in the login Keychain, with a backup somewhere private.
 

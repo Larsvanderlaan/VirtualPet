@@ -21,6 +21,16 @@ sparkle="${VIRTUALPET_SPARKLE_DIR:-}"
 feed="${VIRTUALPET_UPDATE_FEED:-}"
 key="${VIRTUALPET_UPDATE_PUBLIC_KEY:-}"
 relay="${VIRTUALPET_RELAY_URL:-}"
+developer_id="${VIRTUALPET_DEVELOPER_ID:-}"
+
+if [[ -n "$developer_id" ]] && [[ "$developer_id" != "Developer ID Application: "* ]]; then
+    printf '%s\n' "Set VIRTUALPET_DEVELOPER_ID to your Developer ID Application identity." >&2
+    exit 1
+fi
+if [[ -n "$developer_id" ]] && ! /usr/bin/security find-identity -v -p codesigning | /usr/bin/grep -F "\"$developer_id\"" >/dev/null; then
+    printf '%s\n' "The Developer ID Application certificate and private key must be available in the Mac's keychain." >&2
+    exit 1
+fi
 
 if [[ -n "$sparkle$feed$key" ]]; then
     if [[ ! -d "$sparkle/Sparkle.framework" || -z "$feed" || -z "$key" ]]; then
@@ -117,7 +127,21 @@ fi
 "$app/Contents/MacOS/VirtualPet" --art "$build/Puppy.png"
 /usr/bin/sips -s format icns "$build/Puppy.png" \
     --out "$app/Contents/Resources/Puppy.icns" >/dev/null
-/usr/bin/codesign --force --sign - "$app"
+if [[ -n "$developer_id" ]]; then
+    signing=(--force --sign "$developer_id" --timestamp --options runtime)
+    if [[ -n "$sparkle" ]]; then
+        framework="$app/Contents/Frameworks/Sparkle.framework"
+        version="$framework/Versions/Current"
+        /usr/bin/codesign "${signing[@]}" "$version/XPCServices/Installer.xpc"
+        /usr/bin/codesign "${signing[@]}" --preserve-metadata=entitlements "$version/XPCServices/Downloader.xpc"
+        /usr/bin/codesign "${signing[@]}" "$version/Autoupdate"
+        /usr/bin/codesign "${signing[@]}" "$version/Updater.app"
+        /usr/bin/codesign "${signing[@]}" "$framework"
+    fi
+    /usr/bin/codesign "${signing[@]}" "$app"
+else
+    /usr/bin/codesign --force --sign - "$app"
+fi
 /usr/bin/codesign --verify --deep --strict "$app"
 mkdir -p "$(dirname "$destination")"
 /usr/bin/ditto "$app" "$destination"

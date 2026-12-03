@@ -6,6 +6,8 @@ repository="${1:?Usage: scripts/package-release.sh OWNER/REPO [destination-direc
 destination="${2:-$project/build/releases}"
 sparkle="${VIRTUALPET_SPARKLE_DIR:?Set VIRTUALPET_SPARKLE_DIR to the extracted Sparkle distribution.}"
 account="${VIRTUALPET_SPARKLE_ACCOUNT:-com.virtualpet.desktop}"
+: "${VIRTUALPET_DEVELOPER_ID:?Set VIRTUALPET_DEVELOPER_ID to your Developer ID Application identity.}"
+: "${VIRTUALPET_NOTARY_PROFILE:?Set VIRTUALPET_NOTARY_PROFILE to your notarytool keychain profile.}"
 
 if [[ ! "$repository" =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9._-]+$ ]]; then
     printf '%s\n' "Use the GitHub repository name in OWNER/REPO form." >&2
@@ -31,9 +33,7 @@ archive="VirtualPet-$version.zip"
 export VIRTUALPET_UPDATE_PUBLIC_KEY="$("$sparkle/bin/generate_keys" --account "$account" -p)"
 export VIRTUALPET_UPDATE_FEED="$origin/latest/download/appcast.xml"
 
-"$project/build.sh" "$staging/VirtualPet.app" --universal
-mkdir "$staging/assets"
-/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$staging/VirtualPet.app" "$staging/assets/$archive"
+/bin/bash "$project/scripts/package-notarized.sh" "$staging/assets"
 "$sparkle/bin/generate_appcast" --account "$account" --maximum-deltas 0 \
     --download-url-prefix "$origin/download/$tag/" "$staging/assets"
 
