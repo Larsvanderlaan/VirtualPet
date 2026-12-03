@@ -84,7 +84,8 @@ final class DogWindow {
         canvas.time = reduced ? 1 : now
         canvas.pose = reduced && [.run, .play, .spin, .roll, .pounce].contains(current) ? .idle : current
         canvas.inBed = inBed
-        canvas.phase = min(1, max(0, (now - until + duration) / duration))
+        canvas.phase = reduced && (current == .stretch || current == .bow)
+            ? 0.5 : min(1, max(0, (now - until + duration) / duration))
         if now >= captionUntil { canvas.caption = "" }
         canvas.needsDisplay = true
     }
@@ -459,7 +460,7 @@ private extension Trick {
         switch self {
         case .come: return .play
         case .spin: return .spin
-        case .bow: return .stretch
+        case .bow: return .bow
         case .highFive: return .paw
         case .rollOver: return .roll
         }

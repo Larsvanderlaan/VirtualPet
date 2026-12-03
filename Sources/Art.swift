@@ -1,9 +1,10 @@
 import AppKit
 
-enum Pose { case idle, run, sleep, eat, spin, shy, play, sniff, carry, stretch, paw, roll, loaf, pounce }
+enum Pose { case idle, run, sleep, eat, spin, shy, play, sniff, carry, stretch, bow, paw, roll, loaf, pounce }
 
 struct PuppyArt {
-    private static let ink: UInt32 = 0x3A2929
+    private static let ink: UInt32 = 0x483433
+    private static let eyeInk: UInt32 = 0x34252A
 
     private struct Look {
         var fur: UInt32
@@ -82,8 +83,12 @@ struct PuppyArt {
             : [.play, .spin].contains(pose) ? abs(CGFloat(sin(Double.pi * 2 * phase))) * 9 : 0
         let spin = pose == .spin ? CGFloat(cos(phase * .pi * 4)) : 1
         let side = spin < 0 ? -facing : facing
-        let breath = sleeping ? CGFloat(sin(time * 2)) * 0.013 : 0
-        let restingHeight: CGFloat = tucked ? 0.70 : [.stretch, .pounce].contains(pose) ? 0.82 : 1
+        let breath = sleeping ? CGFloat(sin(time * 2)) * 0.018 : 0
+        let restingHeight: CGFloat = sleeping ? 0.68 : tucked ? 0.70 : pose == .pounce ? 0.82 : 1
+        let stretch: CGFloat = pose == .stretch || pose == .bow ? CGFloat(sin(.pi * phase)) : 0
+        let shoulderDrop = stretch * (4 + adultLegs * 0.61)
+        let torsoSlope = shoulderDrop / (2 * half)
+        let yawn: CGFloat = pose == .stretch ? max(0, (stretch - 0.74) / 0.26) : 0
 
         context.saveGState()
         context.translateBy(x: rect.midX, y: rect.maxY - 11 * scale)
@@ -112,11 +117,10 @@ struct PuppyArt {
         }
         let bounce = look.neck > 0 ? abs(step) : 0
         let jumpScale = isNamedDogBreed ? 1 - (hop + bounce) / 73 : 1
-        let stretch: CGFloat = pose == .stretch ? (isNamedDogBreed ? 1.03 : 1.08) : 1
-        context.scaleBy(x: side * max(0.23, abs(spin)) * grow * jumpScale * stretch,
+        context.scaleBy(x: side * max(0.23, abs(spin)) * grow * jumpScale,
                         y: grow * jumpScale * (restingHeight + breath))
 
-        tail(context, breed: breed, look: look, x: -half + 3, y: top + 9,
+        tail(context, breed: breed, look: look, x: -half + 3, y: top + 9 + torsoSlope * 3,
              wag: sleeping ? -0.42 : CGFloat(sin(time * (lively ? 19 : 8))) * 0.26)
         if !tucked {
             let placement: [CGFloat] = isNamedDogBreed ? [-0.54, 0.49, -0.74, 0.70] : [-0.70, -0.29, 0.34, 0.72]
@@ -127,19 +131,23 @@ struct PuppyArt {
                 let swing = step * (forward ? stride : -stride)
                 let reaching = pose == .paw && index == 3
                 let lift = reaching ? CGFloat(13) : max(0, swing * 0.7)
-                let foot = x + swing + (reaching ? 8 : 0)
+                let foot = x + swing + (reaching ? 8 : 0) + stretch * (position > 0 ? 20 : -7)
+                let legTop = belly - 8 + torsoSlope * (x + half)
                 let far = isNamedDogBreed ? index < 2 : index.isMultiple(of: 2)
                 let fill = far ? look.dark : pawColor(breed, look: look)
                 if look.neck > 0 {
-                    greyhoundLeg(context, x: x, y: belly - (position < 0 ? 14 : 8),
+                    greyhoundLeg(context, x: x, y: legTop - (position < 0 ? 6 : 0),
                                  foot: foot, lift: lift, rear: position < 0, fill: fill)
                 } else {
                     let width: CGFloat = breed == .yorkie ? 4.5 : breed == .sheepdog ? 8 : 6
-                    drawLeg(context, x: x, y: belly - 8, foot: foot, lift: lift, width: width, fill: fill)
+                    drawLeg(context, x: x, y: legTop, foot: foot, lift: lift, width: width, fill: fill)
                 }
             }
         }
+        context.saveGState()
+        context.concatenate(CGAffineTransform(a: 1, b: torsoSlope, c: 0, d: 1, tx: 0, ty: shoulderDrop / 2))
         body(context, breed: breed, look: look, half: half, top: top, belly: belly)
+        context.restoreGState()
         if tucked {
             oval(context, x: half - 21, y: belly - 1, w: 21, h: 8, fill: look.light, stroke: ink)
         }
@@ -147,16 +155,18 @@ struct PuppyArt {
             oval(context, x: half + 7, y: -8, w: 12, h: 10, fill: 0xC987A3, stroke: ink)
         }
         let collar: UInt32 = visitor ? 0x8A83EA : 0x5ABC9B
-        let lowering: CGFloat = sleeping ? 10 : pose == .eat ? 12 + abs(step) * 2 : pose == .sniff ? 7 : pose == .shy ? 4 : 0
-        let headX = half - (sleeping ? 16 : 13)
+        let lowering: CGFloat = sleeping ? 11 : pose == .eat ? 12 + abs(step) * 2 : pose == .sniff ? 7 : pose == .shy ? 4 : 0
+        let headX = half - (sleeping ? 16 : 13) + stretch * 4
         let extendedNeck = !tucked && look.neck > 0
         let bend: CGFloat = extendedNeck ? (pose == .eat ? 25 : pose == .sniff ? 16 : 0) : 0
         let headY = top + lowering - (extendedNeck ? look.neck : 0) + bend
+            + torsoSlope * (headX + half) + stretch * (4 + look.neck)
         let tilt: CGFloat = pose == .eat ? (extendedNeck ? 0.58 : 0.26)
-            : extendedNeck && pose == .sniff ? 0.32 : sleeping ? 0.13 : pose == .shy ? -0.12 : 0
+            : extendedNeck && pose == .sniff ? 0.32 : sleeping ? 0.16 : pose == .shy ? -0.12 : stretch * 0.17
         if extendedNeck {
-            greyhoundNeck(context, look: look, shoulder: CGPoint(x: half - 11, y: top + 12),
-                          head: CGPoint(x: headX, y: headY), collar: collar, bent: bend > 0)
+            let shoulder = CGPoint(x: half - 11, y: top + 12 + torsoSlope * (2 * half - 11))
+            greyhoundNeck(context, look: look, shoulder: shoulder,
+                          head: CGPoint(x: headX, y: headY), collar: collar, bent: bend > 0 || stretch > 0)
         } else {
             oval(context, x: headX - 9, y: headY + 8, w: 21, h: 10, fill: collar, stroke: ink)
             if !sleeping { oval(context, x: headX + 6, y: headY + 14, w: 6, h: 7, fill: 0xFFE293, stroke: ink) }
@@ -164,7 +174,8 @@ struct PuppyArt {
         context.translateBy(x: headX, y: headY)
         context.rotate(by: tilt)
         context.scaleBy(x: head, y: head)
-        face(context, breed: breed, look: look, age: age, sleeping: sleeping, pose: pose, time: time)
+        face(context, breed: breed, look: look, age: age, eyesClosed: sleeping || yawn > 0.14,
+             pose: pose, time: time, yawn: yawn)
         context.restoreGState()
 
         if inBed { bed(context, front: true) }
@@ -390,21 +401,18 @@ struct PuppyArt {
         path(c, fill: look.fur, stroke: ink, line: 2) { p in
             p.move(to: CGPoint(x: -half + 4, y: top + 5))
             p.addQuadCurve(to: CGPoint(x: half - 9, y: top + 3), control: CGPoint(x: -4, y: top - 2))
-            p.addQuadCurve(to: CGPoint(x: half + 1, y: belly + 3), control: CGPoint(x: half + 1, y: top + 12))
-            p.addLine(to: CGPoint(x: half - 8, y: belly + 6))
-            p.addLine(to: CGPoint(x: half - 14, y: belly + 2))
-            p.addLine(to: CGPoint(x: half - 19, y: belly + 6))
-            p.addLine(to: CGPoint(x: -half + 10, y: belly + 5))
-            p.addQuadCurve(to: CGPoint(x: -half + 1, y: belly + 2), control: CGPoint(x: -half + 4, y: belly + 6))
-            p.addQuadCurve(to: CGPoint(x: -half + 4, y: top + 5), control: CGPoint(x: -half, y: top + 13))
+            p.addQuadCurve(to: CGPoint(x: half + 1, y: belly - 5), control: CGPoint(x: half + 3, y: top + 10))
+            p.addQuadCurve(to: CGPoint(x: half - 12, y: belly + 1), control: CGPoint(x: half - 1, y: belly + 2))
+            p.addQuadCurve(to: CGPoint(x: -half + 8, y: belly), control: CGPoint(x: 0, y: belly + 3))
+            p.addQuadCurve(to: CGPoint(x: -half - 1, y: belly - 7), control: CGPoint(x: -half, y: belly + 1))
+            p.addQuadCurve(to: CGPoint(x: -half + 4, y: top + 5), control: CGPoint(x: -half - 5, y: top + 12))
             p.closeSubpath()
         }
-        for x in [-half + 10, -half + 17, half - 13] {
-            path(c, stroke: look.dark, line: 1.3) { p in
-                p.move(to: CGPoint(x: x, y: top + 7))
-                p.addQuadCurve(to: CGPoint(x: x - 2, y: belly + 3),
-                               control: CGPoint(x: x + 2, y: belly - 4))
-            }
+        path(c, stroke: look.dark, line: 1.3) { p in
+            p.move(to: CGPoint(x: -half + 8, y: belly - 8))
+            p.addQuadCurve(to: CGPoint(x: -half + 13, y: belly - 5), control: CGPoint(x: -half + 9, y: belly - 4))
+            p.move(to: CGPoint(x: half - 10, y: top + 9))
+            p.addQuadCurve(to: CGPoint(x: half - 8, y: top + 15), control: CGPoint(x: half - 6, y: top + 12))
         }
     }
 
@@ -436,13 +444,13 @@ struct PuppyArt {
     }
 
     private static func face(_ c: CGContext, breed: Breed, look: Look, age: Int,
-                             sleeping: Bool, pose: Pose, time: Double) {
-        let closed = sleeping || time.truncatingRemainder(dividingBy: 4.7) > 4.55
-        let eye: CGFloat = age == 0 ? 9 : age == 1 ? 8 : 7
+                             eyesClosed: Bool, pose: Pose, time: Double, yawn: CGFloat) {
+        let closed = eyesClosed || time.truncatingRemainder(dividingBy: 4.7) > 4.55
+        let eye: CGFloat = [10.6, 9.2, 8.2][age]
         let nose: CGPoint
         switch breed {
         case .cat:
-            catFace(c, look: look, age: age, eyesClosed: closed || pose == .loaf)
+            catFace(c, look: look, age: age, eyesClosed: closed || pose == .loaf, yawn: yawn)
             return
         case .italianGreyhound:
             greyhoundFace(c, look: look, closed: closed, eye: eye)
@@ -470,10 +478,9 @@ struct PuppyArt {
             }
             oval(c, x: 4, y: -3, w: look.muzzle, h: 17, fill: look.light, stroke: ink)
             dogEye(c, x: 4, y: -14, size: eye, closed: closed)
-            if !sleeping { oval(c, x: -1, y: -1, w: 7, h: 5, fill: 0xDF9178) }
             nose = CGPoint(x: look.muzzle - 1, y: 0)
         }
-        drawMouth(c, nose: nose, small: breed == .yorkie || breed == .italianGreyhound, pose: pose)
+        drawMouth(c, nose: nose, small: breed == .yorkie || breed == .italianGreyhound, pose: pose, yawn: yawn)
     }
 
     private static func dogEye(_ c: CGContext, x: CGFloat, y: CGFloat, size: CGFloat, closed: Bool) {
@@ -484,21 +491,40 @@ struct PuppyArt {
                                control: CGPoint(x: x + size / 2, y: y + 10))
             }
         } else {
-            oval(c, x: x, y: y, w: size, h: size + 2, fill: ink)
-            oval(c, x: x + 1, y: y + 1, w: 3, h: 3, fill: 0xFFFBEB)
+            oval(c, x: x, y: y, w: size, h: size + 2, fill: eyeInk)
+            eyeHighlights(c, x: x, y: y, width: size, height: size + 2)
+            cheek(c, x: x - 5, y: y + size + 3)
         }
     }
 
-    private static func drawMouth(_ c: CGContext, nose: CGPoint, small: Bool, pose: Pose) {
+    private static func eyeHighlights(_ c: CGContext, x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) {
+        oval(c, x: x + width * 0.23, y: y + height * 0.68, w: width * 0.54, h: height * 0.21, fill: 0x925F55)
+        oval(c, x: x + width * 0.17, y: y + height * 0.15, w: width * 0.38, h: width * 0.38, fill: 0xFFFBEB)
+        oval(c, x: x + width * 0.66, y: y + height * 0.53, w: 1.4, h: 1.4, fill: 0xFFE9C5)
+    }
+
+    private static func cheek(_ c: CGContext, x: CGFloat, y: CGFloat) {
+        c.saveGState()
+        c.setAlpha(0.48)
+        oval(c, x: x, y: y, w: 8, h: 4.5, fill: 0xE68B79)
+        c.restoreGState()
+    }
+
+    private static func drawMouth(_ c: CGContext, nose: CGPoint, small: Bool, pose: Pose, yawn: CGFloat) {
         c.saveGState()
         c.translateBy(x: nose.x, y: nose.y)
         let width: CGFloat = small ? 8 : 11
         let height: CGFloat = small ? 6.5 : 8
-        oval(c, x: -4, y: -4, w: width, h: height, fill: ink)
-        oval(c, x: -2, y: -3, w: 4, h: 2, fill: 0xAA8782)
-        path(c, stroke: ink, line: 1.5) { p in
-            p.move(to: CGPoint(x: 0, y: height - 3))
-            p.addQuadCurve(to: CGPoint(x: -8, y: height), control: CGPoint(x: -3, y: height + 3))
+        oval(c, x: -4, y: -4, w: width, h: height, fill: eyeInk)
+        oval(c, x: -2, y: -3, w: 4, h: 2, fill: 0xBE9285)
+        if yawn > 0.05 {
+            drawYawn(c, x: -10, y: height - 3, amount: yawn)
+        } else {
+            path(c, stroke: ink, line: 1.5) { p in
+                p.move(to: CGPoint(x: 0, y: height - 3))
+                p.addQuadCurve(to: CGPoint(x: -9, y: height - 0.5),
+                               control: CGPoint(x: -4, y: height + 3))
+            }
         }
         if pose == .play || pose == .eat {
             oval(c, x: -5, y: height, w: 6, h: 6, fill: 0xEA8D94, stroke: ink)
@@ -511,6 +537,14 @@ struct PuppyArt {
             }
         }
         c.restoreGState()
+    }
+
+    private static func drawYawn(_ c: CGContext, x: CGFloat, y: CGFloat, amount: CGFloat) {
+        let height = 2 + amount * 8
+        oval(c, x: x, y: y, w: 12, h: height, fill: 0x653B3F, stroke: ink)
+        if amount > 0.3 {
+            oval(c, x: x + 3, y: y + height * 0.58, w: 6, h: height * 0.30, fill: 0xE58993)
+        }
     }
 
     private static func greyhoundFace(_ c: CGContext, look: Look, closed: Bool, eye: CGFloat) {
@@ -539,14 +573,15 @@ struct PuppyArt {
         if closed {
             dogEye(c, x: 0, y: -13, size: eye + 2, closed: true)
         } else {
-            path(c, fill: ink) { p in
+            path(c, fill: eyeInk) { p in
                 p.move(to: CGPoint(x: -2, y: -6))
                 p.addCurve(to: CGPoint(x: eye + 2, y: -7), control1: CGPoint(x: 1, y: -17),
                            control2: CGPoint(x: eye - 1, y: -16))
                 p.addQuadCurve(to: CGPoint(x: -2, y: -6), control: CGPoint(x: eye / 2, y: 1))
                 p.closeSubpath()
             }
-            oval(c, x: 2, y: -12, w: 3.2, h: 3.2, fill: 0xFFFBEB)
+            eyeHighlights(c, x: -1, y: -14, width: eye + 2, height: 11)
+            cheek(c, x: -5, y: -1)
         }
     }
 
@@ -567,24 +602,21 @@ struct PuppyArt {
             }
         }
         path(c, fill: look.light, stroke: ink, line: 2) { p in
-            p.move(to: CGPoint(x: -22, y: 4))
-            p.addQuadCurve(to: CGPoint(x: -15, y: -20), control: CGPoint(x: -24, y: -15))
-            p.addQuadCurve(to: CGPoint(x: 13, y: -17), control: CGPoint(x: -5, y: -25))
-            p.addQuadCurve(to: CGPoint(x: 22, y: -2), control: CGPoint(x: 16, y: -5))
-            p.addQuadCurve(to: CGPoint(x: 21, y: 14), control: CGPoint(x: 27, y: 2))
-            p.addLine(to: CGPoint(x: 13, y: 18))
-            p.addLine(to: CGPoint(x: 10, y: 14))
-            p.addLine(to: CGPoint(x: 3, y: 19))
-            p.addLine(to: CGPoint(x: -5, y: 14))
-            p.addLine(to: CGPoint(x: -12, y: 18))
-            p.addQuadCurve(to: CGPoint(x: -22, y: 4), control: CGPoint(x: -19, y: 15))
+            p.move(to: CGPoint(x: -20, y: 0))
+            p.addQuadCurve(to: CGPoint(x: -13, y: -20), control: CGPoint(x: -23, y: -15))
+            p.addQuadCurve(to: CGPoint(x: 13, y: -17), control: CGPoint(x: -4, y: -25))
+            p.addQuadCurve(to: CGPoint(x: 22, y: -2), control: CGPoint(x: 16, y: -6))
+            p.addQuadCurve(to: CGPoint(x: 14, y: 11), control: CGPoint(x: 29, y: 7))
+            p.addQuadCurve(to: CGPoint(x: 1, y: 13), control: CGPoint(x: 7, y: 17))
+            p.addQuadCurve(to: CGPoint(x: -12, y: 10), control: CGPoint(x: -7, y: 16))
+            p.addQuadCurve(to: CGPoint(x: -20, y: 0), control: CGPoint(x: -22, y: 11))
             p.closeSubpath()
         }
         path(c, stroke: 0xA96C46, line: 1.5) { p in
-            p.move(to: CGPoint(x: -5, y: -21))
-            p.addQuadCurve(to: CGPoint(x: -14, y: 13), control: CGPoint(x: -6, y: -2))
-            p.move(to: CGPoint(x: -2, y: -20))
-            p.addQuadCurve(to: CGPoint(x: -4, y: 12), control: CGPoint(x: -1, y: -2))
+            p.move(to: CGPoint(x: -7, y: -20))
+            p.addQuadCurve(to: CGPoint(x: -11, y: -14), control: CGPoint(x: -6, y: -14))
+            p.move(to: CGPoint(x: -4, y: -20))
+            p.addQuadCurve(to: CGPoint(x: -3, y: -14), control: CGPoint(x: -4, y: -16))
         }
         oval(c, x: 6, y: -1, w: 14, h: 11, fill: 0xF3C896)
         dogEye(c, x: 3, y: -13, size: eye, closed: closed)
@@ -680,7 +712,7 @@ struct PuppyArt {
         oval(c, x: 10, y: 1, w: 16, h: 11, fill: 0xE2DCD1)
     }
 
-    private static func catFace(_ c: CGContext, look: Look, age: Int, eyesClosed: Bool) {
+    private static func catFace(_ c: CGContext, look: Look, age: Int, eyesClosed: Bool, yawn: CGFloat) {
         for x in [-12.0, 12.0] {
             path(c, fill: look.fur, stroke: ink) { p in
                 p.move(to: CGPoint(x: x - 10, y: -12))
@@ -702,7 +734,7 @@ struct PuppyArt {
                 p.addQuadCurve(to: CGPoint(x: x + 2, y: -16), control: CGPoint(x: x + 2, y: -18))
             }
         }
-        let eye: CGFloat = age == 0 ? 8.5 : 6.9
+        let eye: CGFloat = age == 0 ? 9.4 : 7.7
         for x in [-7.0, 10.0] {
             if eyesClosed {
                 path(c, stroke: ink, line: 1.6) { p in
@@ -710,22 +742,29 @@ struct PuppyArt {
                     p.addQuadCurve(to: CGPoint(x: x + eye, y: -8), control: CGPoint(x: x + eye / 2, y: -5))
                 }
             } else {
-                oval(c, x: x, y: -13, w: eye, h: eye + 1.5, fill: ink)
-                oval(c, x: x + 1.1, y: -12, w: 2.5, h: 2.5, fill: 0xFFF0D1)
+                oval(c, x: x, y: -13, w: eye, h: eye + 1.5, fill: eyeInk)
+                eyeHighlights(c, x: x, y: -13, width: eye, height: eye + 1.5)
             }
         }
         oval(c, x: 0, y: -4, w: 23, h: 14, fill: look.light)
+        if !eyesClosed { cheek(c, x: -9, y: -1) }
         path(c, fill: 0xA56869, stroke: ink, line: 1.2) { p in
             p.move(to: CGPoint(x: 9, y: -2))
             p.addQuadCurve(to: CGPoint(x: 16, y: -2), control: CGPoint(x: 12.5, y: -4))
             p.addQuadCurve(to: CGPoint(x: 12.5, y: 2), control: CGPoint(x: 14, y: 1))
             p.closeSubpath()
         }
+        if yawn > 0.05 {
+            drawYawn(c, x: 6.5, y: 2, amount: yawn)
+        } else {
+            path(c, stroke: ink, line: 1.35) { p in
+                p.move(to: CGPoint(x: 12.5, y: 2))
+                p.addQuadCurve(to: CGPoint(x: 7, y: 5), control: CGPoint(x: 11, y: 7))
+                p.move(to: CGPoint(x: 12.5, y: 2))
+                p.addQuadCurve(to: CGPoint(x: 17, y: 5), control: CGPoint(x: 15, y: 7))
+            }
+        }
         path(c, stroke: ink, line: 1.35) { p in
-            p.move(to: CGPoint(x: 12.5, y: 2))
-            p.addQuadCurve(to: CGPoint(x: 7, y: 5), control: CGPoint(x: 11, y: 7))
-            p.move(to: CGPoint(x: 12.5, y: 2))
-            p.addQuadCurve(to: CGPoint(x: 17, y: 5), control: CGPoint(x: 15, y: 7))
             for y in [-1.0, 4.0] {
                 p.move(to: CGPoint(x: 0, y: y + 3))
                 p.addLine(to: CGPoint(x: -12, y: y))
@@ -742,7 +781,7 @@ struct PuppyArt {
                   fill: 0xADC5A4, stroke: 0x42594D)
             round(c, rect: CGRect(x: -47, y: -23, width: 94, height: 24), radius: 12,
                   fill: 0xDBE5C8, stroke: 0x78927C)
-            round(c, rect: CGRect(x: 15, y: -30, width: 29, height: 16), radius: 6,
+            round(c, rect: CGRect(x: 13, y: -31, width: 36, height: 17), radius: 8,
                   fill: 0xF6D8A7, stroke: 0x835E50)
         } else {
             round(c, rect: CGRect(x: -55, y: -9, width: 110, height: 15), radius: 7,
@@ -786,7 +825,7 @@ struct PuppyArt {
     }
 
     private static func path(_ c: CGContext, fill: UInt32? = nil, stroke: UInt32? = nil,
-                             line: CGFloat = 2.3, _ make: (CGMutablePath) -> Void) {
+                             line: CGFloat = 2.1, _ make: (CGMutablePath) -> Void) {
         let path = CGMutablePath()
         make(path)
         c.addPath(path)
