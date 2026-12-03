@@ -40,11 +40,12 @@ struct DogDetails: Codable, Equatable {
     var gender: DogGender? = nil
 
     init(pet: Pet, supportsCats: Bool = true, supportsExpandedBreeds: Bool = true,
-         supportsBoxer: Bool = true, supportsDachshund: Bool = true) {
+         supportsBoxer: Bool = true, supportsDachshund: Bool = true, supportsLargeDogs: Bool = true) {
         let appearance = pet.kind == .cat && !supportsCats ? pet.breed : pet.appearance
         let supported = (!appearance.requiresExpandedRelay || supportsExpandedBreeds)
             && (appearance != .boxer || supportsBoxer)
             && (appearance != .dachshund || supportsDachshund)
+            && (appearance.largeDogGait == nil || supportsLargeDogs)
         breed = (supported ? appearance : .mixed).rawValue
         stage = pet.stage
         temperament = pet.traits.labels
@@ -205,6 +206,7 @@ struct Inbox: Decodable {
     var expandedBreedsSupported: Bool? = nil
     var boxerSupported: Bool? = nil
     var dachshundSupported: Bool? = nil
+    var largeDogsSupported: Bool? = nil
     var friendRequestsSupported: Bool? = nil
     var friendRequests: [FriendRequest]? = nil
     var deliveriesSupported: Bool? = nil

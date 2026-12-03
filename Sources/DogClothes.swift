@@ -31,6 +31,18 @@ enum DogClothes {
                 return Fit(0.45, 0.73, 0.56, 0.40, 0.03, 0.80, 0.08)
             }
         }
+        if breed.largeDogGait != nil {
+            switch frame {
+            case .bow, .bowRest, .stretch, .sniff:
+                return Fit(0.36, 0.49, 0.40, 0.36, 0.52, 0.75, 0.54)
+            case .paw:
+                return Fit(0.43, 0.62, 0.42, 0.35, -0.43, 0.63, 0.12)
+            case .sleep, .roll:
+                return Fit(0.38, 0.54, 0.44, 0.52, 0.13, 0.72, 0.27)
+            default:
+                return Fit(0.48, 0.48, 0.40, breed == .mastiff ? 0.35 : 0.30, 0.01, 0.77, 0.09)
+            }
+        }
         if breed == .boxer {
             switch frame {
             case .idle, .wagDown, .wagHalfDown, .wagCenter, .wagHalfUp, .wagUp,
@@ -159,6 +171,8 @@ enum DogClothes {
             case .yorkie: return CGPoint(x: 104, y: 70)
             case .boxer: return puppy ? CGPoint(x: 129, y: 72) : CGPoint(x: 139, y: 39)
             case .dachshund: return puppy ? CGPoint(x: 133, y: 99) : CGPoint(x: 140, y: 85)
+            case .mastiff: return puppy ? CGPoint(x: 131, y: 66) : CGPoint(x: 144, y: 39)
+            case .greatDane: return puppy ? CGPoint(x: 131, y: 49) : CGPoint(x: 139, y: 14)
             case .cat: break
             }
         default: break

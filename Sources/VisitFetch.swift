@@ -119,6 +119,6 @@ final class VisitFetchRound {
     }
 
     private func muzzle(_ dog: DogWindow) -> CGFloat {
-        PuppyArt.diningMuzzle(breed: dog.canvas.breed, stage: dog.canvas.stage, in: dog.canvas.bounds) + 2
+        PuppyArt.diningMuzzle(breed: dog.canvas.breed, stage: dog.canvas.stage, in: dog.canvas.artBounds) + 2
     }
 }

@@ -35,6 +35,8 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
     case pug
     case boxer
     case dachshund
+    case mastiff
+    case greatDane = "great-dane"
     case cat
 
     var id: String { rawValue }
@@ -53,7 +55,25 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
         case .italianGreyhound: return DogGait(1.01, 19, 9, 49, 44)
         case .boxer: return DogGait(1, 16, 8, 54, 24.2)
         case .dachshund: return DogGait(0.96, 13, 6, 23, 20)
+        case .mastiff: return DogGait(1.16, 14, 6, 54, 21.5)
+        case .greatDane: return DogGait(1.09, 19, 9, 68, 29)
         case .cat: return DogGait(1, 9, 4, 26, 24)
+        }
+    }
+
+    // Strides in desktop points, matching the half-size rendering of each frame.
+    struct LargeDogGait {
+        let puppyStride: CGFloat
+        let tugStride: CGFloat
+        let walkPace: CGFloat
+
+    }
+
+    var largeDogGait: LargeDogGait? {
+        switch self {
+        case .mastiff: return LargeDogGait(puppyStride: 18, tugStride: 9.5, walkPace: 41)
+        case .greatDane: return LargeDogGait(puppyStride: 23, tugStride: 11, walkPace: 62)
+        default: return nil
         }
     }
 
@@ -70,6 +90,8 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
         case .pug: return "Pug"
         case .boxer: return "Boxer"
         case .dachshund: return "Miniature Dachshund"
+        case .mastiff: return "English Mastiff"
+        case .greatDane: return "Great Dane"
         case .cat: return "Cat"
         }
     }
