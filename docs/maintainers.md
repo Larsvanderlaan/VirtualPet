@@ -47,7 +47,11 @@ Enter the HTTPS address from the deployment output under **… → Friends Setti
 
 With the Apple Command Line Tools installed, run `./build.sh` from the repository root. The app appears at `build/VirtualPet.app`. Pass a destination path followed by `--universal` to build for both Apple silicon and Intel.
 
-App data lives under `~/Library/Application Support/VirtualPet`. Feeding, training, and habits stay on the Mac. The relay stores pet names, optional owner names, friend requests, friendship history, visits, live tosses, and deliveries. Recent letters can be read by their recipient. Owner names appear only to direct friends. Window perches use window geometry on the Mac.
+App data lives under `~/Library/Application Support/VirtualPet`. Feeding, training, and habits stay on the Mac. The relay stores pet names, optional owner names, friend requests, friendship history, visits, live tosses, and deliveries. The app shows recent letters only to their recipient. The relay stores letter text, so its operator can read it. Owner names appear only to direct friends. Window perches use window geometry on the Mac.
+
+## Verify a source download
+
+The [Verified source download workflow](https://github.com/Larsvanderlaan/VirtualPet/actions/workflows/verified-source.yml) archives the checked-out commit and builds the archive on a GitHub-hosted Mac. For runs on `main`, the workflow attests the exact ZIP after the Mac build passes. See [Verify your source download](../README.md#verify-your-source-download) for the verification command. The attestation uses GitHub-hosted runners for this public repository and requires no Apple signing credentials.
 
 ## Package a notarized release
 
