@@ -18,11 +18,15 @@ final class DogSprites {
     private let gait: DogGait
     private let isPuppy: Bool
     private let face: DogFace
+    private let pantingBoxer: CGImage?
     private let restURL: URL?
+    private let motionURL: URL?
     private let restAtlas = NSCache<NSString, CGImage>()
     private let restFrames = NSCache<NSNumber, SleepArt>()
     private let masks = NSCache<NSNumber, Mask>()
     private let walkingFrames = NSCache<NSNumber, CGImage>()
+    private let motionAtlas = NSCache<NSString, CGImage>()
+    private let motionFrames = NSCache<NSNumber, CGImage>()
 
     private static let expressiveFrames: NSCache<NSString, CGImage> = {
         let cache = NSCache<NSString, CGImage>()
@@ -47,7 +51,11 @@ final class DogSprites {
         self.gait = breed.gait
         self.isPuppy = puppy
         self.face = face
+        // The last tile holds the Boxer's gently opened, lowered jaw.
+        pantingBoxer = breed == .boxer ? atlas.cropping(to: CGRect(
+            x: 4 * Self.tile, y: 3 * Self.tile, width: Self.tile, height: Self.tile)) : nil
         restURL = Bundle.main.url(forResource: name + "-rest", withExtension: "png", subdirectory: "PetSprites")
+        motionURL = Bundle.main.url(forResource: name + "-motion", withExtension: "png", subdirectory: "PetSprites")
         var sourceFrames = (0...Frame.mouthOpen.rawValue).compactMap { index in
             atlas.cropping(to: CGRect(x: index % 5 * Self.tile, y: index / 5 * Self.tile,
                                       width: Self.tile, height: Self.tile))
@@ -148,6 +156,7 @@ final class DogSprites {
             Self.expressiveFrames.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
             return image
         case .idle, .shy:
+            if pantingBoxer != nil { return self[frame] }
             expression = .neutral
             opened = false
         case .happy where name.hasPrefix(Breed.italianGreyhound.rawValue):
@@ -155,8 +164,9 @@ final class DogSprites {
             expression = .happy
             opened = false
         case .pant:
-            expression = .panting
             opened = time != 1 && sin(time * 9) > 0
+            if let pantingBoxer { return opened ? pantingBoxer : self[frame] }
+            expression = .panting
         case .lonely:
             expression = .lonely
             opened = false
@@ -178,7 +188,33 @@ final class DogSprites {
         return image
     }
 
+    // Each half of the motion atlas contains a complete 16-frame cycle.
+    private func motionArt(_ frame: Frame, cycle: Double) -> CGImage? {
+        guard frame == .idle || frame == .bow, let motionURL else { return nil }
+        let count = 16
+        let step = Int(floor(cycle * Double(count))) % count
+        let index = (step + count) % count + (frame == .bow ? count : 0)
+        let key = NSNumber(value: index)
+        if let cached = motionFrames.object(forKey: key) { return cached }
+        let size = Self.tile
+        let atlas: CGImage
+        if let cached = motionAtlas.object(forKey: "atlas") {
+            atlas = cached
+        } else {
+            guard let source = CGImageSourceCreateWithURL(motionURL as CFURL, nil),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+                  image.width == size * 4, image.height == size * 8 else { return nil }
+            atlas = image
+            motionAtlas.setObject(image, forKey: "atlas")
+        }
+        let cell = CGRect(x: index % 4 * size, y: index / 4 * size, width: size, height: size)
+        guard let image = atlas.cropping(to: cell) else { return nil }
+        motionFrames.setObject(image, forKey: key)
+        return image
+    }
+
     func footwork(_ frame: Frame, cycle: Double, fixedHeadFrom: CGFloat? = nil) -> CGImage? {
+        if let motion = motionArt(frame, cycle: cycle) { return motion }
         let step = Int(floor(cycle * 8)) & 7
         let key = NSNumber(value: frame.rawValue * 8 + step)
         if let cached = walkingFrames.object(forKey: key) { return cached }
@@ -352,6 +388,7 @@ final class DogSprites {
         case .sheepdog: centers = puppy ? ((140, 134), (135, 127)) : ((152, 112), (146, 107))
         case .corgi: centers = puppy ? ((135, 148), (124, 144)) : ((148, 139), (143, 135))
         case .pug: centers = puppy ? ((133, 142), (128, 138)) : ((146, 131), (136, 130))
+        case .boxer: centers = puppy ? ((167, 126), (162, 111)) : ((170, 96), (162, 81))
         case .cat: return .zero
         }
         let (x, y) = frame == .runReach ? centers.reach : centers.gather

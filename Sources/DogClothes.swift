@@ -19,6 +19,25 @@ enum DogClothes {
     }
 
     private static func fit(_ frame: DogSprites.Frame, for breed: Breed) -> Fit {
+        if breed == .boxer {
+            switch frame {
+            case .idle, .wagDown, .wagHalfDown, .wagCenter, .wagHalfUp, .wagUp,
+                 .blinkStarting, .blinkClosed, .earFlick, .mouthOpen, .carry:
+                return Fit(0.37, 0.49, 0.48, 0.30, 0.04, 0.78, 0.13)
+            case .runReach, .runGather:
+                return Fit(0.43, 0.55, 0.44, 0.39, -0.13, 0.78, 0.16)
+            case .stretch, .bow, .bowRest:
+                return Fit(0.36, 0.64, 0.43, 0.34, 0.53, 0.64, 0.43)
+            case .paw:
+                return Fit(0.38, 0.70, 0.41, 0.33, -0.49, 0.48, 0.15)
+            case .sleep:
+                return Fit(0.32, 0.51, 0.45, 0.56, 0.18, 0.71, 0.23)
+            case .sniff:
+                return Fit(0.40, 0.47, 0.52, 0.33, 0.26, 0.85, 0.67)
+            case .roll:
+                return Fit(0.39, 0.67, 0.46, 0.43, -0.25, 0.79, 0.24)
+            }
+        }
         let hound = breed == .italianGreyhound
         let tallEars = breed == .corgi || breed == .yorkie
         switch frame {
@@ -124,6 +143,7 @@ enum DogClothes {
             case .corgi: return puppy ? CGPoint(x: 111, y: 94) : CGPoint(x: 121, y: 77)
             case .pug: return puppy ? CGPoint(x: 105, y: 86) : CGPoint(x: 118, y: 63)
             case .yorkie: return CGPoint(x: 104, y: 70)
+            case .boxer: return puppy ? CGPoint(x: 129, y: 72) : CGPoint(x: 139, y: 39)
             case .cat: break
             }
         default: break

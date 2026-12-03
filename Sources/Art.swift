@@ -54,6 +54,9 @@ struct PuppyArt {
             case .sheepdog:
                 return Look(fur: 0x8995A4, dark: 0x687788, light: 0xFAF1E8,
                             width: 74, depth: 34, legs: 13, head: 1.02, muzzle: 23)
+            case .boxer:
+                return Look(fur: 0xC68143, dark: 0x764729, light: 0xF5E2C7,
+                            width: 69, depth: 30, legs: 22, head: 1, muzzle: 24, neck: 6)
             case .cat:
                 let colors: [(UInt32, UInt32, UInt32)] = [
                     (0xD39459, 0x966140, 0xF8DDB4), (0x8A91A5, 0x57617C, 0xECDCE2),
@@ -213,6 +216,7 @@ struct PuppyArt {
         case .sheepdog: return puppy ? CGPoint(x: 134, y: 138) : CGPoint(x: 143, y: 122)
         case .corgi: return puppy ? CGPoint(x: 130, y: 144) : CGPoint(x: 135, y: 140)
         case .pug: return puppy ? CGPoint(x: 126, y: 144) : CGPoint(x: 133, y: 138)
+        case .boxer: return puppy ? CGPoint(x: 145, y: 143) : CGPoint(x: 146, y: 124)
         case .cat: return .zero
         }
     }
@@ -647,8 +651,8 @@ struct PuppyArt {
         case .yorkie:
             yorkieFace(c, look: look, closed: closed, eye: eye)
             nose = CGPoint(x: 17, y: -1.5)
-        case .lab, .goldenRetriever:
-            retrieverFace(c, look: look, blocky: breed == .lab, closed: closed, eye: eye)
+        case .lab, .goldenRetriever, .boxer:
+            retrieverFace(c, look: look, blocky: breed != .goldenRetriever, closed: closed, eye: eye)
             nose = CGPoint(x: look.muzzle - 3, y: 0)
         case .australianShepherd:
             shepherdFace(c, look: look, closed: closed, eye: eye)

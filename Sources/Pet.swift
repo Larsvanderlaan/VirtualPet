@@ -33,6 +33,7 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
     case sheepdog
     case corgi
     case pug
+    case boxer
     case cat
 
     var id: String { rawValue }
@@ -49,6 +50,7 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
         case .lab: return DogGait(1.03, 13, 7, 37, 35)
         case .sheepdog: return DogGait(1.04, 12, 6, 32, 33)
         case .italianGreyhound: return DogGait(1.01, 19, 9, 49, 44)
+        case .boxer: return DogGait(1, 16, 8, 54, 24.2)
         case .cat: return DogGait(1, 9, 4, 26, 24)
         }
     }
@@ -64,6 +66,7 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
         case .sheepdog: return "Old English Sheepdog"
         case .corgi: return "Pembroke Welsh Corgi"
         case .pug: return "Pug"
+        case .boxer: return "Boxer"
         case .cat: return "Cat"
         }
     }

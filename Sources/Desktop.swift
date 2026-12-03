@@ -53,6 +53,7 @@ final class DogWindow {
               traveling: Pose = .run) {
         rest = nil
         showsGuestBed = false
+        if canvas.breed == .boxer && target == nil && traveling == .walk { walkCycle = 0 }
         target = x
         self.speed = speed
         arrival = pose
@@ -69,7 +70,12 @@ final class DogWindow {
             x = bedX
             act(.sleep, for: duration, now: now)
         } else {
-            let pace: CGFloat = [.yorkie, .corgi, .pug].contains(canvas.breed) ? 76 : 88
+            let pace: CGFloat
+            switch canvas.breed {
+            case .boxer: pace = canvas.stage <= 0 ? 41 : 49
+            case .yorkie, .corgi, .pug: pace = 76
+            default: pace = 88
+            }
             move(to: bedX, speed: max(pace, abs(bedX - x) / 6.5), then: .sleep, seconds: duration, traveling: .walk)
         }
         rest = nextRest
@@ -126,7 +132,8 @@ final class DogWindow {
         let distance = (position - x) * canvas.facing
         x = position
         if moving && abs(distance) > 0.10 {
-            tugStride = (tugStride + distance / 32).truncatingRemainder(dividingBy: 1)
+            let stride: CGFloat = canvas.breed == .boxer ? 18 : 32
+            tugStride = (tugStride + Double(distance / stride)).truncatingRemainder(dividingBy: 1)
             canvas.tugStep = tugStride
         } else {
             canvas.tugStep = nil
@@ -150,9 +157,14 @@ final class DogWindow {
                 x += difference < 0 ? -stride : stride
                 current = travelPose
                 if current == .walk {
-                    let length = canvas.breed.gait.stride * PuppyArt.spriteGrowth(for: canvas.breed, stage: canvas.stage)
-                    walkCycle = (walkCycle + stride / length).truncatingRemainder(dividingBy: 1)
-                    canvas.walkStep = walkCycle
+                    if canvas.breed == .boxer && pace > 65 {
+                        current = .run
+                    } else {
+                        let strideLength = canvas.breed == .boxer && canvas.stage <= 0 ? 16.7 : canvas.breed.gait.stride
+                        let length = strideLength * PuppyArt.spriteGrowth(for: canvas.breed, stage: canvas.stage)
+                        walkCycle = (walkCycle + stride / length).truncatingRemainder(dividingBy: 1)
+                        canvas.walkStep = walkCycle
+                    }
                 }
             }
         } else if now >= until {
