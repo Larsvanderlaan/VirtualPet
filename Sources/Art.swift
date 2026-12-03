@@ -214,7 +214,7 @@ struct PuppyArt {
         case .sheepdog: return puppy ? CGPoint(x: 134, y: 138) : CGPoint(x: 143, y: 122)
         case .corgi: return puppy ? CGPoint(x: 130, y: 144) : CGPoint(x: 135, y: 140)
         case .pug: return puppy ? CGPoint(x: 126, y: 144) : CGPoint(x: 133, y: 138)
-        case .boxer: return puppy ? CGPoint(x: 138, y: 141) : CGPoint(x: 137, y: 123)
+        case .boxer: return puppy ? CGPoint(x: 145, y: 143) : CGPoint(x: 146, y: 124)
         case .cat: return .zero
         }
     }

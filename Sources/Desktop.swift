@@ -72,7 +72,7 @@ final class DogWindow {
         } else {
             let pace: CGFloat
             switch canvas.breed {
-            case .boxer: pace = 48
+            case .boxer: pace = canvas.stage <= 0 ? 41 : 49
             case .yorkie, .corgi, .pug: pace = 76
             default: pace = 88
             }
@@ -161,7 +161,7 @@ final class DogWindow {
                     } else {
                         // Travel per cycle matches the ground-contact portion of the illustrated gait.
                         let stage = min(2, max(0, canvas.stage))
-                        let travelPerCycle = [14.4, 16.2, 18.2][stage]
+                        let travelPerCycle = [16.7, 21.6, 24.2][stage]
                         boxerWalkCycle = (boxerWalkCycle + Double(stride) / travelPerCycle)
                             .truncatingRemainder(dividingBy: 1)
                     }

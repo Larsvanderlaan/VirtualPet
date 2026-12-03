@@ -143,7 +143,7 @@ enum DogClothes {
             case .corgi: return puppy ? CGPoint(x: 111, y: 94) : CGPoint(x: 121, y: 77)
             case .pug: return puppy ? CGPoint(x: 105, y: 86) : CGPoint(x: 118, y: 63)
             case .yorkie: return CGPoint(x: 104, y: 70)
-            case .boxer: return puppy ? CGPoint(x: 131, y: 70) : CGPoint(x: 133, y: 46)
+            case .boxer: return puppy ? CGPoint(x: 129, y: 72) : CGPoint(x: 139, y: 39)
             case .cat: break
             }
         default: break
