@@ -48,11 +48,14 @@ final class DogSprites {
         self.isPuppy = puppy
         self.face = face
         restURL = Bundle.main.url(forResource: name + "-rest", withExtension: "png", subdirectory: "PetSprites")
-        let sourceFrames = (0...Frame.mouthOpen.rawValue).compactMap { index in
+        var sourceFrames = (0...Frame.mouthOpen.rawValue).compactMap { index in
             atlas.cropping(to: CGRect(x: index % 5 * Self.tile, y: index / 5 * Self.tile,
                                       width: Self.tile, height: Self.tile))
         }
         guard sourceFrames.count == Frame.mouthOpen.rawValue + 1 else { return nil }
+        if breed == .italianGreyhound, let opened = face.openGreyhoundJaw(in: sourceFrames[Frame.idle.rawValue]) {
+            sourceFrames[Frame.mouthOpen.rawValue] = opened
+        }
         let bow = sourceFrames[Frame.bow.rawValue]
         frames = sourceFrames + [DogFace.restingBow(bow) ?? bow]
     }

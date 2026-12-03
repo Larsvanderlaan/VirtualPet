@@ -134,6 +134,42 @@ struct DogFace {
         return canvas.makeImage()
     }
 
+    func openGreyhoundJaw(in resting: CGImage) -> CGImage? {
+        guard let canvas = CGContext(data: nil, width: resting.width, height: resting.height, bitsPerComponent: 8,
+                                     bytesPerRow: resting.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        canvas.draw(resting, in: CGRect(x: 0, y: 0, width: resting.width, height: resting.height))
+        canvas.translateBy(x: mouth.x - mouth.width * 0.78, y: CGFloat(resting.height) - mouth.y + 1.5)
+        canvas.scaleBy(x: mouth.width / 10, y: mouth.height / 6)
+
+        // The lower jaw hinges below the narrow muzzle while the nose and eyes stay still.
+        let jaw = CGMutablePath()
+        jaw.move(to: CGPoint(x: 0, y: 0))
+        jaw.addQuadCurve(to: CGPoint(x: 20, y: 1.7), control: CGPoint(x: 12, y: 1.1))
+        jaw.addCurve(to: CGPoint(x: 9, y: -10.5), control1: CGPoint(x: 18, y: -6), control2: CGPoint(x: 15, y: -11))
+        jaw.addQuadCurve(to: CGPoint(x: 0, y: 0), control: CGPoint(x: 3.4, y: -9.5))
+        jaw.closeSubpath()
+        canvas.addPath(jaw)
+        canvas.setLineWidth(1.4)
+        canvas.setLineJoin(.round)
+        canvas.setFillColor(CGColor(red: 0.86, green: 0.77, blue: 0.68, alpha: 1))
+        canvas.setStrokeColor(CGColor(red: 0.30, green: 0.21, blue: 0.17, alpha: 1))
+        canvas.drawPath(using: .fillStroke)
+
+        let opening = CGMutablePath()
+        opening.move(to: CGPoint(x: 2.1, y: -0.7))
+        opening.addQuadCurve(to: CGPoint(x: 18, y: 0.4), control: CGPoint(x: 11, y: -0.2))
+        opening.addQuadCurve(to: CGPoint(x: 10, y: -8.4), control: CGPoint(x: 15.5, y: -8.5))
+        opening.addQuadCurve(to: CGPoint(x: 2.1, y: -0.7), control: CGPoint(x: 5.5, y: -8))
+        opening.closeSubpath()
+        canvas.addPath(opening)
+        canvas.setFillColor(CGColor(red: 0.26, green: 0.15, blue: 0.16, alpha: 1))
+        canvas.fillPath()
+        canvas.setFillColor(CGColor(red: 0.72, green: 0.41, blue: 0.41, alpha: 1))
+        canvas.fillEllipse(in: CGRect(x: 7, y: -7.6, width: 6, height: 3.0))
+        return canvas.makeImage()
+    }
+
     func barking(_ resting: CGImage, toward open: CGImage, amount: CGFloat) -> CGImage? {
         guard let canvas = CGContext(data: nil, width: resting.width, height: resting.height, bitsPerComponent: 8,
                                      bytesPerRow: resting.width * 4, space: CGColorSpaceCreateDeviceRGB(),
