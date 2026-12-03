@@ -3,7 +3,7 @@ import AppKit
 enum Pose {
     case idle, run, walk, sleep, eat, spin, shy, play, sniff, carry, carryRun, stretch, bow
     case paw, roll, loaf, pounce, tug, bark, petting, bellyRub, happy, pant, lonely, chew
-    case sneeze, tailChase, boneRun, chewBone, mealDip
+    case sneeze, tailChase, boneRun, chewBone, mealDip, curious, sleepy, yawn, excited
 }
 
 struct PuppyArt {
@@ -222,11 +222,12 @@ struct PuppyArt {
     }
 
     private static func bowMouth(breed: Breed, stage: Int) -> CGPoint {
+        if let mouth = DogRedraw.bowMouth(for: breed, stage: stage) { return mouth }
         // Mouth corners measured in the right-facing 192-point bow sprites.
         let puppy = stage <= 0
         switch breed {
         case .mixed: return puppy ? CGPoint(x: 131, y: 142) : CGPoint(x: 134, y: 136)
-        case .yorkie: return CGPoint(x: 145, y: 130)
+        case .yorkie: return CGPoint(x: 151, y: 147)
         case .goldenRetriever: return puppy ? CGPoint(x: 131, y: 139) : CGPoint(x: 141, y: 123)
         case .italianGreyhound: return puppy ? CGPoint(x: 132, y: 139) : CGPoint(x: 147, y: 123)
         case .lab: return puppy ? CGPoint(x: 128, y: 136) : CGPoint(x: 143, y: 123)
@@ -354,6 +355,8 @@ struct PuppyArt {
                 motionArt = sprites.barkArt(at: phase, reduced: time == 1)
             } else if pose == .walk, time != 1 {
                 motionArt = sprites.walkingArt(cycle: walkStep ?? time * 1.75)
+            } else if (running || pose == .play) && time != 1, let run = sprites.runningArt(at: time) {
+                motionArt = run
             } else if running && time != 1 && breed == .dachshund {
                 let carrying = holdsLetter || pose == .carryRun || pose == .boneRun
                 motionArt = sprites.dachshundRun(cycle: walkStep ?? time * 3.7, carrying: carrying)
@@ -361,12 +364,14 @@ struct PuppyArt {
                 motionArt = tugArt
             }
             let tuck = rest?.curlStep.flatMap(sprites.curlArt)
-            let image = art?.image ?? tuck ?? motionArt ?? sprites.art(for: frame, pose: pose, time: time, bite: time == 1 ? 0 : bite)
+            let image = art?.image ?? tuck ?? motionArt ?? sprites.art(for: frame, pose: pose, time: time,
+                                                                    bite: time == 1 ? 0 : bite, phase: phase)
             c.draw(image, in: CGRect(x: -48, y: 0, width: 96, height: 96))
             if wardrobe.sweater || wardrobe.hat {
                 c.translateBy(x: -48, y: 96)
                 c.scaleBy(x: 0.5, y: -0.5)
-                let movingClothes = pose == .walk || breed == .dachshund || breed.largeDogGait != nil
+                let movingClothes = pose == .walk || running || pose == .play
+                    || breed == .dachshund || breed.largeDogGait != nil
                 DogClothes.draw(wardrobe, for: sprites, breed: breed, stage: stage, frame: frame, sleepArt: art,
                                 motionArt: movingClothes ? tuck ?? motionArt : nil, in: c)
             }
@@ -382,7 +387,7 @@ struct PuppyArt {
         if holdsLetter && (pose == .run || pose == .idle) {
             let grip: CGPoint
             if pose == .run {
-                let center = DogSprites.runningBallCenter(for: breed, stage: stage, frame: frame)
+                let center = sprites.ballCenterWhileRunning(breed: breed, stage: stage, frame: frame, time: time)
                 grip = CGPoint(x: center.x - 4, y: center.y + 3)
             } else {
                 let mouth = sprites.standingMouth
@@ -391,10 +396,12 @@ struct PuppyArt {
             let sway: CGFloat = pose == .run && time != 1 ? 0.055 * CGFloat(sin(time * 22)) : 0
             envelope(c, at: grip, sway: sway)
         } else if pose == .carryRun {
-            let center = DogSprites.runningBallCenter(for: breed, stage: stage, frame: frame)
+            let center = sprites.ballCenterWhileRunning(breed: breed, stage: stage, frame: frame, time: time)
             heldBall(c, centeredAt: center)
+        } else if pose == .carry, sprites.drawsCarriedBall, let center = sprites.carriedBallCenter {
+            heldBall(c, centeredAt: CGPoint(x: center.x / 2 - 48, y: 96 - center.y / 2))
         } else if pose == .boneRun {
-            let center = DogSprites.runningBallCenter(for: breed, stage: stage, frame: frame)
+            let center = sprites.ballCenterWhileRunning(breed: breed, stage: stage, frame: frame, time: time)
             DogDream.bone(in: c, at: center, size: 1, angle: -0.22)
         } else if pose == .chewBone {
             let mouth = bowMouth(breed: breed, stage: stage)

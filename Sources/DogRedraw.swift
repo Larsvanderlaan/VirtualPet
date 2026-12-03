@@ -1,0 +1,112 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+
+final class DogRedraw {
+    enum Mood: Int {
+        case happy, happyOpen, excited, tired, curious, shy, surprised
+    }
+
+    struct Point: Decodable {
+        let value: CGPoint
+
+        init(from decoder: Decoder) throws {
+            var coordinates = try decoder.unkeyedContainer()
+            let x = try coordinates.decode(Double.self)
+            let y = try coordinates.decode(Double.self)
+            guard (0..<192).contains(x), (0..<192).contains(y), coordinates.isAtEnd else {
+                throw DecodingError.dataCorruptedError(in: coordinates,
+                                                        debugDescription: "Point lies outside the sprite cell")
+            }
+            value = CGPoint(x: x, y: y)
+        }
+    }
+
+    struct Landmarks: Decodable {
+        let idle: Point
+        let reach: Point
+        let gather: Point
+        let bow: Point
+        let sniff: Point
+        let eyes: [Point]?
+        let run: [Point]?
+    }
+
+    private static let catalog: [String: Landmarks] = {
+        guard let url = Bundle.main.url(forResource: "RedrawnDogLandmarks", withExtension: "json",
+                                        subdirectory: "PetSprites"),
+              let data = try? Data(contentsOf: url),
+              let entries = try? JSONDecoder().decode([String: Landmarks].self, from: data) else { return [:] }
+        return entries
+    }()
+
+    let landmarks: Landmarks
+    private let name: String
+    private let look: DogLookArt?
+    private let atlases = NSCache<NSString, CGImage>()
+    private let cells = NSCache<NSNumber, CGImage>()
+    private static let steps = 6
+    private static let runSteps = 12
+
+    init?(name: String, look: DogLookArt?) {
+        guard let landmarks = Self.catalog[name] else { return nil }
+        self.landmarks = landmarks
+        self.name = name
+        self.look = look
+        cells.countLimit = 60
+    }
+
+    static func bowMouth(for breed: Breed, stage: Int) -> CGPoint? {
+        let name = breed.rawValue
+        let landmarks = stage <= 0 ? catalog[name + "-puppy"] ?? catalog[name] : catalog[name]
+        return landmarks?.bow.value
+    }
+
+    func mood(_ mood: Mood, amount: Double) -> CGImage? {
+        let columns = Self.steps
+        let level = max(0, min(columns, Int((amount * Double(columns)).rounded())))
+        guard level > 0 else { return nil }
+        let index = mood.rawValue * columns + level - 1
+        return cell(in: "moods", index: index, columns: columns, rows: 7)
+    }
+
+    func running(at time: Double) -> CGImage? {
+        cell(in: "run", index: runStep(at: time), columns: 4, rows: Self.runSteps / 4)
+    }
+
+    func runningGrip(at time: Double, frame: DogSprites.Frame) -> CGPoint {
+        if time != 1, let run = landmarks.run, run.count == Self.runSteps {
+            return run[runStep(at: time)].value
+        }
+        return (frame == .runReach ? landmarks.reach : landmarks.gather).value
+    }
+
+    private func runStep(at time: Double) -> Int {
+        let cycle = (time * 3.5).truncatingRemainder(dividingBy: 1)
+        return min(Self.runSteps - 1, Int((cycle < 0 ? cycle + 1 : cycle) * Double(Self.runSteps)))
+    }
+
+    private func cell(in suffix: String, index: Int, columns: Int, rows: Int) -> CGImage? {
+        let cacheKey = NSNumber(value: (suffix == "run" ? 100 : 0) + index)
+        if let cached = cells.object(forKey: cacheKey) { return cached }
+        let atlasKey = suffix as NSString
+        let size = DogSprites.tile
+        let atlas: CGImage
+        if let cached = atlases.object(forKey: atlasKey) {
+            atlas = cached
+        } else {
+            guard let url = Bundle.main.url(forResource: name + "-" + suffix, withExtension: "png",
+                                            subdirectory: "PetSprites"),
+                  let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+                  image.width == columns * size, image.height == rows * size else { return nil }
+            atlas = image
+            atlases.setObject(image, forKey: atlasKey)
+        }
+        let bounds = CGRect(x: index % columns * size, y: index / columns * size, width: size, height: size)
+        guard let original = atlas.cropping(to: bounds) else { return nil }
+        let result = look?.apply(to: original) ?? original
+        cells.setObject(result, forKey: cacheKey)
+        return result
+    }
+}

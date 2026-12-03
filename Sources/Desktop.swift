@@ -548,7 +548,7 @@ final class Desktop {
         endSoloPlay()
         clearDish()
         comeHome()
-        home.act(pose == .play && pet.kind == .dog ? .happy : pose, for: seconds, now: now)
+        home.act(pose == .play && pet.kind == .dog ? .excited : pose, for: seconds, now: now)
         noticeAttention(at: now)
         home.say(words, for: seconds, now: now)
         nextWalk = now + seconds + 3
@@ -725,11 +725,13 @@ final class Desktop {
         case .sniff: familiar = .sniff
         case .fetch: familiar = .carry
         case .play: familiar = .play
-        case nil: familiar = visitor.playful > 0.60 ? .play : .happy
+        case nil: familiar = visitor.playful > 0.60 ? .excited : .happy
         }
         guest.move(to: end, speed: guestIsShy ? 125 : 190, then: guestIsShy ? .shy : familiar,
                    seconds: guestIsShy ? 5 : 2.5)
-        let homeGreeting: Pose = shy && !guestIsShy ? .shy : pet.temperament.curious > 0.56 ? .sniff : .happy
+        let curiousGreeting: Pose = pet.kind == .dog ? .curious : .sniff
+        let pleased: Pose = pet.kind == .dog && pet.temperament.playful > 0.64 ? .excited : .happy
+        let homeGreeting: Pose = shy && !guestIsShy ? .shy : pet.temperament.curious > 0.56 ? curiousGreeting : pleased
         home.act(homeGreeting, for: 3, now: now)
         noticeAttention(at: now)
         nextWalk = now + 9
@@ -1262,6 +1264,9 @@ final class Desktop {
         if home.target == nil, timestamp >= home.until, [.petting, .bellyRub].contains(home.pose) {
             home.act(.happy, for: 1.1, now: timestamp)
         }
+        if home.target == nil, timestamp >= home.until, home.pose == .pant {
+            home.act(.sleepy, for: 1.35, now: timestamp)
+        }
         if timestamp >= nextWalk && home.target == nil && guest == nil && outingEnds == nil
             && game == nil && refreshment == nil && !showingFetchAim {
             let height = pet.hunger()
@@ -1308,6 +1313,11 @@ final class Desktop {
                 else { home.move(to: bedX, speed: 66, then: .sleep, seconds: 7) }
                 if height >= 0.86 { home.say("Dinner?", for: 3, now: timestamp) }
                 nextWalk = timestamp + 21
+            } else if pet.kind == .dog && timestamp >= home.until
+                        && Double.random(in: 0..<1) < 0.04 + 0.08 * (1 - temperament.playful) {
+                let yawns = Double.random(in: 0..<1) < 0.35 + 0.25 * (1 - temperament.playful)
+                home.act(yawns ? .yawn : .sleepy, for: yawns ? 1.7 : 2.2, now: timestamp)
+                nextWalk = timestamp + 5
             } else {
                 let interest = pet.kind == .dog ? 0.10 + 0.34 * temperament.curious : 0.19 + 0.18 * temperament.curious
                 if pet.exploresWindows && ledge == nil && Double.random(in: 0...1) < interest,
@@ -1322,8 +1332,9 @@ final class Desktop {
                     let end = ledge?.hold(aim) ?? clamp(aim, on: screen)
                     let investigates = pet.kind == .dog && ledge == nil && abs(end - home.x) > 14
                         && Double.random(in: 0..<1) < 0.07 + 0.42 * temperament.curious
+                    let glances = investigates && Double.random(in: 0..<1) < 0.20 + 0.40 * temperament.curious
                     home.move(to: end, speed: 53 + 48 * temperament.playful,
-                              then: investigates ? .sniff : .idle, seconds: investigates ? 1.5 : 1,
+                              then: glances ? .curious : investigates ? .sniff : .idle, seconds: investigates ? 1.5 : 1,
                               traveling: .walk)
                 }
                 nextWalk = timestamp + Double.random(in: 7...14) / activity

@@ -100,6 +100,14 @@ struct DogRest {
         }
         if progress < 0.55 {
             let lowering = smooth((progress - 0.23) / 0.32)
+            if breed == .yorkie && pose == .tightCurl {
+                // The Yorkie lowers its shoulders and haunches before tucking
+                // the last paw. The muzzle and paws stay over the cushion.
+                let blend = smooth(Double(lowering / 0.42))
+                return Motion(frame: .bowRest, width: 1 - 0.07 * lowering, height: 0.90 - 0.04 * lowering,
+                              angle: 0.06 * lowering, rise: 2 * (1 - lowering), shift: -2 - 3 * lowering,
+                              fadingFrom: blend < 1 ? .sniff : nil, blend: blend)
+            }
             if pose == .looseCurl || pose == .tightCurl {
                 let turn = sin(.pi * lowering)
                 let blend = smooth(Double((lowering - 0.30) / 0.40))
@@ -125,6 +133,11 @@ struct DogRest {
         let sleepTime = max(0, elapsed - settleDuration)
         let breath = CGFloat(1 - cos(sleepTime * 2 * .pi / breathPeriod)) / 2
         let depth: CGFloat = breed == .pug ? 0.026 : pose == .bellyUp ? 0.022 : 0.016
+        if breed == .yorkie && pose == .tightCurl {
+            return Motion(sleepPose: pose, width: 1 - 0.07 * settle + 0.004 * breath,
+                          height: 1 - 0.14 * settle + depth * breath, angle: 0.06 * settle,
+                          shift: -5 * settle, fadingFrom: blend < 1 ? .bowRest : nil, blend: blend)
+        }
         let previous: DogSprites.Frame = curled ? .sleep : pose == .bellyUp ? .roll : .bowRest
         let initialHeight: CGFloat = curled ? 0.97 : pose == .bellyUp ? 0.89 : 0.70
         return Motion(sleepPose: pose, width: 1 - (previous == .bowRest ? 0.05 : 0) * settle + 0.004 * breath,
