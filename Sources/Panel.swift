@@ -372,7 +372,9 @@ struct CarePanel: View {
             : nil
         return Canvas { graphics, size in
             graphics.withCGContext { context in
-                PuppyArt.draw(in: context, rect: CGRect(origin: .zero, size: size), coat: pet.coat,
+                let headroom: CGFloat = pet.breed.largeDogGait != nil && pose != .sleep ? 10 : 0
+                let rect = CGRect(x: 0, y: headroom, width: size.width, height: size.height - headroom)
+                PuppyArt.draw(in: context, rect: rect, coat: pet.coat,
                               stage: pet.stage, pose: pose, facing: 1, time: 1, phase: 0.5, visitor: false,
                               breed: pet.appearance, inBed: pose == .sleep,
                               bedDecoration: pet.bedroom, wardrobe: pet.wardrobe, rest: rest, dogLook: pet.dogLook)

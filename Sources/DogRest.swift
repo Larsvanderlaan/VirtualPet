@@ -12,6 +12,8 @@ enum DogSleepPose: Int, CaseIterable {
         case .pug: return [(.looseCurl, 38), (.chinOnPaws, 52), (.bellyUp, 10)]
         case .boxer: return [(.side, 43), (.chinOnPaws, 29), (.tightCurl, 16), (.bellyUp, 12)]
         case .dachshund: return [(.tightCurl, 66), (.chinOnPaws, 22), (.side, 12)]
+        case .mastiff: return [(.chinOnPaws, 72), (.side, 28)]
+        case .greatDane: return [(.side, 61), (.chinOnPaws, 39)]
         case .lab: return [(.side, 48), (.chinOnPaws, 32), (.looseCurl, 20)]
         case .goldenRetriever: return [(.side, 54), (.looseCurl, 39), (.bellyUp, 7)]
         case .sheepdog: return [(.side, 42), (.chinOnPaws, 34), (.looseCurl, 24)]
@@ -80,6 +82,17 @@ struct DogRest {
         let progress = min(1, max(0, elapsed / settleDuration))
         if breed == .dachshund && pose == .tightCurl && progress < 1 {
             return Motion(curlStep: Int(progress * 16))
+        }
+        if breed.largeDogGait != nil && progress < 0.72 {
+            if progress < 0.28 {
+                return Motion(frame: .bow, fadingFrom: .idle, blend: smooth(progress / 0.28))
+            }
+            return Motion(frame: .bowRest, fadingFrom: .bow, blend: smooth((progress - 0.28) / 0.44))
+        }
+        if breed.largeDogGait != nil {
+            let breath = CGFloat(1 - cos(max(0, elapsed - settleDuration) * 2 * .pi / breathPeriod)) / 2
+            return Motion(sleepPose: pose, height: 1 + 0.016 * breath,
+                          fadingFrom: .bowRest, blend: smooth((progress - 0.72) / 0.28))
         }
         if progress < 0.23 {
             let dip = smooth(progress / 0.23)

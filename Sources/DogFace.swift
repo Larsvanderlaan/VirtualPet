@@ -70,6 +70,14 @@ struct DogFace {
             self.init(Feature(155, 128, 9, 6), [Feature(137, 115, 8, 7)], 151, 172)
         case (.dachshund, false):
             self.init(Feature(166, 119, 10, 7), [Feature(147, 104, 8, 8)], 160, 171)
+        case (.mastiff, true):
+            self.init(Feature(152, 95, 10, 7), [Feature(138, 76, 8, 8)], 158, 169)
+        case (.mastiff, false):
+            self.init(Feature(166, 76, 11, 8), [Feature(149, 53, 9, 9)], 175, 168)
+        case (.greatDane, true):
+            self.init(Feature(153, 75, 9, 6), [Feature(135, 58, 7, 7)], 147, 169)
+        case (.greatDane, false):
+            self.init(Feature(165, 48, 10, 7), [Feature(145, 25, 7, 7)], 164, 168)
         case (.cat, _):
             return nil
         }

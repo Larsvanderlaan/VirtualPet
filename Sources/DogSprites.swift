@@ -18,6 +18,7 @@ final class DogSprites {
     private let breed: Breed
     private let gait: DogGait
     private let isPuppy: Bool
+    private let isLargeDog: Bool
     private let face: DogFace
     private let lookArt: DogLookArt?
     private let styledFrames = NSCache<NSNumber, CGImage>()
@@ -54,6 +55,7 @@ final class DogSprites {
         self.breed = breed
         self.gait = breed.gait
         self.isPuppy = puppy
+        self.isLargeDog = breed.largeDogGait != nil
         self.face = face
         let styling = DogLookArt(breed: breed, puppy: puppy, look: look)
         lookArt = styling
@@ -63,16 +65,21 @@ final class DogSprites {
         pantingBoxer = pantFrame.map { styling?.apply(to: $0, frame: .mouthOpen) ?? $0 }
         restURL = Bundle.main.url(forResource: name + "-rest", withExtension: "png", subdirectory: "PetSprites")
         motionURL = Bundle.main.url(forResource: name + "-motion", withExtension: "png", subdirectory: "PetSprites")
-        var sourceFrames = (0...Frame.mouthOpen.rawValue).compactMap { index in
+        let finalFrame = isLargeDog ? Frame.bowRest : Frame.mouthOpen
+        var sourceFrames = (0...finalFrame.rawValue).compactMap { index in
             atlas.cropping(to: CGRect(x: index % 5 * Self.tile, y: index / 5 * Self.tile,
                                       width: Self.tile, height: Self.tile))
         }
-        guard sourceFrames.count == Frame.mouthOpen.rawValue + 1 else { return nil }
+        guard sourceFrames.count == finalFrame.rawValue + 1 else { return nil }
         if breed == .italianGreyhound, let opened = face.openGreyhoundJaw(in: sourceFrames[Frame.idle.rawValue]) {
             sourceFrames[Frame.mouthOpen.rawValue] = opened
         }
-        let bow = sourceFrames[Frame.bow.rawValue]
-        frames = sourceFrames + [DogFace.restingBow(bow) ?? bow]
+        if finalFrame == .bowRest {
+            frames = sourceFrames
+        } else {
+            let bow = sourceFrames[Frame.bow.rawValue]
+            frames = sourceFrames + [DogFace.restingBow(bow) ?? bow]
+        }
     }
 
     static func forPet(_ breed: Breed, stage: Int, look: DogLook = .classic) -> DogSprites? {
@@ -173,7 +180,7 @@ final class DogSprites {
             Self.expressiveFrames.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
             return image
         case .idle, .shy:
-            if pantingBoxer != nil || breed == .dachshund { return self[frame] }
+            if pantingBoxer != nil || breed == .dachshund || isLargeDog { return self[frame] }
             expression = .neutral
             opened = false
         case .happy where name.hasPrefix(Breed.italianGreyhound.rawValue):
@@ -183,6 +190,7 @@ final class DogSprites {
         case .pant:
             opened = time != 1 && sin(time * 9) > 0
             if let pantingBoxer { return opened ? pantingBoxer : self[frame] }
+            if isLargeDog { return opened ? self[.mouthOpen] : self[frame] }
             expression = .panting
         case .lonely:
             expression = .lonely
@@ -223,7 +231,9 @@ final class DogSprites {
         return motionArt(index: 48 + step, styledAs: frame)
     }
 
-    // The Boxer atlas contains a walk and a tug cycle. The dachshund adds a
+    private var groundCycleLength: Int { breed == .dachshund || isLargeDog ? 12 : 16 }
+
+    // The large breeds and Boxer have a walk and a tug cycle. The dachshund adds a
     // trot, a second trot with a fixed mouth, and the turn into its tight curl.
     private func motionArt(index: Int, styledAs frame: Frame?) -> CGImage? {
         guard let motionURL else { return nil }
@@ -236,7 +246,7 @@ final class DogSprites {
         } else {
             guard let source = CGImageSourceCreateWithURL(motionURL as CFURL, nil),
                   let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-                  image.width == size * 4, image.height == size * (breed == .dachshund ? 16 : 8) else { return nil }
+                  image.width == size * 4, image.height == size * (breed == .dachshund ? 16 : groundCycleLength / 2) else { return nil }
             atlas = image
             motionAtlas.setObject(image, forKey: "atlas")
         }
@@ -249,8 +259,7 @@ final class DogSprites {
 
     func footwork(_ frame: Frame, cycle: Double, fixedHeadFrom: CGFloat? = nil) -> CGImage? {
         if frame == .idle || frame == .bow {
-            let count = breed == .dachshund ? 12 : 16
-            let index = motionStep(cycle, count: count) + (frame == .bow ? count : 0)
+            let index = motionStep(cycle, count: groundCycleLength) + (frame == .bow ? groundCycleLength : 0)
             if let motion = motionArt(index: index, styledAs: frame) { return motion }
         }
         let step = Int(floor(cycle * 8)) & 7
@@ -449,6 +458,8 @@ final class DogSprites {
         case .pug: centers = puppy ? ((133, 142), (128, 138)) : ((146, 131), (136, 130))
         case .boxer: centers = puppy ? ((167, 126), (162, 111)) : ((170, 96), (162, 81))
         case .dachshund: centers = puppy ? ((158, 133), (158, 133)) : ((171, 125), (171, 125))
+        case .mastiff: centers = puppy ? ((156, 99), (148, 120)) : ((161, 93), (166, 103))
+        case .greatDane: centers = puppy ? ((161, 94), (142, 104)) : ((163, 95), (152, 76))
         case .cat: return .zero
         }
         let (x, y) = frame == .runReach ? centers.reach : centers.gather
