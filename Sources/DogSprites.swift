@@ -56,6 +56,29 @@ struct DogSprites {
 
     subscript(_ frame: Frame) -> CGImage { frames[frame.rawValue] }
 
+    struct SleepArt {
+        let pose: DogSleepPose
+        let image: CGImage
+        let silhouette: Silhouette?
+    }
+
+    private static let resting = atlases.mapValues { sprites -> [DogSleepPose: SleepArt] in
+        guard let url = Bundle.main.url(forResource: sprites.name + "-rest", withExtension: "png", subdirectory: "PetSprites"),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let atlas = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              atlas.width == Self.tile * DogSleepPose.allCases.count, atlas.height == Self.tile else { return [:] }
+        var poses: [DogSleepPose: SleepArt] = [:]
+        for pose in DogSleepPose.allCases where pose != .looseCurl {
+            let rect = CGRect(x: pose.rawValue * Self.tile, y: 0, width: Self.tile, height: Self.tile)
+            if let image = atlas.cropping(to: rect), let silhouette = Silhouette(image) {
+                poses[pose] = SleepArt(pose: pose, image: image, silhouette: silhouette)
+            }
+        }
+        return poses
+    }
+
+    func sleepArt(_ pose: DogSleepPose) -> SleepArt? { Self.resting[name]?[pose] }
+
     var diningMuzzle: CGPoint { face.diningMuzzle }
 
     func art(for frame: Frame, pose: Pose, time: Double, bite: CGFloat) -> CGImage {
@@ -165,6 +188,9 @@ struct DogSprites {
         case .spin: return .idle
         case .run, .play, .carryRun, .boneRun, .tailChase:
             return sin(time * 22) >= 0 ? .runReach : .runGather
+        case .walk:
+            let step = Int(time * 12) % 4
+            return [.idle, .runReach, .idle, .runGather][step]
         case .carry: return .carry
         case .stretch: return acting ? .stretch : .idle
         case .bow: return acting ? .bow : .idle

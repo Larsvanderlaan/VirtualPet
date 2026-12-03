@@ -45,12 +45,18 @@ enum DogClothes {
     }
 
     static func draw(_ wardrobe: DogWardrobe, for sprites: DogSprites, breed: Breed, stage: Int,
-                     frame: DogSprites.Frame, in c: CGContext) {
-        guard let sprite = sprites.silhouette(for: frame) else { return }
+                     frame: DogSprites.Frame, sleepArt: DogSprites.SleepArt? = nil, in c: CGContext) {
+        guard let sprite = sleepArt?.silhouette ?? sprites.silhouette(for: frame) else { return }
         let box = sprite.bounds
-        let fit = fit(frame, for: breed)
+        let fit: Fit
+        switch sleepArt?.pose {
+        case .tightCurl: fit = Fit(0.32, 0.58, 0.44, 0.60, 0.15, 0.65, 0.25)
+        case .side, .chinOnPaws, .sploot: fit = Fit(0.38, 0.52, 0.38, 0.62, 0.10, 0.72, 0.30)
+        case .bellyUp: fit = Fit(0.44, 0.69, 0.37, 0.40, -0.19, 0.74, 0.25)
+        default: fit = Self.fit(frame, for: breed)
+        }
         let colors = wardrobe.color.fabric
-        let image = sprites[frame]
+        let image = sleepArt?.image ?? sprites[frame]
         let tile = CGFloat(DogSprites.tile)
         let width = min(breed == .italianGreyhound ? 33 : 45, box.width * 0.31)
         let crown = crownPosition(for: breed, puppy: stage <= 0, frame: frame, fit: fit,
