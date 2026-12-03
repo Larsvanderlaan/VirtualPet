@@ -20,6 +20,7 @@ final class DogWindow {
     private var startsSettled = false
     private var showsGuestBed = false
     private var approachBed: NSPanel?
+    private var walkCycle = 0.0
 
     init(visitor: Bool = false) {
         window = NSPanel(contentRect: canvas.bounds, styleMask: [.borderless, .nonactivatingPanel],
@@ -135,6 +136,7 @@ final class DogWindow {
     func draw(floor: CGFloat, now: Double, delta: Double, bedFloor: CGFloat? = nil) {
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         var current = pose
+        canvas.walkStep = nil
         if let target {
             let difference = target - x
             let pace = travelPose == .walk ? min(speed, max(32, abs(difference) * 2.2)) : speed
@@ -147,6 +149,11 @@ final class DogWindow {
                 canvas.facing = difference < 0 ? -1 : 1
                 x += difference < 0 ? -stride : stride
                 current = travelPose
+                if current == .walk {
+                    let length = canvas.breed.gait.stride * PuppyArt.spriteGrowth(for: canvas.breed, stage: canvas.stage)
+                    walkCycle = (walkCycle + stride / length).truncatingRemainder(dividingBy: 1)
+                    canvas.walkStep = walkCycle
+                }
             }
         } else if now >= until {
             current = .idle
@@ -208,8 +215,19 @@ final class Desktop {
         var startedAt: Double?
     }
 
+    private struct Courier {
+        let id: String
+        let dog: DogWindow
+        let exit: CGFloat
+        let wait: Double
+        let onArrival: () -> Void
+        var leavesAt: Double?
+        var leaving = false
+    }
+
     let home = DogWindow()
     private var guest: DogWindow?
+    private var courier: Courier?
     private var activeVisit: String?
     private var departing = false
     private var timer: Timer?
@@ -270,6 +288,7 @@ final class Desktop {
         let desired = Self.findScreen(pet.display)
         let relocated = screen != desired || moveToPerch
         if relocated {
+            clearCourier()
             stopVisitScene()
             clearVisitBall()
             screen = desired
@@ -294,6 +313,7 @@ final class Desktop {
             timer = nil
         }
         if pet.quiet {
+            clearCourier()
             guest?.window.orderOut(nil)
             ball.clear()
             tosses.removeAll()
@@ -458,12 +478,73 @@ final class Desktop {
         dish.clear()
     }
 
+    var canShowDelivery: Bool {
+        screen != nil && !pet.quiet && guest == nil && courier == nil && game == nil
+            && refreshment == nil && !showingFetchAim && home.canvas.pose != .sleep
+    }
+
+    func deliver(_ delivery: DogDelivery, onArrival: @escaping () -> Void, open: @escaping () -> Void) {
+        guard canShowDelivery, let screen else { return }
+        let dog = DogWindow(visitor: true)
+        let frame = screen.visibleFrame
+        let fromLeft = home.x > frame.midX
+        let exit = fromLeft ? frame.minX - 75 : frame.maxX + 75
+        let approach = clamp(home.x + (fromLeft ? -84 : 84), on: screen)
+        let hasNote = delivery.note != nil
+        let profile = delivery.dog
+        dog.x = exit
+        dog.canvas.breed = profile.breed.flatMap(Breed.init(rawValue:)) ?? .mixed
+        dog.canvas.coat = profile.coat
+        dog.canvas.stage = profile.stage
+        dog.canvas.facing = fromLeft ? 1 : -1
+        dog.canvas.holdsLetter = hasNote
+        dog.canvas.click = hasNote ? open : nil
+        let wait = hasNote ? 17.0 : 2.6
+        let distance = abs(approach - exit)
+        dog.move(to: approach, speed: max(210, distance / 4.2), then: hasNote ? .idle : .bark, seconds: 0.9)
+        courier = Courier(id: delivery.id, dog: dog, exit: exit, wait: wait, onArrival: onArrival)
+        dog.say(hasNote ? "\(profile.name) · ✉" : "\(profile.name) says hi!", for: 4.5 + wait, now: now)
+        stepCourier(at: now, delta: 0, floor: frame.minY + 3)
+        dog.window.orderFrontRegardless()
+    }
+
+    func sendCourierHome(_ id: String? = nil) {
+        guard var delivery = courier, !delivery.leaving, id == nil || delivery.id == id else { return }
+        delivery.leaving = true
+        courier = delivery
+        delivery.dog.canvas.click = nil
+        delivery.dog.canvas.holdsLetter = false
+        delivery.dog.say("", for: 0, now: now)
+        delivery.dog.move(to: delivery.exit, speed: 270)
+    }
+
+    func clearCourier() {
+        courier?.dog.window.orderOut(nil)
+        courier = nil
+    }
+
+    private func stepCourier(at time: Double, delta: Double, floor: CGFloat) {
+        guard var delivery = courier else { return }
+        delivery.dog.draw(floor: floor, now: time, delta: delta)
+        guard delivery.dog.target == nil else { return }
+        if delivery.leaving {
+            clearCourier()
+        } else if let leave = delivery.leavesAt {
+            if time >= leave { sendCourierHome(delivery.id) }
+        } else {
+            delivery.leavesAt = time + delivery.wait
+            courier = delivery
+            delivery.onArrival()
+        }
+    }
+
     func greet(_ visit: Visit, bond: Int, favorite: Activity? = nil) {
         greet(Playmate(visit: visit), id: visit.id, bond: bond, favorite: favorite)
     }
 
     func greet(_ visitor: Playmate, id: String, bond: Int, favorite: Activity? = nil) {
         guard let screen, activeVisit != id, visitor.breed != Breed.cat.rawValue else { return }
+        sendCourierHome()
         stopVisitScene()
         clearVisitBall()
         endSoloPlay()
@@ -706,6 +787,7 @@ final class Desktop {
     }
 
     private func start(_ game: Game, kind: SoloPlay) {
+        sendCourierHome()
         clearFetchAim()
         clearDish()
         pettingGesture = PettingGesture()
@@ -1004,6 +1086,7 @@ final class Desktop {
         }
         drawHome(at: timestamp, delta: delta, floor: floor)
         guest?.draw(floor: floor, now: timestamp, delta: delta)
+        stepCourier(at: timestamp, delta: delta, floor: floor)
         if departing && guest?.target == nil { clearVisit() }
     }
 
@@ -1019,10 +1102,11 @@ final class Desktop {
         } else { distance = 450 * delta }
         let newFloor = oldFloor + max(-distance, min(distance, difference))
         homeFloor = newFloor
-        let wasBarking = home.canvas.pose == .bark
+        let barkBeat = 0.10
+        let beforeBark = home.canvas.pose != .bark || home.canvas.phase < barkBeat
         let beforeSneeze = home.canvas.pose == .sneeze && home.canvas.phase < 0.43
         home.draw(floor: newFloor, now: time, delta: delta, bedFloor: floor)
-        if !wasBarking && home.canvas.pose == .bark {
+        if beforeBark && home.canvas.pose == .bark && home.canvas.phase >= barkBeat {
             home.say("Woof!", for: 1.1, now: time)
             if pet.barkSounds == true { barkSound?.play() }
         }

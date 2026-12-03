@@ -6,6 +6,23 @@ enum PetKind: String, CaseIterable, Codable, Identifiable {
     var name: String { self == .cat ? "Cat" : "Dog" }
 }
 
+// Paw motion uses sprite pixels. A stride is measured on the desktop before applying the breed’s size.
+struct DogGait {
+    let size: CGFloat
+    let reach: Double
+    let lift: Double
+    let legDepth: Int
+    let stride: CGFloat
+
+    init(_ size: CGFloat, _ reach: Double, _ lift: Double, _ legDepth: Int, _ stride: CGFloat) {
+        self.size = size
+        self.reach = reach
+        self.lift = lift
+        self.legDepth = legDepth
+        self.stride = stride
+    }
+}
+
 enum Breed: String, CaseIterable, Codable, Identifiable {
     case mixed
     case yorkie
@@ -20,6 +37,21 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
 
     var id: String { rawValue }
     var requiresExpandedRelay: Bool { self == .corgi || self == .pug }
+
+    var gait: DogGait {
+        switch self {
+        case .yorkie: return DogGait(0.87, 8, 5, 24, 22)
+        case .corgi: return DogGait(0.91, 9, 4, 22, 23)
+        case .pug: return DogGait(0.88, 9, 5, 24, 25)
+        case .mixed: return DogGait(0.97, 11, 6, 30, 30)
+        case .australianShepherd: return DogGait(1.00, 13, 7, 37, 34)
+        case .goldenRetriever: return DogGait(1.04, 14, 7, 39, 37)
+        case .lab: return DogGait(1.03, 13, 7, 37, 35)
+        case .sheepdog: return DogGait(1.04, 12, 6, 32, 33)
+        case .italianGreyhound: return DogGait(1.01, 19, 9, 49, 44)
+        case .cat: return DogGait(1, 9, 4, 26, 24)
+        }
+    }
 
     var name: String {
         switch self {

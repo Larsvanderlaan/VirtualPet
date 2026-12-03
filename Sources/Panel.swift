@@ -17,11 +17,32 @@ struct CarePanel: View {
     @State private var renaming = false
     @State private var landing = 0.65
     @State private var browsingFriendsOf: String?
+    @State private var writingTo: Friend?
+    @State private var draft = ""
+    @State private var draftID = ""
+    @State private var sendAttempted = false
+    @State private var mailExpanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var editingLetter: Bool
 
     var body: some View {
         Group {
             if app.recoveryRequired { saveRecovery }
-            else { petPanel }
+            else {
+                ZStack {
+                    let hasOverlay = app.readingLetter != nil || writingTo != nil
+                    petPanel
+                        .allowsHitTesting(!hasOverlay)
+                        .accessibilityHidden(hasOverlay)
+                    if let letter = app.readingLetter, let note = letter.note {
+                        letterOverlay { readLetter(letter, note: note) }
+                    } else if let friend = writingTo {
+                        letterOverlay { writeLetter(to: friend) }
+                    }
+                }
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: app.readingLetter?.id)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: writingTo?.id)
+            }
         }
         .frame(width: 344, height: 511)
         .foregroundStyle(ink)
@@ -415,6 +436,7 @@ struct CarePanel: View {
                 .disabled(app.busy)
             }
             if !app.friendRequests.isEmpty { friendRequestsCard }
+            if !app.deliveries.isEmpty { mailCard }
             if let id = app.newFriendID, let friend = app.dogFriends.first(where: { $0.id == id }),
                !app.outgoing.contains(where: { $0.recipientID == id }) {
                 card {
@@ -470,6 +492,132 @@ struct CarePanel: View {
                     }
                 }
             }
+        }
+    }
+
+    private var mailCard: some View {
+        card {
+            let unread = app.deliveries.filter { !$0.opened }.count
+            DisclosureGroup(isExpanded: $mailExpanded) {
+                VStack(alignment: .leading, spacing: 7) {
+                    ForEach(app.deliveries) { delivery in
+                        HStack {
+                            Image(systemName: delivery.note == nil ? "pawprint" : delivery.opened ? "envelope.open" : "envelope.badge.fill")
+                                .accessibilityHidden(true)
+                            Text(delivery.note == nil ? "\(delivery.dog.name) says hi!" : delivery.dog.name)
+                                .font(.system(size: 11, weight: delivery.opened ? .regular : .semibold))
+                                .lineLimit(1)
+                            Spacer()
+                            button(delivery.note == nil ? "Dismiss" : "Read", icon: nil) { app.openDelivery(delivery) }
+                        }
+                    }
+                }
+                .padding(.top, 5)
+            } label: {
+                section(unread > 0 ? "Mail (\(unread))" : "Mail")
+            }
+        }
+    }
+
+    private func letterOverlay<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ZStack {
+            ink.opacity(0.19).ignoresSafeArea()
+            content()
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(paper, in: RoundedRectangle(cornerRadius: 15))
+                .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(rule) }
+                .shadow(color: ink.opacity(0.15), radius: 10, y: 4)
+                .padding(18)
+        }
+        .transition(.scale(scale: 0.85, anchor: .bottom).combined(with: .opacity))
+    }
+
+    private var letterFont: Font {
+        NSFont(name: "Noteworthy-Light", size: 19) == nil
+            ? .system(size: 18, design: .serif) : .custom("Noteworthy-Light", size: 19)
+    }
+
+    private func letterHeader(_ label: String, icon: String, close: @escaping () -> Void) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 7) {
+                Image(systemName: icon)
+                    .font(.system(size: 22, weight: .light))
+                    .foregroundStyle(forest)
+                    .accessibilityHidden(true)
+                section(label)
+            }
+            Spacer(minLength: 8)
+            Button(action: close) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 28, height: 28)
+                    .background(forest.opacity(0.10), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityLabel("Close letter")
+        }
+    }
+
+    private func readLetter(_ letter: DogDelivery, note: String) -> some View {
+        VStack(alignment: .leading, spacing: 15) {
+            letterHeader("From \(letter.dog.name)", icon: "envelope.open.fill") { app.closeLetter() }
+            Divider()
+            ScrollView {
+                Text(note)
+                    .font(letterFont)
+                    .lineSpacing(3)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(minHeight: 100, maxHeight: 245)
+        }
+    }
+
+    private func writeLetter(to friend: Friend) -> some View {
+        let cleaned = DogDelivery.cleaned(draft)
+        let valid = DogDelivery.valid(cleaned)
+        return VStack(alignment: .leading, spacing: 10) {
+            letterHeader("To \(friend.name)", icon: "envelope") { writingTo = nil }
+            TextEditor(text: $draft)
+                .font(letterFont)
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .frame(height: 160)
+                .background(cream, in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityLabel("Your message")
+                .focused($editingLetter)
+            if sendAttempted && !app.busy && !app.network.isEmpty {
+                Text(app.network).font(.system(size: 10)).foregroundStyle(clay)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if !cleaned.isEmpty && !valid {
+                Text("Use 240 printable characters and up to 10 lines.")
+                    .font(.system(size: 10)).foregroundStyle(clay)
+            }
+            HStack {
+                Text("\(cleaned.unicodeScalars.count) / \(DogDelivery.noteLimit)")
+                    .font(.system(size: 10)).foregroundStyle(forest)
+                Spacer()
+                button("Send note", icon: "envelope", primary: true) {
+                    sendAttempted = true
+                    Task {
+                        if await app.sendDelivery(to: friend, id: draftID, note: cleaned) { writingTo = nil }
+                    }
+                }
+                .disabled(!valid || app.busy)
+            }
+        }
+        .onAppear { editingLetter = true }
+    }
+
+    @ViewBuilder private func deliveryCommands(to friend: Friend) -> some View {
+        Button("Poke") { Task { _ = await app.sendDelivery(to: friend, id: DogDelivery.newID()) } }
+        Button("Send note…") {
+            draft = ""
+            draftID = DogDelivery.newID()
+            sendAttempted = false
+            writingTo = friend
         }
     }
 
@@ -600,6 +748,12 @@ struct CarePanel: View {
                     button("Cancel visit", icon: nil) { Task { await app.cancelVisit(visit) } }
                         .disabled(app.busy)
                 }
+                if app.inbox.deliveriesSupported == true {
+                    Menu { deliveryCommands(to: friend) } label: { Label("Mail", systemImage: "envelope") }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .disabled(app.busy)
+                }
             }
         } else {
             Menu {
@@ -607,8 +761,12 @@ struct CarePanel: View {
                 ForEach(app.tricksToShow) { trick in
                     Button("Show \(trick.label.lowercased())") { Task { await app.send(friend, trick: trick) } }
                 }
+                if app.inbox.deliveriesSupported == true {
+                    Divider()
+                    deliveryCommands(to: friend)
+                }
             } label: {
-                Label("Visit", systemImage: "paperplane")
+                Label(app.inbox.deliveriesSupported == true ? "Send" : "Visit", systemImage: "paperplane")
             }
             .menuStyle(.borderlessButton)
             .fixedSize()

@@ -23,6 +23,7 @@ struct DogFace {
     private let mouth: Feature
     private let eyes: [Feature]
     let diningMuzzle: CGPoint
+    var standingMouth: CGPoint { CGPoint(x: mouth.x, y: mouth.y) }
 
     // Landmarks in the right-facing standing and head-down atlas cells.
     init?(breed: Breed, puppy: Bool) {
@@ -130,6 +131,21 @@ struct DogFace {
         if expression == .panting || expression == .happy {
             drawTongue(in: canvas, depth: expression == .happy ? 2.5 : opened ? 8 : 6)
         }
+        return canvas.makeImage()
+    }
+
+    func barking(_ resting: CGImage, toward open: CGImage, amount: CGFloat) -> CGImage? {
+        guard let canvas = CGContext(data: nil, width: resting.width, height: resting.height, bitsPerComponent: 8,
+                                     bytesPerRow: resting.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let bounds = CGRect(x: mouth.x - mouth.width * 1.2, y: mouth.y - mouth.height * 0.7,
+                            width: mouth.width * 2.4, height: mouth.height * 3.1).integral
+            .intersection(CGRect(x: 0, y: 0, width: resting.width, height: resting.height))
+        guard let patch = open.cropping(to: bounds) else { return nil }
+        canvas.draw(resting, in: CGRect(x: 0, y: 0, width: resting.width, height: resting.height))
+        canvas.setAlpha(amount)
+        canvas.draw(patch, in: CGRect(x: bounds.minX, y: CGFloat(resting.height) - bounds.maxY,
+                                       width: bounds.width, height: bounds.height))
         return canvas.makeImage()
     }
 

@@ -1,6 +1,8 @@
 const codePattern = /^[a-f0-9]{32}$/;
 const liveFor = 12;
 const pendingFor = 7 * 86400;
+const deliveryWindow = 15 * 60;
+const pokeCooldown = 120;
 const breeds = ["mixed", "yorkie", "golden-retriever", "italian-greyhound", "lab", "australian-shepherd", "sheepdog", "corgi", "pug", "cat"];
 const starterTricks = ["come", "spin"];
 const specialtyTricks = ["bow", "high-five", "roll-over"];
@@ -32,6 +34,16 @@ function ownerName(input) {
     }
     return name;
 }
+function deliveryNote(input) {
+    if (input == null) return null;
+    const note = typeof input === "string" ? input.replace(/\r\n?/g, "\n").trim() : "";
+    if (!note || [...note].length > 240 || note.split("\n").length > 10
+        || /\p{Cc}|\p{Zl}|\p{Zp}/u.test(note.replaceAll("\n", ""))) {
+        throw new Problem(400, "Write a note with 1–240 printable characters and up to 10 lines.");
+    }
+    return note;
+}
+
 function choice(body, key, values) {
     const value = body[key] ?? null;
     if (!values.includes(value)) throw new Problem(400, "Invalid " + key + ".");
@@ -72,7 +84,7 @@ async function expirePending(db, identity, now) {
 
 async function inbox(db, identity, now, addedFriend = null) {
     await expirePending(db, identity, now);
-    const [friends, visits, history, requests] = await Promise.all([
+    const [friends, visits, history, requests, deliveries] = await Promise.all([
         rows(db, "SELECT d.id, d.name, d.owner_name AS ownerName, d.details, f.bond FROM friendship f JOIN dogs d "
             + "ON d.id = CASE WHEN f.low = ? THEN f.high ELSE f.low END "
             + "WHERE f.low = ? OR f.high = ? ORDER BY d.name COLLATE NOCASE", identity, identity, identity),
@@ -87,7 +99,10 @@ async function inbox(db, identity, now, addedFriend = null) {
         rows(db, "SELECT d.id, d.name, f.recipient = ? AS incoming "
             + "FROM friend_requests f JOIN dogs d ON d.id = CASE WHEN f.recipient = ? THEN f.sender ELSE f.recipient END "
             + "WHERE f.sender = ? OR f.recipient = ? ORDER BY f.created DESC, d.name COLLATE NOCASE",
-            identity, identity, identity, identity)
+            identity, identity, identity, identity),
+        rows(db, "SELECT d.*, s.name FROM deliveries d JOIN dogs s ON s.id = d.sender "
+            + "WHERE d.recipient = ? AND (d.note IS NOT NULL OR (d.opened IS NULL AND d.created > ?)) "
+            + "ORDER BY d.created DESC, d.rowid DESC LIMIT 60", identity, now - deliveryWindow)
     ]);
     const memories = new Map();
     for (const event of history) {
@@ -96,7 +111,12 @@ async function inbox(db, identity, now, addedFriend = null) {
     }
     return {
         liveSupported: true, collectibleTricks: true, catsSupported: true, visitCancellation: true,
-        expandedBreedsSupported: true, friendRequestsSupported: true, addedFriend,
+        expandedBreedsSupported: true, friendRequestsSupported: true, deliveriesSupported: true, addedFriend,
+        deliveries: deliveries.map(d => ({
+            id: d.id, note: d.note, opened: d.opened != null,
+            canArrive: d.arrived == null && d.opened == null && d.created > now - deliveryWindow,
+            dog: {name: d.name, social: d.social, playful: d.playful, coat: d.coat, stage: d.stage, breed: d.breed}
+        })),
         friendRequests: requests.map(request => ({...request, incoming: request.incoming === 1})),
         friends: friends.map(({id, name, ownerName, bond, details}) => ({
             id, name, ownerName, bond, details: details == null ? null : JSON.parse(details), memory: memories.get(id) ?? null
@@ -112,6 +132,37 @@ async function inbox(db, identity, now, addedFriend = null) {
             hasRoom: v.room === 1
         }))
     };
+}
+
+async function sendDelivery(db, sender, body, now) {
+    const {friend, id} = body;
+    if (typeof friend !== "string" || !codePattern.test(friend) || friend === sender
+        || typeof id !== "string" || !codePattern.test(id)) throw new Problem(400, "Choose a friend for your delivery.");
+    const paired = await sql(db, "SELECT 1 FROM friendship WHERE low = ? AND high = ?", ...[sender, friend].sort()).first();
+    if (!paired) throw new Problem(403, "Add that dog as a friend first.");
+    const note = deliveryNote(body.note);
+    await sql(db, "INSERT INTO deliveries (id,sender,recipient,note,social,playful,coat,stage,breed,created) "
+        + "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (? IS NOT NULL OR NOT EXISTS ("
+        + "SELECT 1 FROM deliveries WHERE sender = ? AND recipient = ? AND note IS NULL AND created > ?)) "
+        + "ON CONFLICT(id) DO NOTHING", id, sender, friend, note, ...appearance(body), now,
+        note, sender, friend, now - pokeCooldown).run();
+    const saved = await sql(db, "SELECT 1 FROM deliveries WHERE id = ? AND sender = ? AND recipient = ? AND note IS ?",
+        id, sender, friend, note).first();
+    if (!saved) throw new Problem(409, note == null ? "Give your friend a couple of minutes before poking again."
+        : "That note has changed. Start a new note to send it.");
+}
+
+async function receiveDelivery(db, recipient, id, action, now) {
+    if (action === "arrive") {
+        const changed = await sql(db, "UPDATE deliveries SET arrived = ? "
+            + "WHERE id = ? AND recipient = ? AND arrived IS NULL AND opened IS NULL AND created > ? RETURNING id",
+            now, id, recipient, now - deliveryWindow).first();
+        return reply({claimed: changed != null});
+    }
+    const changed = await sql(db, "UPDATE deliveries SET opened = COALESCE(opened, ?) "
+        + "WHERE id = ? AND recipient = ? RETURNING id", now, id, recipient).first();
+    if (!changed) throw new Problem(404, "Delivery not found.");
+    return reply(await inbox(db, recipient, now));
 }
 
 async function connections(db, identity, friend) {
@@ -257,6 +308,7 @@ async function route(request, db) {
         if (!db) return reply({ok: false}, 503);
         await sql(db, "SELECT owner_name FROM dogs LIMIT 1").first();
         await sql(db, "SELECT sender FROM friend_requests LIMIT 1").first();
+        await sql(db, "SELECT id FROM deliveries LIMIT 1").first();
         return reply({ok: true});
     }
     if (method === "GET" && path === "/") return landing(url, null);
@@ -289,6 +341,7 @@ async function route(request, db) {
 
     let addedFriend = null;
     const friendRequest = path.match(/^\/v1\/friend-requests\/([a-f0-9]{32})\/(send|accept|decline|cancel)$/);
+    const delivery = path.match(/^\/v1\/deliveries\/([a-f0-9]{32})\/(arrive|open)$/);
     if (path === "/v1/profile") {
         const setsOwner = Object.hasOwn(body, "ownerName");
         await sql(db, "UPDATE dogs SET name = ?, details = COALESCE(?, details), "
@@ -296,6 +349,10 @@ async function route(request, db) {
             petName(body.name), dogDetails(body.details), setsOwner ? 1 : 0, ownerName(body.ownerName), identity).run();
     } else if (friendRequest) {
         addedFriend = await requestFriend(db, identity, friendRequest[1], friendRequest[2], now);
+    } else if (path === "/v1/deliveries") {
+        await sendDelivery(db, identity, body, now);
+    } else if (delivery) {
+        return receiveDelivery(db, identity, delivery[1], delivery[2], now);
     } else if (path === "/v1/friends") {
         if (typeof body.code !== "string" || !codePattern.test(body.code)) throw new Problem(400, "That invite is incomplete.");
         const friend = await sql(db, "SELECT id FROM dogs WHERE code = ?", body.code).first();

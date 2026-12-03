@@ -15,6 +15,8 @@ final class DogSprites {
     static let tile = 192
     private let frames: [CGImage]
     private let name: String
+    private let gait: DogGait
+    private let isPuppy: Bool
     private let face: DogFace
     private let restURL: URL?
     private let restAtlas = NSCache<NSString, CGImage>()
@@ -42,6 +44,8 @@ final class DogSprites {
               atlas.width == 5 * Self.tile, atlas.height == 4 * Self.tile,
               let face = DogFace(breed: breed, puppy: puppy) else { return nil }
         self.name = name
+        self.gait = breed.gait
+        self.isPuppy = puppy
         self.face = face
         restURL = Bundle.main.url(forResource: name + "-rest", withExtension: "png", subdirectory: "PetSprites")
         let sourceFrames = (0...Frame.mouthOpen.rawValue).compactMap { index in
@@ -111,6 +115,21 @@ final class DogSprites {
     }
 
     var diningMuzzle: CGPoint { face.diningMuzzle }
+    var standingMouth: CGPoint { face.standingMouth }
+
+    func barkArt(at phase: Double, reduced: Bool) -> CGImage {
+        let amount = Self.barkPulse(at: phase)
+        if amount <= 0.02 { return self[.idle] }
+        if reduced || amount >= 0.85 { return self[.mouthOpen] }
+        let level = Int((amount * 8).rounded())
+        let key = "\(name):bark:\(level)" as NSString
+        if let cached = Self.expressiveFrames.object(forKey: key) { return cached }
+        guard let frame = face.barking(self[.idle], toward: self[.mouthOpen], amount: CGFloat(level) / 8) else {
+            return self[.mouthOpen]
+        }
+        Self.expressiveFrames.setObject(frame, forKey: key, cost: frame.bytesPerRow * frame.height)
+        return frame
+    }
 
     func art(for frame: Frame, pose: Pose, time: Double, bite: CGFloat) -> CGImage {
         let expression: DogExpression
@@ -177,8 +196,10 @@ final class DogSprites {
         guard let left = stance.first, let right = stance.last else { return nil }
         let middle = Double(left + right) / 2
         let stride = Double(step) / 8 * 2 * .pi
-        let reach = 6 * sin(stride)
-        let lift = 4 * cos(stride)
+        let braced = frame == .bow
+        let reach = gait.reach * (braced ? 0.62 : 1) * sin(stride)
+        let lift = gait.lift * (braced ? 0.65 : 1) * cos(stride)
+        let bend = braced ? min(30, gait.legDepth) : (isPuppy ? gait.legDepth * 4 / 5 : gait.legDepth)
         let footOffsets = (0..<size).map { x in
             let side = min(1, max(-1, (Double(x) - middle) / 9))
             // A low head in Tug stays fixed while the paws step underneath it.
@@ -187,8 +208,8 @@ final class DogSprites {
         }
         // Alternate weight between the front and rear paws. A planted pair stays at the paw line.
         result.draw(self[frame], in: area)
-        for y in max(0, foot - 25)..<size {
-            let flex = min(1, max(0, Double(y - foot + 26) / 26))
+        for y in max(0, foot - bend + 1)..<size {
+            let flex = min(1, max(0, Double(y - foot + bend) / Double(bend)))
             for x in 0..<size {
                 let (reach, lift) = footOffsets[x]
                 let shift = Int((reach * flex).rounded())
@@ -294,7 +315,7 @@ final class DogSprites {
             if (0.43...0.56).contains(phase) { return .bow }
             if (0.57...0.73).contains(phase) { return .earFlick }
             return .idle
-        case .bark: return time != 1 && barkPulse(at: phase) > 0.17 ? .mouthOpen : .idle
+        case .bark: return barkPulse(at: phase) > 0.82 ? .mouthOpen : .idle
         case .petting:
             guard time != 1 else { return .blinkClosed }
             let wag = sin(time * 2 * .pi * 3.2)
@@ -309,8 +330,9 @@ final class DogSprites {
     }
 
     static func barkPulse(at phase: Double) -> CGFloat {
-        guard (0.07...0.45).contains(phase) else { return 0 }
-        return CGFloat(sin(.pi * (phase - 0.07) / 0.38))
+        guard (0.04...0.50).contains(phase) else { return 0 }
+        let openness = min(1, (phase - 0.04) / 0.11, (0.50 - phase) / 0.20)
+        return CGFloat(openness * openness * (3 - 2 * openness))
     }
 
     static func runningBallCenter(for breed: Breed, stage: Int, frame: Frame) -> CGPoint {
