@@ -48,7 +48,7 @@ struct DogDetails: Codable, Equatable {
             && (appearance.largeDogGait == nil || supportsLargeDogs)
         breed = (supported ? appearance : .mixed).rawValue
         stage = pet.stage
-        temperament = pet.traits.labels
+        temperament = pet.temperament.labels
         tricks = pet.masteredTricks.map(\.rawValue)
         gender = pet.kind == .dog ? pet.dogGender : nil
     }
@@ -175,6 +175,24 @@ struct SocialSettings: Codable {
     var selected: String?
     var accounts: [String: Account] = [:]
     var ownerName: String?
+    var visitRoutines: [String: VisitRoutine]?
+
+    func routine(with friendID: String) -> VisitActivity? {
+        guard let key = routineKey(for: friendID) else { return nil }
+        return visitRoutines?[key]?.favorite
+    }
+
+    mutating func remember(_ activity: VisitActivity, with friendID: String) {
+        guard let key = routineKey(for: friendID) else { return }
+        var routines = visitRoutines ?? [:]
+        routines[key, default: VisitRoutine()].record(activity)
+        visitRoutines = routines
+    }
+
+    private func routineKey(for friendID: String) -> String? {
+        guard let selected, let account = accounts[selected] else { return nil }
+        return account.id + ":" + friendID
+    }
 
     mutating func normalizeRelayAddresses() {
         if let selected, let canonical = Relay.canonical(selected), canonical != selected {
