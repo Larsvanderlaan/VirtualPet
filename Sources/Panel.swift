@@ -323,7 +323,8 @@ struct CarePanel: View {
                 switch game {
                 case .fetch: Text("\(app.pet.name) is fetching the ball.")
                 case .cursor: Text("Move your pointer and \(app.pet.name) will chase it.")
-                case .tug: Text("Swing the rope near your dog. Let it go slack to let them pull.")
+                case .tug: Text("Swing the rope near your dog. Give them slack and they'll pull it tight.")
+                case .bone: Text("\(app.pet.name) is enjoying a bone.")
                 }
                 button("End play", icon: "stop.circle") { app.endSoloPlay() }
             } else if aimingFetch {
@@ -350,7 +351,10 @@ struct CarePanel: View {
                     }
                     button("Chase cursor", icon: "cursorarrow") { app.chaseCursor() }
                 }
-                button("Tug-of-war", icon: "hand.draw") { app.playTug() }
+                HStack {
+                    button("Tug-of-war", icon: "hand.draw") { app.playTug() }
+                    button("Give bone", icon: nil) { app.giveBone() }
+                }
                 Text("Move your mouse back and forth over your dog to pet them.")
                     .foregroundStyle(forest)
             }
@@ -380,6 +384,7 @@ struct CarePanel: View {
                     TextField("Paste a VirtualPet invite link", text: $app.inviteText)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(add)
+                    button("Paste", icon: nil) { app.pasteInvite() }
                     button("Add", icon: nil, action: add)
                         .disabled(app.inviteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -591,6 +596,9 @@ struct CarePanel: View {
                 if app.pet.kind == .cat {
                     Toggle("Allow solo outings", isOn: Binding(get: { app.pet.canWander },
                                                                set: { _ in app.toggleCatOutings() }))
+                } else {
+                    Toggle("Bark sounds", isOn: Binding(get: { app.pet.barkSounds == true },
+                                                       set: { app.setBarkSounds($0) }))
                 }
                 Menu("Backup") {
                     Button("Save Backup File…") { app.saveDogBackup() }

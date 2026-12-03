@@ -1,6 +1,6 @@
 import AppKit
 
-enum SoloPlay { case fetch, cursor, tug }
+enum SoloPlay { case fetch, cursor, tug, bone }
 
 @MainActor
 final class DogWindow {
@@ -88,6 +88,7 @@ final class DogWindow {
         canvas.inBed = inBed
         canvas.phase = reduced && (current == .stretch || current == .bow)
             ? 0.5 : min(1, max(0, (now - until + duration) / duration))
+        canvas.sleepElapsed = current == .sleep ? max(0, now - until + duration) : 0
         if now >= captionUntil { canvas.caption = "" }
         canvas.needsDisplay = true
     }
@@ -99,6 +100,7 @@ final class Desktop {
         case fetch(FetchRound)
         case cursor(until: Double)
         case tug(TugRound)
+        case bone
     }
 
     private struct Refreshment {
@@ -128,6 +130,12 @@ final class Desktop {
     private var elapsed = ProcessInfo.processInfo.systemUptime
     private var nextWalk = 0.0
     private var nextHabit = 0.0
+    private var nextBark = 0.0
+    private var nextLonely = 0.0
+    private var nextSurprise = 0.0
+    private var playEffort = 0.0
+    private lazy var barkSound = Bundle.main.url(forResource: "Woof", withExtension: "wav", subdirectory: "Sounds")
+        .flatMap { NSSound(contentsOf: $0, byReference: true) }
     private var nextWater = 0.0
     private var nextOuting = 0.0
     private var outingEnds: Double?
@@ -194,6 +202,9 @@ final class Desktop {
             elapsed = now
             nextWalk = now + 5
             nextHabit = now + 12
+            nextBark = now + 90
+            nextLonely = now + Double.random(in: 205...310)
+            nextSurprise = now + Double.random(in: 170...300)
             nextWater = now + Double.random(in: 210...480)
             nextOuting = now + 120
             step()
@@ -204,6 +215,7 @@ final class Desktop {
     }
 
     private func startClock(every interval: TimeInterval) {
+        timer?.invalidate()
         let clock = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.step() }
         }
@@ -215,6 +227,7 @@ final class Desktop {
         guard let screen else { return }
         endSoloPlay()
         clearDish()
+        noticeAttention(at: now)
         nextWalk = now + 5
         nextHabit = max(nextHabit, now + 7)
         switch trick {
@@ -236,7 +249,8 @@ final class Desktop {
         endSoloPlay()
         clearDish()
         comeHome()
-        home.act(pose, for: seconds, now: now)
+        home.act(pose == .play && pet.kind == .dog ? .happy : pose, for: seconds, now: now)
+        noticeAttention(at: now)
         home.say(words, for: seconds, now: now)
         nextWalk = now + seconds + 3
         nextHabit = max(nextHabit, now + seconds + 6)
@@ -253,11 +267,13 @@ final class Desktop {
         ledge = nil
         let direction: CGFloat = home.x < screen.visibleFrame.midX ? 1 : -1
         let bowlX = clamp(home.x + direction * (contents == .kibble ? 150 : 122), on: screen)
-        let stop = clamp(bowlX - direction * 34, on: screen)
+        let muzzle = PuppyArt.diningMuzzle(breed: home.canvas.breed, stage: home.canvas.stage, in: home.canvas.bounds)
+        let stop = clamp(bowlX - direction * (muzzle + 3), on: screen)
         refreshment = Refreshment(contents: contents, direction: direction)
         home.canvas.showsBowl = false
-        dish.show(contents, at: bowlX, floor: screen.visibleFrame.minY + 3)
+        dish.show(contents, at: stop + direction * (muzzle + 3), floor: screen.visibleFrame.minY + 3, facing: direction)
         home.move(to: stop, speed: contents == .kibble ? 220 : 142, then: .idle)
+        if contents == .kibble { noticeAttention(at: time) }
         nextWalk = time + 8
         nextWater = max(nextWater, time + 180)
     }
@@ -270,20 +286,34 @@ final class Desktop {
         let elapsed = time - startedAt
         if elapsed >= refreshment.contents.duration {
             clearDish()
-            if refreshment.contents == .kibble { home.say("Yum!", for: 1.1, now: time) }
+            if refreshment.contents == .kibble {
+                if pet.kind == .dog { home.act(.happy, for: 1.2, now: time) }
+                home.say("Yum!", for: 1.1, now: time)
+            }
             return
         }
-        let lookingUp = refreshment.contents.isLookingUp(at: elapsed)
-        let pose: Pose = lookingUp ? .idle : .eat
+        let motion = refreshment.contents.motion(at: elapsed)
+        let pose: Pose
+        if motion.headDown {
+            pose = .eat
+        } else if pet.kind == .dog {
+            pose = motion.dip > 0.42 && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .mealDip : .chew
+        } else {
+            pose = .idle
+        }
         home.canvas.facing = refreshment.direction
+        home.canvas.bite = motion.jaw
+        home.canvas.diningDip = motion.dip
         if home.pose != pose || home.until <= time { home.act(pose, for: 0.6, now: time) }
-        dish.update(elapsed: elapsed, drinking: refreshment.contents == .water && !lookingUp)
+        dish.update(motion)
     }
 
     private func clearDish() {
         guard refreshment != nil else { return }
         refreshment = nil
         home.canvas.showsBowl = true
+        home.canvas.bite = 0
+        home.canvas.diningDip = 0
         home.act(.idle, for: 0.6, now: now)
         dish.clear()
     }
@@ -321,7 +351,8 @@ final class Desktop {
         default: familiar = .play
         }
         guest.move(to: end, speed: 190, then: shy ? .shy : familiar, seconds: shy ? 7 : 2.5)
-        home.act(shy ? .idle : .sniff, for: 3, now: now)
+        home.act(shy ? .idle : pet.kind == .dog ? .happy : .sniff, for: 3, now: now)
+        noticeAttention(at: now)
         nextWalk = now + 9
         if !pet.quiet {
             step()
@@ -426,6 +457,15 @@ final class Desktop {
         guard canStartSoloPlay else { return }
         start(.tug(TugRound(center: home.x, startsAt: now)), kind: .tug)
         home.act(.idle, for: 0.3, now: now)
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { startClock(every: 1.0 / 60.0) }
+    }
+
+    func giveBone() {
+        guard canStartSoloPlay, let screen else { return }
+        let direction: CGFloat = home.x < screen.visibleFrame.midX ? 1 : -1
+        let spot = clamp(home.x + direction * 128, on: screen)
+        start(.bone, kind: .bone)
+        home.move(to: spot, speed: 142, then: .chewBone, seconds: BoneChew.duration, traveling: .boneRun)
     }
 
     func endSoloPlay() {
@@ -443,13 +483,18 @@ final class Desktop {
         clearFetchAim()
         clearDish()
         pettingGesture = PettingGesture()
+        playEffort = 0
+        noticeAttention(at: now)
         ledge = nil
         self.game = game
         onSoloPlay?(kind)
     }
 
     private func finishSoloPlay() {
+        if case .tug = game, !pet.quiet { startClock(every: 1.0 / 30.0) }
         game = nil
+        playEffort = 0
+        home.canvas.tugShift = 0
         rope.clear()
         ball.clear()
         nextWalk = now + 5
@@ -462,6 +507,7 @@ final class Desktop {
 
     private func stepGame(on screen: NSScreen, floor: CGFloat, at timestamp: Double, delta: Double) {
         guard let game else { return }
+        if [.run, .carryRun, .tug].contains(home.canvas.pose) { playEffort += delta }
         switch game {
         case .fetch(let round):
             switch round.next(ballFlying: ball.flying, dogMoving: home.target != nil) {
@@ -469,12 +515,13 @@ final class Desktop {
                 ball.clear()
                 self.game = .fetch(.returning)
                 home.move(to: origin, speed: fetchSpeed(from: home.x, to: origin) * 0.85,
-                          then: .carry, seconds: 1.4, traveling: .carry)
-            case .finish: finishSoloPlay()
+                          then: .carry, seconds: 1.4, traveling: .carryRun)
+            case .finish:
+                if home.pose != .carry || timestamp >= home.until { settleAfterPlay(at: timestamp) }
             case nil: break
             }
         case .cursor(let until):
-            guard timestamp < until else { endSoloPlay(); return }
+            guard timestamp < until else { settleAfterPlay(at: timestamp); return }
             let mouse = NSEvent.mouseLocation
             guard screen.frame.contains(mouse) else { return }
             let target = clamp(mouse.x, on: screen)
@@ -485,43 +532,35 @@ final class Desktop {
             }
         case .tug(let round):
             stepTug(round, on: screen, floor: floor, at: timestamp, delta: delta)
+        case .bone:
+            if home.target == nil && timestamp >= home.until { settleAfterPlay(at: timestamp) }
         }
     }
 
+    private func settleAfterPlay(at time: Double) {
+        let tired = playEffort >= 1.2
+        finishSoloPlay()
+        home.act(tired ? .pant : .happy, for: tired ? 3.2 : 1.5, now: time)
+    }
+
     private func stepTug(_ round: TugRound, on screen: NSScreen, floor: CGFloat, at time: Double, delta: Double) {
-        guard time < round.endsAt else { endSoloPlay(); return }
+        guard time < round.endsAt else { settleAfterPlay(at: time); return }
+        if let homeFloor, homeFloor > floor + 1 { return }
         var round = round
-        let mouse = NSEvent.mouseLocation
-        let grip = rope.grip ?? mouse
-        let chasePoint = round.gripping ? grip : rope.tip ?? mouse
-        let difference = chasePoint.x - home.x
-        let direction: CGFloat = abs(difference) < 18 ? home.canvas.facing : difference >= 0 ? 1 : -1
-        home.canvas.facing = direction
-        let mouthOffset = direction * 26
-        let mouthHeight = floor + 32
-        let tension = hypot(grip.x - home.x - mouthOffset, grip.y - mouthHeight) / RopeMotion.reach
-        let canReach = rope.tip.map { abs($0.x - home.x - mouthOffset) < 23 && $0.y < mouthHeight + 27 } ?? false
-        switch round.update(at: time, canReach: canReach, tension: tension) {
-        case .bite: home.act(.tug, for: round.endsAt - time, now: time)
-        case .release: home.act(.idle, for: 0.25, now: time)
-        case nil: break
-        }
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if round.gripping {
-            let step = reduced ? 0 : direction * TugRound.pull(at: tension) * delta
-            home.x = clamp(min(round.center + 140, max(round.center - 140, home.x + step)), on: screen)
-        } else if let tip = rope.tip {
-            let target = clamp(tip.x - mouthOffset, on: screen)
-            if abs(target - home.x) > 10 {
-                home.move(to: target, speed: 210, then: .idle)
-            } else if home.target != nil {
-                home.act(.idle, for: 0.2, now: time)
-            }
-        }
-        let anchor = round.gripping ? CGPoint(x: home.x + mouthOffset, y: mouthHeight) : nil
-        let initialDirection: CGFloat = mouse.x >= round.center ? 1 : -1
-        let start = CGPoint(x: clamp(round.center + initialDirection * 68, on: screen), y: floor + 24)
-        rope.update(anchor: anchor, near: start, pointer: mouse, floor: floor + 4, delta: delta)
+        let canvas = home.canvas
+        let muzzle = PuppyArt.tugMuzzle(breed: canvas.breed, stage: canvas.stage, in: canvas.bounds)
+        round.advance(pointer: NSEvent.mouseLocation, floor: floor, limits: point(0, on: screen)...point(1, on: screen),
+                      muzzle: muzzle, delta: delta, reducedMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        home.x = round.x
+        canvas.facing = round.facing
+        canvas.tugShift = round.brace
+        let moving = abs(round.velocity) > (home.pose == .run ? 12 : 20)
+        let pose: Pose = round.gripping ? .tug : moving ? .run : .idle
+        if home.pose != pose || home.until <= time { home.act(pose, for: round.endsAt - time, now: time) }
+        let visible = screen.visibleFrame
+        let drawingArea = CGRect(x: visible.minX, y: floor, width: visible.width,
+                                 height: TugRound.playHeight + 29).integral
+        rope.draw(round.points, in: drawingArea)
         game = .tug(round)
     }
 
@@ -532,6 +571,7 @@ final class Desktop {
         let overDog = game == nil && refreshment == nil && !showingFetchAim && home.target == nil
             && abs(mouse.x - home.x) < 35 && (base + 11...base + height).contains(mouse.y)
         guard let strokes = pettingGesture.sample(overDog ? mouse.x : nil, at: timestamp) else { return }
+        noticeAttention(at: timestamp)
         if strokes == 2 {
             offersBelly = false
             home.say("♥", for: 1.1, now: timestamp)
@@ -541,6 +581,10 @@ final class Desktop {
         }
         home.act(offersBelly ? .bellyRub : .petting, for: 1.8, now: timestamp)
         nextWalk = timestamp + 5
+    }
+
+    private func noticeAttention(at time: Double) {
+        nextLonely = max(nextLonely, time + 230)
     }
 
     func wander(status: String) {
@@ -585,14 +629,19 @@ final class Desktop {
             } else {
                 let favorite = point(pet.perch, on: screen)
                 let destination = ledge?.hold(favorite) ?? favorite
-                home.move(to: destination, speed: 165, then: .carry, seconds: 3.5, traveling: .carry)
+                home.move(to: destination, speed: 165, then: .carry, seconds: 3.5, traveling: .carryRun)
             }
         case .stretch:
             home.act(pet.kind == .cat ? .loaf : .stretch, for: 2.5, now: timestamp)
         case .checkIn:
+            let mouse = NSEvent.mouseLocation
             let howFar = pet.kind == .cat ? 0.18 + 0.65 * pet.ownerBond : pet.traits.social < 0.42 ? 0.36 : 0.8
-            let reach = home.x + (NSEvent.mouseLocation.x - home.x) * howFar
-            home.move(to: ledge?.hold(reach) ?? clamp(reach, on: screen), speed: 150, then: .sniff, seconds: 1.6)
+            let reach = home.x + (mouse.x - home.x) * howFar
+            let bark = pet.kind == .dog && timestamp >= nextBark && screen.frame.contains(mouse)
+                && abs(mouse.x - home.x) < 260
+            if bark { nextBark = timestamp + Double.random(in: 180...300) }
+            home.move(to: ledge?.hold(reach) ?? clamp(reach, on: screen), speed: 150,
+                      then: bark ? .bark : pet.kind == .dog ? .happy : .sniff, seconds: bark ? 0.85 : 1.6)
         }
         home.say(habit.cue(for: pet.kind), for: 4.3, now: timestamp)
         onHabit?(habit)
@@ -632,6 +681,9 @@ final class Desktop {
         stepGame(on: screen, floor: floor, at: timestamp, delta: delta)
         stepDish(at: timestamp)
         if pet.kind == .dog && guest == nil { detectPetting(at: timestamp, floor: floor) }
+        if home.target == nil, timestamp >= home.until, [.petting, .bellyRub].contains(home.pose) {
+            home.act(.happy, for: 1.1, now: timestamp)
+        }
         if timestamp >= nextWalk && home.target == nil && guest == nil && outingEnds == nil
             && game == nil && refreshment == nil && !showingFetchAim {
             let height = pet.hunger()
@@ -646,6 +698,19 @@ final class Desktop {
                 perform(pet.spontaneousHabit(), on: screen, at: timestamp)
                 nextHabit = timestamp + Double.random(in: 22...36)
                 nextWalk = timestamp + 6
+            } else if pet.kind == .dog && height < 0.78 && timestamp >= nextLonely && screen.frame.contains(mouse)
+                        && cursorDistance < 340 && CGEventSource.secondsSinceLastEventType(.combinedSessionState,
+                                                                                        eventType: .mouseMoved) < 30 {
+                home.canvas.facing = mouse.x < home.x ? -1 : 1
+                home.act(.lonely, for: 2.3, now: timestamp)
+                nextLonely = timestamp + Double.random(in: 260...450)
+                nextWalk = timestamp + 4
+            } else if pet.kind == .dog && height < 0.78 && timestamp >= nextSurprise && ledge == nil
+                        && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                let sneeze = Bool.random()
+                home.act(sneeze ? .sneeze : .tailChase, for: sneeze ? 1.25 : 1.8, now: timestamp)
+                nextSurprise = timestamp + Double.random(in: 300...620)
+                nextWalk = timestamp + 5
             } else if pet.kind == .dog && height < 0.86 && pet.traits.playful > 0.46
                         && (30...140).contains(cursorDistance) && (floor...(floor + 120)).contains(mouse.y)
                         && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -677,7 +742,16 @@ final class Desktop {
         let distance = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? abs(destination - oldFloor) : 450 * delta
         let newFloor = oldFloor + max(-distance, min(distance, destination - oldFloor))
         homeFloor = newFloor
+        let wasBarking = home.canvas.pose == .bark
+        let beforeSneeze = home.canvas.pose == .sneeze && home.canvas.phase < 0.43
         home.draw(floor: newFloor, now: timestamp, delta: delta)
+        if !wasBarking && home.canvas.pose == .bark {
+            home.say("Woof!", for: 1.1, now: timestamp)
+            if pet.barkSounds == true { barkSound?.play() }
+        }
+        if beforeSneeze && home.canvas.pose == .sneeze && home.canvas.phase >= 0.43 {
+            home.say("Achoo!", for: 0.75, now: timestamp)
+        }
         guest?.draw(floor: floor, now: timestamp, delta: delta)
         if departing && guest?.target == nil { clearVisit() }
     }
