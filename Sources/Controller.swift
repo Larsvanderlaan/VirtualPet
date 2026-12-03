@@ -113,7 +113,7 @@ final class Controller: ObservableObject {
         desktop.onFetchAim = { [weak self] aiming in self?.aimingFetch = aiming }
         save()
         poll = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.refresh() }
+            Task { @MainActor [weak self] in await self?.refresh() }
         }
         Task { await refresh() }
     }
@@ -472,7 +472,8 @@ final class Controller: ObservableObject {
     func loadConnections(of friend: Friend) async {
         guard inbox.friendRequestsSupported == true, let relay = client else { return }
         await run {
-            self.friendConnections[friend.id] = try await relay.request("friends/\(friend.id)/connections")
+            let connections: [FriendConnection] = try await relay.request("friends/\(friend.id)/connections")
+            self.friendConnections[friend.id] = connections
         }
     }
 
