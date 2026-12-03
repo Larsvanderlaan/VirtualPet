@@ -328,13 +328,13 @@ struct PuppyArt {
             let tugArt: CGImage?
             if pose == .tug, time != 1, let tugStep {
                 let muzzle = bowMouth(breed: breed, stage: stage)
-                tugArt = sprites.footwork(frame, cycle: tugStep, fixedHeadFrom: muzzle.x - 15)
+                tugArt = sprites.tugArt(frame, cycle: tugStep, fixedHeadFrom: muzzle.x - 15)
             } else { tugArt = nil }
             let motionArt: CGImage?
             if pose == .bark {
                 motionArt = sprites.barkArt(at: phase, reduced: time == 1)
-            } else if pose == .walk, let walkStep, time != 1 {
-                motionArt = sprites.footwork(frame, cycle: walkStep)
+            } else if pose == .walk, time != 1 {
+                motionArt = sprites.walkingArt(cycle: walkStep ?? time * 1.75)
             } else if running && time != 1 && breed == .dachshund {
                 let carrying = holdsLetter || pose == .carryRun || pose == .boneRun
                 motionArt = sprites.dachshundRun(cycle: walkStep ?? time * 3.7, carrying: carrying)
@@ -347,8 +347,9 @@ struct PuppyArt {
             if wardrobe.sweater || wardrobe.hat {
                 c.translateBy(x: -48, y: 96)
                 c.scaleBy(x: 0.5, y: -0.5)
+                let movingClothes = pose == .walk || breed == .dachshund || breed.largeDogGait != nil
                 DogClothes.draw(wardrobe, for: sprites, breed: breed, stage: stage, frame: frame, sleepArt: art,
-                                motionArt: breed == .dachshund || breed.largeDogGait != nil ? tuck ?? motionArt : nil, in: c)
+                                motionArt: movingClothes ? tuck ?? motionArt : nil, in: c)
             }
             if opacity < 1 { c.endTransparencyLayer() }
             c.restoreGState()
@@ -433,6 +434,7 @@ struct PuppyArt {
         }
 
         let insideEnd = house.doorBounds.width / 2 + 55
+        let stride = breed.walkStride(stage: stage) * spriteGrowth(for: breed, stage: stage)
         switch motion {
         case .entering(let elapsed, let offset):
             cabin(opacity: 1)
@@ -442,10 +444,8 @@ struct PuppyArt {
                 let duck = DogHouse.smooth((elapsed - 0.12) / 0.47)
                 let depth = DogHouse.smooth((elapsed - 0.19) / 0.53)
                 let reach = offset * (1 - step) + facing * insideEnd * step
-                let wag = Int((2 + 2 * sin(elapsed * 26)).rounded())
-                let frame: DogSprites.Frame = elapsed < 0.27 ? .idle : DogSprites.Frame.wag[wag]
-                puppy(DogRest.Motion(frame: frame, width: 1 - 0.17 * depth, height: 1 - 0.31 * duck),
-                      x: reach, y: -5 * depth, toward: facing, walk: frame == .idle ? elapsed * 3.2 : nil,
+                puppy(DogRest.Motion(frame: .idle, width: 1 - 0.17 * depth, height: 1 - 0.31 * duck),
+                      x: reach, y: -5 * depth, toward: facing, walk: abs(reach - offset) / stride,
                       exterior: 1 - depth)
             } else {
                 let turn = DogHouse.smooth((elapsed - 1.05) / 0.61)
@@ -479,7 +479,8 @@ struct PuppyArt {
                 waking = DogRest.Motion(frame: .idle, width: 0.90 + 0.10 * stand, height: 0.76 + 0.24 * stand)
             }
             puppy(waking, x: -facing * house.approach * outside, y: -7 * (1 - outside),
-                  toward: -facing, walk: elapsed >= 0.40 ? elapsed * 2.6 : nil, exterior: outside)
+                  toward: -facing, walk: elapsed >= 0.40 ? house.approach * outside / stride : nil,
+                  exterior: outside)
         }
         c.restoreGState()
     }
