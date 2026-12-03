@@ -133,8 +133,8 @@ final class Controller: ObservableObject {
         if pet.quiet { toggleQuiet() }
         pet.feed()
         save()
-        desktop.react(.eat, "Yum!")
-        note = "\(pet.name) finished dinner."
+        desktop.serveMeal()
+        note = "Dinner is ready for \(pet.name)."
     }
 
     func cue(_ trick: Trick) {
@@ -207,6 +207,20 @@ final class Controller: ObservableObject {
     func chooseBreed(_ breed: Breed) {
         guard breed != .cat, breed != pet.breed else { return }
         pet.chosenBreed = breed.rawValue
+        save()
+    }
+
+    func customizeBed(_ bed: BedDecoration) {
+        pet.chosenBed = bed.style.rawValue
+        pet.chosenBedColor = bed.color.rawValue
+        save()
+    }
+
+    func dressDog(_ wardrobe: DogWardrobe) {
+        guard pet.kind == .dog else { return }
+        pet.wearsSweater = wardrobe.sweater
+        pet.wearsHat = wardrobe.hat
+        pet.chosenOutfitColor = wardrobe.color.rawValue
         save()
     }
 

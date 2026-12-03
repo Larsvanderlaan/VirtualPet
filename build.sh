@@ -16,6 +16,7 @@ app="$build/VirtualPet.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$project/Info.plist" "$app/Contents/Info.plist"
 cp -R "$project/Resources/PetSprites" "$app/Contents/Resources/"
+cp -R "$project/Resources/Beds" "$app/Contents/Resources/"
 plist="$app/Contents/Info.plist"
 updater=()
 sparkle="${VIRTUALPET_SPARKLE_DIR:-}"
