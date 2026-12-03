@@ -20,6 +20,7 @@ final class DogSprites {
     private let isLargeDog: Bool
     private let face: DogFace
     private let yorkieJaw: YorkieJaw?
+    private let boxerPant: CGImage?
     private let lookArt: DogLookArt?
     private let styledFrames = NSCache<NSNumber, CGImage>()
     private let restURL: URL?
@@ -64,6 +65,9 @@ final class DogSprites {
         restURL = Bundle.main.url(forResource: name + "-rest", withExtension: "png", subdirectory: "PetSprites")
         motionURL = Bundle.main.url(forResource: name + "-motion", withExtension: "png", subdirectory: "PetSprites")
         walkURL = Bundle.main.url(forResource: name + "-walk", withExtension: "png", subdirectory: "PetSprites")
+        // Boxer's last cell contains its drawn pant. Large breeds use this cell for the bow rest.
+        boxerPant = breed == .boxer ? atlas.cropping(to: CGRect(
+            x: 4 * Self.tile, y: 3 * Self.tile, width: Self.tile, height: Self.tile)) : nil
         let finalFrame = isLargeDog ? Frame.bowRest : Frame.mouthOpen
         var sourceFrames = (0...finalFrame.rawValue).compactMap { index in
             atlas.cropping(to: CGRect(x: index % 5 * Self.tile, y: index / 5 * Self.tile,
@@ -174,12 +178,18 @@ final class DogSprites {
             let image = lookArt?.apply(to: blinkArt, frame: frame) ?? blinkArt
             Self.expressiveFrames.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
             return image
-        case .idle, .shy:
-            if breed == .boxer || breed == .dachshund || isLargeDog { return self[frame] }
+        case .idle:
+            if breed == .yorkie || breed == .boxer || breed == .dachshund || isLargeDog { return self[frame] }
             return expressionArt(for: frame, expression: .neutral, jawStep: 0)
+        case .shy:
+            return expressionArt(for: frame, expression: .shy, jawStep: 0)
         case .happy:
             let amount = time == 1 ? 0 : Self.expressionPulse(at: phase, opening: (0.06, 0.36), closing: (0.64, 0.94))
             return expressionArt(for: frame, expression: .happy, jawStep: Int((6 * amount).rounded()))
+        case .excited:
+            let envelope = Self.expressionPulse(at: phase, opening: (0.03, 0.20), closing: (0.72, 0.96))
+            let amount = time == 1 ? 7 : (7 + sin(time * 9)) * envelope
+            return expressionArt(for: frame, expression: .excited, jawStep: Int(amount.rounded()))
         case .pant:
             let envelope = Self.expressionPulse(at: phase, opening: (0, 0.10), closing: (0.86, 1))
             let amount = time == 1 ? 6 : (6.5 + 1.5 * sin(time * 9)) * envelope
@@ -210,11 +220,20 @@ final class DogSprites {
         if let image = Self.expressiveFrames.object(forKey: key) { return image }
         let blinking = frame == .blinkStarting || frame == .blinkClosed
         let original = frames[frame.rawValue]
-        let authored = expression == .happy || expression == .panting
-            ? yorkieJaw?.open(original, step: jawStep) : nil
-        guard let expressionArt = authored ?? face.draw(original, expression: expression,
-                                            jawStep: jawStep, headDown: headDown,
-                                            blinking: blinking) else { return self[frame] }
+        let usesYorkieJaw = yorkieJaw != nil && jawStep > 0 && [.happy, .excited, .panting].contains(expression)
+        let drawnPant = expression == .panting && jawStep > 0
+            ? boxerPant ?? (isLargeDog ? frames[Frame.mouthOpen.rawValue] : nil) : nil
+        let proceduralStep = usesYorkieJaw || drawnPant != nil ? 0 : jawStep
+        guard let shaped = face.draw(original, expression: expression, jawStep: proceduralStep,
+                                     headDown: headDown, blinking: blinking) else { return self[frame] }
+        let expressionArt: CGImage
+        if usesYorkieJaw {
+            expressionArt = yorkieJaw?.open(shaped, step: jawStep) ?? shaped
+        } else if let drawnPant {
+            expressionArt = face.barking(shaped, toward: drawnPant, amount: CGFloat(jawStep) / 8) ?? shaped
+        } else {
+            expressionArt = shaped
+        }
         let image = lookArt?.apply(to: expressionArt, frame: frame) ?? expressionArt
         Self.expressiveFrames.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
         return image
@@ -424,8 +443,12 @@ final class DogSprites {
         switch pose {
         case .idle, .shy, .happy: return idle(at: time, visitor: visitor)
         case .pant, .lonely, .chew: return .idle
+        case .excited:
+            guard time != 1 else { return .idle }
+            let wag = sin(time * 2 * .pi * 3) * sin(.pi * phase)
+            return Frame.wag[Int((2 + 2 * wag).rounded())]
         case .curious: return time == 1 || acting ? .earFlick : .idle
-        case .sleepy: return time == 1 || acting ? .blinkStarting : .idle
+        case .sleepy: return (0.43...0.53).contains(phase) && time != 1 ? .blinkClosed : .idle
         case .yawn: return .idle
         case .spin: return .idle
         case .run, .play, .carryRun, .boneRun, .tailChase:

@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 enum DogExpression: Int {
-    case neutral, happy, panting, curious, sleepy, yawn, lonely, chewing, startled
+    case neutral, happy, excited, panting, curious, sleepy, yawn, shy, lonely, chewing, startled
 }
 
 struct DogFace {
@@ -133,21 +133,24 @@ struct DogFace {
                 return
             }
             let power = expression == .chewing && jawStep > 0 ? 0.65 : 0.31
-            let lift: CGFloat = expression == .lonely ? -0.8 : 0.7
-            reshape(mouth, in: canvas, source: source, target: pixels, power: power, lift: lift)
+            let subdued = expression == .shy || expression == .lonely || expression == .sleepy
+            reshape(mouth, in: canvas, source: source, target: pixels, power: power, lift: subdued ? -0.8 : 0.7)
 
-            if [.neutral, .happy, .panting, .yawn].contains(expression) {
+            if [.neutral, .happy, .excited, .panting, .sleepy, .shy, .yawn].contains(expression) {
                 hidePaintedTongue(in: canvas, pixels: pixels)
             }
             let eyelid: (power: CGFloat, lift: CGFloat)
             switch expression {
-            case .happy: eyelid = (0.74, 0.25)
+            case .happy: eyelid = (0.72, 0.25)
+            case .excited: eyelid = (1.09, -0.45)
             case .curious: eyelid = (1.24, -0.85)
+            case .sleepy: eyelid = (0.41, 1.5)
             case .yawn:
                 let closing = min(1, CGFloat(jawStep) / 6)
                 eyelid = (1 - 0.90 * closing, 0.60 * closing)
+            case .shy: eyelid = (0.83, 1.5)
             case .lonely: eyelid = (0.69, 1.6)
-            case .startled: eyelid = (1.18, 0.15)
+            case .startled: eyelid = (1.32, -0.35)
             default: return
             }
             if !blinking {
@@ -156,7 +159,7 @@ struct DogFace {
                 }
             }
         }
-        if jawStep > 0 && [.happy, .panting, .yawn].contains(expression) {
+        if jawStep > 0 && [.happy, .excited, .panting, .yawn].contains(expression) {
             drawJaw(in: canvas, pixels: pixels, expression: expression, amount: CGFloat(jawStep) / 8)
         }
         return canvas.makeImage()
@@ -286,7 +289,7 @@ struct DogFace {
     private func drawJaw(in canvas: CGContext, pixels: UnsafePointer<UInt8>, expression: DogExpression,
                          amount: CGFloat) {
         let yawn = expression == .yawn
-        let depth = mouth.height * (yawn ? 1.24 : expression == .panting ? 0.86 : 0.74) * amount
+        let depth = mouth.height * (yawn ? 1.24 : expression == .happy ? 0.74 : 0.96) * amount
         let width = mouth.width
         let x = mouth.x
         let y = CGFloat(canvas.height) - mouth.y
@@ -324,7 +327,7 @@ struct DogFace {
         canvas.fillPath()
 
         let tongueWidth = width * (yawn ? 0.70 : 0.55) * min(1, amount * 2)
-        let tongueDepth = depth * (expression == .panting ? 0.83 : 0.63)
+        let tongueDepth = depth * (expression == .panting || expression == .excited ? 0.83 : 0.63)
         let tongueX = lower.x - tongueWidth * 0.66
         canvas.setFillColor(CGColor(red: 0.86, green: 0.47, blue: 0.44, alpha: 1))
         canvas.fillEllipse(in: CGRect(x: tongueX, y: lower.y - depth * 0.06,

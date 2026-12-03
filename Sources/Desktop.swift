@@ -725,12 +725,13 @@ final class Desktop {
         case .sniff: familiar = .sniff
         case .fetch: familiar = .carry
         case .play: familiar = .play
-        case nil: familiar = visitor.playful > 0.60 ? .play : .happy
+        case nil: familiar = visitor.playful > 0.60 ? .excited : .happy
         }
         guest.move(to: end, speed: guestIsShy ? 125 : 190, then: guestIsShy ? .shy : familiar,
                    seconds: guestIsShy ? 5 : 2.5)
         let curiousGreeting: Pose = pet.kind == .dog ? .curious : .sniff
-        let homeGreeting: Pose = shy && !guestIsShy ? .shy : pet.temperament.curious > 0.56 ? curiousGreeting : .happy
+        let pleased: Pose = pet.kind == .dog && pet.temperament.playful > 0.64 ? .excited : .happy
+        let homeGreeting: Pose = shy && !guestIsShy ? .shy : pet.temperament.curious > 0.56 ? curiousGreeting : pleased
         home.act(homeGreeting, for: 3, now: now)
         noticeAttention(at: now)
         nextWalk = now + 9
