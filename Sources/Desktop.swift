@@ -681,7 +681,8 @@ final class Desktop {
 
     func playTug() {
         guard canStartSoloPlay else { return }
-        start(.tug(TugRound(center: home.x, startsAt: now)), kind: .tug)
+        approachingLedge = nil
+        start(.tug(TugRound(startX: home.x, startsAt: now)), kind: .tug)
         home.act(.idle, for: 0.3, now: now)
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { startClock(framesPerSecond: 60) }
     }
@@ -784,7 +785,9 @@ final class Desktop {
         let canvas = home.canvas
         let muzzle = PuppyArt.tugMuzzle(breed: canvas.breed, stage: canvas.stage, in: canvas.bounds)
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        round.advance(pointer: NSEvent.mouseLocation, floor: floor, limits: point(0, on: screen)...point(1, on: screen),
+        let visible = screen.visibleFrame
+        round.advance(pointer: NSEvent.mouseLocation, floor: floor, visible: visible,
+                      dogLimits: point(0, on: screen)...point(1, on: screen),
                       muzzle: muzzle, delta: delta, reducedMotion: reduced)
         canvas.facing = round.facing
         home.tugStep(to: round.x, moving: round.gripping && !reduced)
@@ -792,7 +795,7 @@ final class Desktop {
         let moving = abs(round.velocity) > (home.pose == .run ? 12 : 20)
         let pose: Pose = round.gripping ? .tug : moving ? .run : .idle
         if home.pose != pose || home.until <= time { home.act(pose, for: round.endsAt - time, now: time) }
-        rope.draw(round.points, in: round.drawingBounds(in: screen.visibleFrame, floor: floor))
+        rope.draw(round.points, in: TugRound.drawingBounds(in: visible, floor: floor))
         game = .tug(round)
     }
 
