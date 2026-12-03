@@ -64,10 +64,13 @@ struct PuppyArt {
 
     static func draw(in context: CGContext, rect: CGRect, coat: Int, stage: Int, pose: Pose,
                      facing: CGFloat, time: Double, phase: Double, visitor: Bool,
-                     breed: Breed = .mixed, inBed: Bool = false) {
+                     breed: Breed = .mixed, inBed: Bool = false,
+                     bedDecoration: BedDecoration = BedDecoration(), wardrobe: DogWardrobe = DogWardrobe(),
+                     showsBowl: Bool = true) {
         if let sprites = DogSprites.forPet(breed, stage: stage) {
             drawDog(sprites, breed: breed, in: context, rect: rect, stage: stage, pose: pose,
-                    facing: facing, time: time, phase: phase, visitor: visitor, inBed: inBed)
+                    facing: facing, time: time, phase: phase, visitor: visitor, inBed: inBed,
+                    bedDecoration: bedDecoration, wardrobe: wardrobe, showsBowl: showsBowl)
             return
         }
         let look = Look.style(breed, coat: coat)
@@ -100,14 +103,14 @@ struct PuppyArt {
         context.translateBy(x: rect.midX, y: rect.maxY - 11 * scale)
         context.scaleBy(x: scale, y: scale)
         if inBed {
-            bed(context, front: false)
+            bed(context, decoration: bedDecoration, front: false)
         } else {
             context.saveGState()
             context.setAlpha(0.18)
             oval(context, x: -half * grow, y: -3, w: half * grow * 2, h: 9, fill: ink)
             context.restoreGState()
         }
-        if pose == .eat { bowl(context, facing: facing) }
+        if pose == .eat && showsBowl { bowl(context, facing: facing) }
 
         context.saveGState()
         let bob = lively ? abs(step) * 3 : sleeping ? 0 : CGFloat(sin(time * 3)) * 0.7
@@ -184,12 +187,13 @@ struct PuppyArt {
              pose: pose, time: time, yawn: yawn)
         context.restoreGState()
 
-        if inBed { bed(context, front: true) }
+        if inBed { bed(context, decoration: bedDecoration, front: true) }
         context.restoreGState()
     }
 
     private static func drawDog(_ sprites: DogSprites, breed: Breed, in c: CGContext, rect: CGRect, stage: Int,
-                                pose: Pose, facing: CGFloat, time: Double, phase: Double, visitor: Bool, inBed: Bool) {
+                                pose: Pose, facing: CGFloat, time: Double, phase: Double, visitor: Bool, inBed: Bool,
+                                bedDecoration: BedDecoration, wardrobe: DogWardrobe, showsBowl: Bool) {
         let frame = DogSprites.frame(for: pose, time: time, phase: phase, visitor: visitor)
         let scale = min(rect.width / 120, rect.height / 98)
         let age = min(2, max(0, stage))
@@ -198,14 +202,14 @@ struct PuppyArt {
         c.translateBy(x: rect.midX, y: rect.maxY - 11 * scale)
         c.scaleBy(x: scale, y: scale)
         if inBed {
-            bed(c, front: false)
+            bed(c, decoration: bedDecoration, front: false)
         } else {
             c.saveGState()
             c.setAlpha(0.18)
             oval(c, x: -30 * growth, y: -2, w: 60 * growth, h: 9, fill: visitor ? 0x6B62B1 : ink)
             c.restoreGState()
         }
-        if pose == .eat { bowl(c, facing: facing) }
+        if pose == .eat && showsBowl { bowl(c, facing: facing) }
 
         let bounce: CGFloat = pose == .play || pose == .pounce ? CGFloat(sin(.pi * phase)) * 6
             : pose == .run ? abs(CGFloat(sin(time * 22))) * 2 : 0
@@ -213,7 +217,8 @@ struct PuppyArt {
         let direction = spin < 0 ? -facing : facing
         let breath = frame == .sleep ? CGFloat(sin(time * 2)) * 0.014 : 0
         c.saveGState()
-        c.translateBy(x: 0, y: (inBed ? -5 : 4) - bounce)
+        let nibble = pose == .eat ? CGFloat(sin(time * 13)) * 0.7 : 0
+        c.translateBy(x: 0, y: (inBed ? -5 : 4) - bounce + nibble)
         c.scaleBy(x: direction * growth * max(0.24, abs(spin)), y: growth + breath)
         if pose == .bellyRub { c.rotate(by: CGFloat(sin(time * 6)) * 0.065) }
         else if frame == .roll { c.rotate(by: CGFloat(phase - 0.5) * 0.5) }
@@ -224,9 +229,14 @@ struct PuppyArt {
         c.scaleBy(x: 1, y: -1)
         c.interpolationQuality = .high
         c.draw(sprites[frame], in: CGRect(x: -48, y: 0, width: 96, height: 96))
+        if wardrobe.sweater || wardrobe.hat {
+            c.translateBy(x: -48, y: 96)
+            c.scaleBy(x: 0.5, y: -0.5)
+            DogClothes.draw(wardrobe, for: sprites, breed: breed, stage: stage, frame: frame, in: c)
+        }
         c.restoreGState()
 
-        if inBed { bed(c, front: true) }
+        if inBed { bed(c, decoration: bedDecoration, front: true) }
         c.restoreGState()
     }
 
@@ -856,19 +866,21 @@ struct PuppyArt {
         }
     }
 
-    private static func bed(_ c: CGContext, front: Bool) {
+    private static func bed(_ c: CGContext, decoration: BedDecoration, front: Bool) {
+        if BedSprites.draw(decoration, front: front, in: c) { return }
+        let color = decoration.color.fabric
         if !front {
             oval(c, x: -58, y: -1, w: 116, h: 10, fill: 0xBBC5BB)
             round(c, rect: CGRect(x: -55, y: -28, width: 110, height: 34), radius: 17,
-                  fill: 0xADC5A4, stroke: 0x42594D)
+                  fill: color.mid, stroke: color.trim)
             round(c, rect: CGRect(x: -47, y: -23, width: 94, height: 24), radius: 12,
-                  fill: 0xDBE5C8, stroke: 0x78927C)
+                  fill: color.light, stroke: decoration.color == .sage ? 0x78927C : color.shade)
             round(c, rect: CGRect(x: 13, y: -31, width: 36, height: 17), radius: 8,
                   fill: 0xF6D8A7, stroke: 0x835E50)
         } else {
             round(c, rect: CGRect(x: -55, y: -9, width: 110, height: 15), radius: 7,
-                  fill: 0x87A891, stroke: 0x42594D)
-            path(c, stroke: 0xBBD4AC, line: 1.5) { p in
+                  fill: color.shade, stroke: color.trim)
+            path(c, stroke: decoration.color == .sage ? 0xBBD4AC : color.mid, line: 1.5) { p in
                 p.move(to: CGPoint(x: -43, y: -3))
                 p.addLine(to: CGPoint(x: 43, y: -3))
             }
@@ -931,6 +943,9 @@ final class PuppyCanvas: NSView {
     var phase = 0.0
     var visitor = false
     var inBed = false
+    var showsBowl = true
+    var bedDecoration = BedDecoration()
+    var wardrobe = DogWardrobe()
     var caption = ""
     var click: (() -> Void)?
     var contextClick: (() -> Void)?
@@ -943,7 +958,8 @@ final class PuppyCanvas: NSView {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         PuppyArt.draw(in: context, rect: bounds, coat: coat, stage: stage, pose: pose,
                       facing: facing, time: time, phase: phase, visitor: visitor,
-                      breed: breed, inBed: inBed)
+                      breed: breed, inBed: inBed, bedDecoration: bedDecoration, wardrobe: wardrobe,
+                      showsBowl: showsBowl)
         let label = caption.isEmpty ? (pose == .sleep && !inBed ? "z z" : pose == .shy ? "…" : "") : caption
         guard !label.isEmpty else { return }
         let paper = NSColor(srgbRed: 1, green: 0.98, blue: 0.93, alpha: 0.98)

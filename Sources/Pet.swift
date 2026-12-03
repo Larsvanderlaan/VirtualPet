@@ -176,6 +176,11 @@ struct Pet: Codable {
     var catLastGrowthMeal: Date?
     var trustByKind: [String: Double]?
     var allowCatOutings: Bool?
+    var chosenBed: String?
+    var chosenBedColor: String?
+    var wearsSweater: Bool?
+    var wearsHat: Bool?
+    var chosenOutfitColor: String?
 
     var kind: PetKind { selectedKind ?? .dog }
     var stage: Int {
@@ -194,6 +199,15 @@ struct Pet: Codable {
     var appearance: Breed { kind == .cat ? .cat : breed }
     var ownerBond: Double { trustByKind?[kind.rawValue] ?? (kind == .cat ? 0.18 : 0.42) }
     var canWander: Bool { kind == .cat && allowCatOutings == true }
+    var bedroom: BedDecoration {
+        BedDecoration(style: chosenBed.flatMap(BedStyle.init(rawValue:)) ?? .classic,
+                      color: chosenBedColor.flatMap(DecorColor.init(rawValue:)) ?? .sage)
+    }
+    var wardrobe: DogWardrobe {
+        guard kind == .dog else { return DogWardrobe() }
+        return DogWardrobe(sweater: wearsSweater ?? false, hat: wearsHat ?? false,
+                           color: chosenOutfitColor.flatMap(DecorColor.init(rawValue:)) ?? .rose)
+    }
 
     mutating func chooseKind(_ kind: PetKind, at date: Date = Date()) {
         selectedKind = kind

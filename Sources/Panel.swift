@@ -180,6 +180,7 @@ struct CarePanel: View {
                     .tint(forest)
                     .accessibilityLabel("Bond with you")
             }
+            customization
             card {
                 TimelineView(.periodic(from: .now, by: 60)) { timeline in
                     let hunger = app.pet.hunger(at: timeline.date)
@@ -247,6 +248,74 @@ struct CarePanel: View {
         }
     }
 
+    private var customization: some View {
+        card {
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Picker("Bed", selection: bedChoice(\.style)) {
+                                ForEach(BedStyle.allCases) { Text($0.label).tag($0) }
+                            }
+                            Picker("Color", selection: bedChoice(\.color)) { colorChoices }
+                        }
+                        decorPreview(.sleep)
+                    }
+                    if app.pet.kind == .dog {
+                        Divider()
+                        HStack {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Toggle("Knit sweater", isOn: clothingChoice(\.sweater))
+                                Toggle("Pom-pom hat", isOn: clothingChoice(\.hat))
+                                Picker("Outfit color", selection: clothingChoice(\.color)) { colorChoices }
+                                    .disabled(!app.pet.wardrobe.sweater && !app.pet.wardrobe.hat)
+                            }
+                            decorPreview(.idle)
+                        }
+                    }
+                }
+                .font(.system(size: 11))
+                .padding(.top, 7)
+            } label: {
+                section("Customize")
+            }
+        }
+    }
+
+    private var colorChoices: some View {
+        ForEach(DecorColor.allCases) { Text($0.label).tag($0) }
+    }
+
+    private func bedChoice<Value>(_ key: WritableKeyPath<BedDecoration, Value>) -> Binding<Value> {
+        Binding(get: { app.pet.bedroom[keyPath: key] }, set: { value in
+            var bed = app.pet.bedroom
+            bed[keyPath: key] = value
+            app.customizeBed(bed)
+        })
+    }
+
+    private func clothingChoice<Value>(_ key: WritableKeyPath<DogWardrobe, Value>) -> Binding<Value> {
+        Binding(get: { app.pet.wardrobe[keyPath: key] }, set: { value in
+            var wardrobe = app.pet.wardrobe
+            wardrobe[keyPath: key] = value
+            app.dressDog(wardrobe)
+        })
+    }
+
+    private func decorPreview(_ pose: Pose) -> some View {
+        let pet = app.pet
+        return Canvas { graphics, size in
+            graphics.withCGContext { context in
+                PuppyArt.draw(in: context, rect: CGRect(origin: .zero, size: size), coat: pet.coat,
+                              stage: pet.stage, pose: pose, facing: 1, time: 1, phase: 0.5, visitor: false,
+                              breed: pet.appearance, inBed: pose == .sleep,
+                              bedDecoration: pet.bedroom, wardrobe: pet.wardrobe)
+            }
+        }
+        .frame(width: 91, height: pose == .sleep ? 65 : 74)
+        .accessibilityHidden(true)
+    }
+
     private var soloPlay: some View {
         card {
             section("Play")
@@ -254,7 +323,7 @@ struct CarePanel: View {
                 switch game {
                 case .fetch: Text("\(app.pet.name) is fetching the ball.")
                 case .cursor: Text("Move your pointer and \(app.pet.name) will chase it.")
-                case .tug: Text("Move your pointer to pull and swing the rope.")
+                case .tug: Text("Swing the rope near your dog. Let it go slack to let them pull.")
                 }
                 button("End play", icon: "stop.circle") { app.endSoloPlay() }
             } else if aimingFetch {
