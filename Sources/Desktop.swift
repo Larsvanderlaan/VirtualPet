@@ -5,7 +5,8 @@ enum SoloPlay { case fetch, cursor, tug, bone }
 @MainActor
 final class DogWindow {
     let window: NSPanel
-    let canvas = PuppyCanvas(frame: NSRect(x: 0, y: 0, width: 144, height: 98))
+    let canvas = PuppyCanvas(frame: NSRect(x: 0, y: 0, width: 144,
+                                           height: PuppyCanvas.artHeight + PuppyCanvas.headroom))
     var x = CGFloat.zero
     var target: CGFloat?
     var speed: CGFloat = 62
@@ -59,7 +60,8 @@ final class DogWindow {
         rest = nil
         wakingAt = nil
         sleepFacing = nil
-        if target == nil && (canvas.breed == .dachshund || (canvas.breed == .boxer && traveling == .walk)) {
+        let beginsWalk = traveling == .walk && (canvas.breed == .boxer || canvas.breed.largeDogGait != nil)
+        if target == nil && (beginsWalk || canvas.breed == .dachshund) {
             walkCycle = 0
         }
         target = x
@@ -83,7 +85,7 @@ final class DogWindow {
             case .boxer: pace = canvas.stage <= 0 ? 41 : 49
             case .dachshund: pace = canvas.stage <= 0 ? 44 : 52
             case .yorkie, .corgi, .pug: pace = 76
-            default: pace = 88
+            default: pace = canvas.breed.largeDogGait?.walkPace ?? 88
             }
             move(to: bedX, speed: max(pace, abs(bedX - x) / 6.5), then: .sleep, seconds: duration, traveling: .walk)
         }
@@ -117,7 +119,8 @@ final class DogWindow {
 
     private func showApproachBed(at x: CGFloat, floor: CGFloat) {
         if approachBed == nil {
-            let bed = NSPanel(contentRect: canvas.bounds, styleMask: [.borderless, .nonactivatingPanel],
+            let bedRect = NSRect(origin: .zero, size: canvas.artBounds.size)
+            let bed = NSPanel(contentRect: bedRect, styleMask: [.borderless, .nonactivatingPanel],
                               backing: .buffered, defer: false)
             bed.isOpaque = false
             bed.backgroundColor = .clear
@@ -126,7 +129,7 @@ final class DogWindow {
             bed.level = window.level
             bed.collectionBehavior = window.collectionBehavior
             bed.ignoresMouseEvents = true
-            bed.contentView = ApproachingBedCanvas(frame: canvas.bounds)
+            bed.contentView = ApproachingBedCanvas(frame: bedRect)
             approachBed = bed
         }
         guard let bed = approachBed, let art = bed.contentView as? ApproachingBedCanvas else { return }
@@ -151,7 +154,10 @@ final class DogWindow {
             case .boxer: stride = 18
             case .dachshund:
                 stride = 12 * PuppyArt.spriteGrowth(for: .dachshund, stage: canvas.stage)
-            default: stride = 32
+            default:
+                stride = canvas.breed.largeDogGait.map {
+                    $0.tugStride * PuppyArt.spriteGrowth(for: canvas.breed, stage: canvas.stage)
+                } ?? 32
             }
             tugStride = (tugStride + Double(distance / stride)).truncatingRemainder(dividingBy: 1)
             canvas.tugStep = tugStride
@@ -185,10 +191,14 @@ final class DogWindow {
                     walkCycle = (walkCycle + stride / length).truncatingRemainder(dividingBy: 1)
                     canvas.walkStep = walkCycle
                 } else if current == .walk {
-                    if canvas.breed == .boxer && pace > 65 {
+                    let largeGait = canvas.breed.largeDogGait
+                    let runPace = largeGait.map { $0.walkPace * 1.5 } ?? (canvas.breed == .boxer ? 65 : .infinity)
+                    if pace > runPace {
                         current = .run
                     } else {
-                        let strideLength = canvas.breed == .boxer && canvas.stage <= 0 ? 16.7 : canvas.breed.gait.stride
+                        let adultStride = canvas.breed.gait.stride
+                        let puppyStride = largeGait?.puppyStride ?? (canvas.breed == .boxer ? 16.7 : adultStride)
+                        let strideLength = canvas.stage <= 0 ? puppyStride : adultStride
                         let length = strideLength * growth
                         walkCycle = (walkCycle + stride / length).truncatingRemainder(dividingBy: 1)
                         canvas.walkStep = walkCycle
@@ -209,7 +219,8 @@ final class DogWindow {
         let sleeping = current == .sleep
         if sleeping, let sleepFacing { canvas.facing = sleepFacing }
         let inBed = sleeping && !canvas.visitor && sharedPillow == nil
-        let petHeight: CGFloat = canvas.breed == .italianGreyhound ? 88 : 76
+        let petHeight: CGFloat = canvas.breed.largeDogGait != nil ? 103
+            : canvas.breed == .italianGreyhound ? 88 : 76
         let clickRect = inBed ? NSRect(x: x - 55, y: floor + 3, width: 110, height: 53)
             : NSRect(x: x - 51, y: floor + 8, width: 102, height: petHeight)
         let interactive = canvas.click != nil && clickRect.contains(mouse)
@@ -480,7 +491,7 @@ final class Desktop {
         ledge = nil
         let direction: CGFloat = home.x < screen.visibleFrame.midX ? 1 : -1
         let bowlX = clamp(home.x + direction * (contents == .kibble ? 150 : 122), on: screen)
-        let muzzle = PuppyArt.diningMuzzle(breed: home.canvas.breed, stage: home.canvas.stage, in: home.canvas.bounds)
+        let muzzle = PuppyArt.diningMuzzle(breed: home.canvas.breed, stage: home.canvas.stage, in: home.canvas.artBounds)
         let stop = clamp(bowlX - direction * (muzzle + 3), on: screen)
         refreshment = Refreshment(contents: contents, direction: direction)
         home.canvas.showsBowl = false
@@ -740,7 +751,7 @@ final class Desktop {
             guest.canvas.tugShift = motion.guestBrace
             func mouth(_ dog: DogWindow) -> CGPoint {
                 let canvas = dog.canvas
-                let offset = PuppyArt.tugMuzzle(breed: canvas.breed, stage: canvas.stage, in: canvas.bounds)
+                let offset = PuppyArt.tugMuzzle(breed: canvas.breed, stage: canvas.stage, in: canvas.artBounds)
                 return CGPoint(x: dog.x + canvas.facing * (offset.x - canvas.tugShift), y: floor + offset.y)
             }
             let points = VisitScene.rope(from: mouth(home), to: mouth(guest), sag: motion.ropeSag, floor: floor)
@@ -991,7 +1002,7 @@ final class Desktop {
         if let homeFloor, homeFloor > floor + 1 { return }
         var round = round
         let canvas = home.canvas
-        let muzzle = PuppyArt.tugMuzzle(breed: canvas.breed, stage: canvas.stage, in: canvas.bounds)
+        let muzzle = PuppyArt.tugMuzzle(breed: canvas.breed, stage: canvas.stage, in: canvas.artBounds)
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let visible = screen.visibleFrame
         round.advance(pointer: NSEvent.mouseLocation, floor: floor, visible: visible,

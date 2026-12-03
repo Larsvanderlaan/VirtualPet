@@ -57,6 +57,12 @@ struct PuppyArt {
             case .dachshund:
                 return Look(fur: 0x503D38, dark: 0x3B2621, light: 0xDF9449,
                             width: 91, depth: 28, legs: 7, head: 0.83, muzzle: 33)
+            case .mastiff:
+                return Look(fur: 0xD9AE7C, dark: 0x573C31, light: 0xF0C89D,
+                            width: 77, depth: 34, legs: 19, head: 1.10, muzzle: 17, neck: 6)
+            case .greatDane:
+                return Look(fur: 0x828396, dark: 0x514D59, light: 0xA4A5B3,
+                            width: 72, depth: 28, legs: 34, head: 0.90, muzzle: 30, neck: 14)
             case .boxer:
                 return Look(fur: 0xC68143, dark: 0x764729, light: 0xF5E2C7,
                             width: 69, depth: 30, legs: 22, head: 1, muzzle: 24, neck: 6)
@@ -223,6 +229,8 @@ struct PuppyArt {
         case .pug: return puppy ? CGPoint(x: 126, y: 144) : CGPoint(x: 133, y: 138)
         case .boxer: return puppy ? CGPoint(x: 145, y: 143) : CGPoint(x: 146, y: 124)
         case .dachshund: return puppy ? CGPoint(x: 150, y: 157) : CGPoint(x: 160, y: 153)
+        case .mastiff: return puppy ? CGPoint(x: 164, y: 163) : CGPoint(x: 173, y: 161)
+        case .greatDane: return puppy ? CGPoint(x: 159, y: 152) : CGPoint(x: 173, y: 150)
         case .cat: return .zero
         }
     }
@@ -270,7 +278,8 @@ struct PuppyArt {
         } else if !onSharedCushion {
             c.saveGState()
             c.setAlpha(0.18)
-            oval(c, x: -30 * growth, y: -2, w: 60 * growth, h: 9, fill: visitor ? 0x6B62B1 : ink)
+            let shadow: CGFloat = breed == .mastiff ? 37 : breed == .greatDane ? 35 : 30
+            oval(c, x: -shadow * growth, y: -2, w: 2 * shadow * growth, h: 9, fill: visitor ? 0x6B62B1 : ink)
             c.restoreGState()
         }
         if pose == .eat && showsBowl { bowl(c, facing: facing) }
@@ -333,7 +342,7 @@ struct PuppyArt {
                 c.translateBy(x: -48, y: 96)
                 c.scaleBy(x: 0.5, y: -0.5)
                 DogClothes.draw(wardrobe, for: sprites, breed: breed, stage: stage, frame: frame, sleepArt: art,
-                                motionArt: breed == .dachshund ? tuck ?? motionArt : nil, in: c)
+                                motionArt: breed == .dachshund || breed.largeDogGait != nil ? tuck ?? motionArt : nil, in: c)
             }
             if opacity < 1 { c.endTransparencyLayer() }
             c.restoreGState()
@@ -668,8 +677,8 @@ struct PuppyArt {
         case .yorkie:
             yorkieFace(c, look: look, closed: closed, eye: eye)
             nose = CGPoint(x: 17, y: -1.5)
-        case .lab, .goldenRetriever, .boxer, .dachshund:
-            retrieverFace(c, look: look, blocky: breed == .lab || breed == .boxer, closed: closed, eye: eye)
+        case .lab, .goldenRetriever, .boxer, .dachshund, .mastiff, .greatDane:
+            retrieverFace(c, look: look, blocky: breed == .lab || breed == .boxer || breed.largeDogGait != nil, closed: closed, eye: eye)
             nose = CGPoint(x: look.muzzle - 3, y: 0)
         case .australianShepherd:
             shepherdFace(c, look: look, closed: closed, eye: eye)
@@ -1100,7 +1109,13 @@ struct PuppyArt {
 }
 
 final class PuppyCanvas: NSView {
+    static let artHeight: CGFloat = 98
+    static let headroom: CGFloat = 16
+
     override var isFlipped: Bool { true }
+    var artBounds: CGRect {
+        CGRect(x: bounds.minX, y: bounds.maxY - Self.artHeight, width: bounds.width, height: Self.artHeight)
+    }
     var coat = 0
     var breed = Breed.mixed
     var dogLook = DogLook.classic
@@ -1136,14 +1151,19 @@ final class PuppyCanvas: NSView {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let dream = DogDream(elapsed: sleepElapsed)
         let sleepingDog = pose == .sleep && breed != .cat && (rest == nil || rest?.sleepPose != nil)
-        PuppyArt.draw(in: context, rect: bounds, coat: coat, stage: stage, pose: pose,
+        PuppyArt.draw(in: context, rect: artBounds, coat: coat, stage: stage, pose: pose,
                       facing: facing, time: time, phase: phase, visitor: visitor,
                       breed: breed, inBed: inBed, bedDecoration: bedDecoration, wardrobe: wardrobe,
                       showsBowl: showsBowl, tugShift: tugShift, tugStep: tugStep, bite: bite, diningDip: diningDip,
                       dreamTwitch: sleepingDog && time != 1 ? dream.twitch : 0, rest: rest,
                       walkStep: walkStep, holdsLetter: holdsLetter, dogLook: dogLook,
                       onSharedCushion: onSharedCushion, bedNudge: bedNudge)
-        if sleepingDog && caption.isEmpty { dream.draw(in: context, bounds: bounds, facing: facing, reduced: time == 1) }
+        if sleepingDog && caption.isEmpty {
+            context.saveGState()
+            context.translateBy(x: 0, y: artBounds.minY)
+            dream.draw(in: context, bounds: artBounds, facing: facing, reduced: time == 1)
+            context.restoreGState()
+        }
         let label = caption.isEmpty ? (pose == .sleep && !inBed && !sleepingDog ? "z z" : pose == .shy ? "…" : "") : caption
         guard !label.isEmpty else { return }
         let paper = NSColor(srgbRed: 1, green: 0.98, blue: 0.93, alpha: 0.98)
@@ -1154,7 +1174,8 @@ final class PuppyCanvas: NSView {
             .font: NSFont.systemFont(ofSize: 10, weight: .semibold), .foregroundColor: ink, .paragraphStyle: paragraph
         ])
         let width = min(124, ceil(text.size().width))
-        let pill = CGRect(x: bounds.midX - width / 2 - 6, y: 4, width: width + 12, height: 17)
+        let labelTop: CGFloat = breed.largeDogGait == nil ? artBounds.minY + 4 : 4
+        let pill = CGRect(x: bounds.midX - width / 2 - 6, y: labelTop, width: width + 12, height: 17)
         paper.setFill()
         NSBezierPath(roundedRect: pill, xRadius: 7, yRadius: 7).fill()
         text.draw(with: CGRect(x: pill.minX + 6, y: pill.minY + 2.5, width: width, height: 14),
