@@ -5,6 +5,7 @@ struct Friend: Codable, Identifiable {
     let name: String
     let bond: Int
     let memory: FriendshipMemory?
+    let details: DogDetails?
     var nickname: String {
         switch bond {
         case 0: return "Just met"
@@ -13,6 +14,25 @@ struct Friend: Codable, Identifiable {
         default: return "Best buds"
         }
     }
+}
+
+struct DogDetails: Codable, Equatable {
+    let breed: String
+    let stage: Int
+    let temperament: [String]
+    let tricks: [String]
+
+    init(pet: Pet) {
+        breed = pet.breed.rawValue
+        stage = pet.stage
+        temperament = pet.traits.labels
+        tricks = pet.masteredTricks.map(\.rawValue)
+    }
+
+    var breedName: String { (Breed(rawValue: breed) ?? .mixed).name }
+    var age: String { Pet.ageLabel(stage) }
+    var mastered: [Trick] { tricks.compactMap(Trick.init(rawValue:)) }
+    var values: [String: Any] { ["breed": breed, "stage": stage, "temperament": temperament, "tricks": tricks] }
 }
 
 struct FriendshipMemory: Codable {
@@ -47,6 +67,9 @@ struct Visit: Codable, Identifiable {
     let receptive: Bool?
     let hasRoom: Bool?
     let playedFetch: Bool?
+    let breed: String?
+    let collectibleTrick: String?
+    var showcase: Trick? { collectibleTrick.flatMap(Trick.init(rawValue:)) ?? trick }
 }
 
 struct Playmate: Codable {
@@ -55,6 +78,7 @@ struct Playmate: Codable {
     let playful: Double
     let coat: Int
     let stage: Int
+    let breed: String?
 
     init(visit: Visit) {
         name = visit.senderName
@@ -62,6 +86,7 @@ struct Playmate: Codable {
         playful = visit.playful
         coat = visit.coat
         stage = visit.stage
+        breed = visit.breed
     }
 }
 
@@ -95,7 +120,8 @@ struct Inbox: Decodable {
     let visits: [Visit]
     let liveSupported: Bool?
     let addedFriend: String?
-    static let empty = Inbox(friends: [], visits: [], liveSupported: nil, addedFriend: nil)
+    let collectibleTricks: Bool?
+    static let empty = Inbox(friends: [], visits: [], liveSupported: nil, addedFriend: nil, collectibleTricks: nil)
 }
 
 struct Invite {

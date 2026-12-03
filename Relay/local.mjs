@@ -15,15 +15,18 @@ process.umask(0o077);
 mkdirSync(dirname(location), {recursive: true});
 const sqlite = new DatabaseSync(location);
 sqlite.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
-if (!sqlite.prepare("SELECT 1 FROM sqlite_master WHERE name = 'rooms'").get()) {
-    sqlite.exec("BEGIN IMMEDIATE");
-    try {
+sqlite.exec("BEGIN IMMEDIATE");
+try {
+    if (!sqlite.prepare("SELECT 1 FROM sqlite_master WHERE name = 'rooms'").get()) {
         sqlite.exec(readFileSync(new URL("drizzle/0000_relay.sql", import.meta.url), "utf8"));
-        sqlite.exec("COMMIT");
-    } catch (error) {
-        sqlite.exec("ROLLBACK");
-        throw error;
     }
+    if (!sqlite.prepare("SELECT 1 FROM pragma_table_info('dogs') WHERE name = 'details'").get()) {
+        sqlite.exec(readFileSync(new URL("drizzle/0001_dog_details.sql", import.meta.url), "utf8"));
+    }
+    sqlite.exec("COMMIT");
+} catch (error) {
+    sqlite.exec("ROLLBACK");
+    throw error;
 }
 function wrap(statement, values = []) {
     return {

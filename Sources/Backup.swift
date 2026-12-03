@@ -1,0 +1,168 @@
+import Foundation
+import Compression
+import CryptoKit
+import Darwin
+import UniformTypeIdentifiers
+
+extension UTType {
+    static let virtualPetBackup = UTType(exportedAs: "com.virtualpet.backup")
+}
+
+struct DogSave: Codable {
+    let pet: Pet
+    let social: SocialSettings
+}
+
+enum BackupError: LocalizedError {
+    case invalid
+    case tooLarge
+    case version
+
+    var errorDescription: String? {
+        switch self {
+        case .invalid: return "This VirtualPet backup is incomplete or unreadable."
+        case .tooLarge: return "This save is too large for a restore link. Use a backup file instead."
+        case .version: return "Open this backup with a newer version of VirtualPet."
+        }
+    }
+}
+
+struct DogBackup: Codable {
+    static let fileExtension = "virtualpet"
+    static let fileLimit = 4 * 1024 * 1024
+    private static let linkLimit = 65_536
+    private static let linkPrefix = "vp1."
+    private static let digestSize = 32
+
+    let version: Int
+    let savedAt: Date
+    let pet: Pet
+    let social: SocialSettings?
+
+    init(pet: Pet, social: SocialSettings? = nil) {
+        version = 1
+        savedAt = Date()
+        self.pet = pet
+        self.social = social
+    }
+
+    func write(to url: URL) throws {
+        let data = try JSONEncoder().encode(self)
+        guard data.count <= Self.fileLimit else { throw BackupError.tooLarge }
+        try writePrivateFile(data, to: url)
+    }
+
+    static func read(from url: URL) throws -> Self {
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true, let size = values.fileSize, size <= fileLimit else {
+            throw BackupError.invalid
+        }
+        return try decode(Data(contentsOf: url, options: .mappedIfSafe))
+    }
+
+    func restoreLink() throws -> URL {
+        let portable = DogBackup(pet: pet)
+        let raw = try JSONEncoder().encode(portable)
+        guard raw.count <= Self.fileLimit else { throw BackupError.tooLarge }
+        let compressed = try (raw as NSData).compressed(using: .lzfse) as Data
+        let useCompression = compressed.count < raw.count
+        var packet = Data([useCompression ? 1 : 0])
+        packet.append(contentsOf: SHA256.hash(data: raw))
+        packet.append(useCompression ? compressed : raw)
+        let code = packet.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let text = Self.linkPrefix + code
+        guard text.utf8.count <= Self.linkLimit else { throw BackupError.tooLarge }
+        var components = URLComponents()
+        components.scheme = "virtualpet"
+        components.host = "restore"
+        components.queryItems = [URLQueryItem(name: "code", value: text)]
+        guard let url = components.url else { throw BackupError.invalid }
+        return url
+    }
+
+    static func isRestoreLink(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "virtualpet" && url.host == "restore"
+    }
+
+    static func readLink(_ input: String) throws -> Self {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.utf8.count <= linkLimit + 100 else { throw BackupError.tooLarge }
+        var text = trimmed
+        if let url = URL(string: trimmed), isRestoreLink(url) {
+            guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  let code = parts.queryItems?.first(where: { $0.name == "code" })?.value
+            else { throw BackupError.invalid }
+            text = code
+        }
+        guard text.hasPrefix(linkPrefix) else { throw BackupError.invalid }
+        var encoded = String(text.dropFirst(linkPrefix.count)).replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        encoded.append(String(repeating: "=", count: (4 - encoded.utf8.count % 4) % 4))
+        guard let packet = Data(base64Encoded: encoded), packet.count > digestSize + 1,
+              let flag = packet.first, flag == 0 || flag == 1 else { throw BackupError.invalid }
+        let expected = packet.dropFirst().prefix(digestSize)
+        let body = Data(packet.dropFirst(digestSize + 1))
+        let raw = try flag == 1 ? decompress(body) : body
+        guard expected.elementsEqual(SHA256.hash(data: raw)) else { throw BackupError.invalid }
+        let backup = try decode(raw)
+        guard backup.social == nil else { throw BackupError.invalid }
+        return backup
+    }
+
+    private static func decompress(_ data: Data) throws -> Data {
+        var output = Data(count: fileLimit + 1)
+        let limit = output.count
+        let result = output.withUnsafeMutableBytes { destination in
+            data.withUnsafeBytes { source -> Int in
+                guard let target = destination.bindMemory(to: UInt8.self).baseAddress,
+                      let bytes = source.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+                return compression_decode_buffer(target, limit, bytes, data.count, nil, COMPRESSION_LZFSE)
+            }
+        }
+        guard result > 0, result < limit else { throw BackupError.invalid }
+        output.count = result
+        return output
+    }
+
+    private static func decode(_ data: Data) throws -> Self {
+        guard data.count <= fileLimit,
+              let archive = try? JSONDecoder().decode(Self.self, from: data) else { throw BackupError.invalid }
+        guard archive.version == 1 else { throw BackupError.version }
+        let dog = archive.pet
+        let values = [dog.traits.social, dog.traits.curious, dog.traits.playful, dog.perch]
+        guard !dog.name.isEmpty, dog.name.unicodeScalars.count <= 28,
+              values.allSatisfy({ (0...1).contains($0) }),
+              (0...3).contains(dog.coat), dog.experience >= 0, dog.experience <= Int.max / 2,
+              dog.practice.values.allSatisfy({ (0...3).contains($0) }),
+              dog.habits?.values.allSatisfy({ (0...12).contains($0) }) ?? true else { throw BackupError.invalid }
+        if let social = archive.social {
+            for (address, account) in social.accounts {
+                guard Relay.canonical(address) == address, hex(account.id, size: 32),
+                      hex(account.code, size: 32), hex(account.token, size: 64) else { throw BackupError.invalid }
+            }
+            if let address = social.selected, social.accounts[address] == nil { throw BackupError.invalid }
+        }
+        return archive
+    }
+
+    private static func hex(_ text: String, size: Int) -> Bool {
+        text.utf8.count == size && text.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+}
+
+func writePrivateFile(_ data: Data, to url: URL) throws {
+    let manager = FileManager.default
+    let temporary = url.deletingLastPathComponent().appendingPathComponent(".virtualpet-\(UUID().uuidString)")
+    defer { try? manager.removeItem(at: temporary) }
+    guard manager.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+        throw CocoaError(.fileWriteUnknown)
+    }
+    let status = temporary.withUnsafeFileSystemRepresentation { source in
+        url.withUnsafeFileSystemRepresentation { destination in
+            guard let source, let destination else { return Int32(-1) }
+            return rename(source, destination)
+        }
+    }
+    guard status == 0 else { throw CocoaError(.fileWriteUnknown) }
+}

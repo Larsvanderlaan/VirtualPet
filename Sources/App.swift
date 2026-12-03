@@ -47,6 +47,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        if let file = urls.first(where: { $0.isFileURL && $0.pathExtension == DogBackup.fileExtension }) {
+            Task { controller.openDogBackupFile(file) }
+            return
+        }
+        if let restore = urls.first(where: DogBackup.isRestoreLink) {
+            Task { controller.openDogBackupLink(restore.absoluteString) }
+            return
+        }
         if let invite = urls.first(where: { Invite($0.absoluteString) != nil }) {
             controller.openInvite(invite.absoluteString)
         }

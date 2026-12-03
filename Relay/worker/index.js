@@ -1,5 +1,9 @@
 const codePattern = /^[a-f0-9]{32}$/;
 const liveFor = 12;
+const breeds = ["mixed", "yorkie", "golden-retriever", "italian-greyhound", "lab", "australian-shepherd", "sheepdog"];
+const starterTricks = ["come", "spin"];
+const specialtyTricks = ["bow", "high-five", "roll-over"];
+const temperamentLabels = new Set(["Shy", "Outgoing", "Gentle", "Curious", "Observant", "Playful", "Easygoing"]);
 
 class Problem extends Error {
     constructor(status, message) { super(message); this.status = status; }
@@ -33,7 +37,18 @@ function score(body, key) {
 }
 function appearance(body) {
     return [score(body, "social"), score(body, "playful"),
-        choice(body, "coat", [0, 1, 2, 3]), choice(body, "stage", [0, 1, 2])];
+        choice(body, "coat", [0, 1, 2, 3]), choice(body, "stage", [0, 1, 2]),
+        choice(body, "breed", [null, ...breeds])];
+}
+function dogDetails(value) {
+    if (value == null) return null;
+    const {breed, stage, temperament, tricks} = value;
+    if (!breeds.includes(breed) || ![0, 1, 2].includes(stage) ||
+        !Array.isArray(temperament) || temperament.length !== 3 || !temperament.every(label => temperamentLabels.has(label)) ||
+        !Array.isArray(tricks) || tricks.length > 5 || !tricks.every(trick => [...starterTricks, ...specialtyTricks].includes(trick))) {
+        throw new Problem(400, "Invalid dog profile.");
+    }
+    return JSON.stringify({breed, stage, temperament, tricks: [...new Set(tricks)]});
 }
 function sql(db, query, ...parameters) { return db.prepare(query).bind(...parameters); }
 async function rows(db, query, ...parameters) { return (await sql(db, query, ...parameters).all()).results; }
@@ -43,7 +58,7 @@ function reply(body, status = 200) {
 
 async function inbox(db, identity, now, addedFriend = null) {
     const [friends, visits, history] = await Promise.all([
-        rows(db, "SELECT d.id, d.name, f.bond FROM friendship f JOIN dogs d "
+        rows(db, "SELECT d.id, d.name, d.details, f.bond FROM friendship f JOIN dogs d "
             + "ON d.id = CASE WHEN f.low = ? THEN f.high ELSE f.low END "
             + "WHERE f.low = ? OR f.high = ? ORDER BY d.name COLLATE NOCASE", identity, identity, identity),
         rows(db, "SELECT v.*, s.name AS senderName, r.name AS recipientName, rooms.visit_id IS NOT NULL AS room "
@@ -61,12 +76,16 @@ async function inbox(db, identity, now, addedFriend = null) {
         memories.get(event.friend).visits += event.count;
     }
     return {
-        liveSupported: true, addedFriend,
-        friends: friends.map(friend => ({...friend, memory: memories.get(friend.id) ?? null})),
+        liveSupported: true, collectibleTricks: true, addedFriend,
+        friends: friends.map(({id, name, bond, details}) => ({
+            id, name, bond, details: details == null ? null : JSON.parse(details), memory: memories.get(id) ?? null
+        })),
         visits: visits.map(v => ({
             id: v.id, senderID: v.sender, recipientID: v.recipient,
             senderName: v.senderName, recipientName: v.recipientName, social: v.social, playful: v.playful,
-            coat: v.coat, stage: v.stage, trick: v.trick, status: v.status,
+            coat: v.coat, stage: v.stage, breed: v.breed, status: v.status,
+            trick: starterTricks.includes(v.trick) ? v.trick : null,
+            collectibleTrick: specialtyTricks.includes(v.trick) ? v.trick : null,
             activity: v.activity === "fetch" ? "play" : v.activity, playedFetch: v.activity === "fetch", sticker: v.sticker,
             receptive: v.receptive == null ? null : v.receptive === 1,
             hasRoom: v.room === 1
@@ -85,10 +104,11 @@ async function joinedRoom(db, visit, me, action, body, now) {
     if (action === "join" && live) {
         if (host) {
             const snapshot = appearance(body);
-            await sql(db, "INSERT INTO rooms (visit_id, host_seen, host_social, host_playful, host_coat, host_stage, turn) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(visit_id) DO UPDATE SET "
+            await sql(db, "INSERT INTO rooms (visit_id, host_seen, host_social, host_playful, host_coat, host_stage, host_breed, turn) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(visit_id) DO UPDATE SET "
                 + "host_seen=excluded.host_seen, host_social=excluded.host_social, host_playful=excluded.host_playful, "
-                + "host_coat=excluded.host_coat, host_stage=excluded.host_stage", visit.id, now, ...snapshot, visit.recipient).run();
+                + "host_coat=excluded.host_coat, host_stage=excluded.host_stage, host_breed=excluded.host_breed",
+                visit.id, now, ...snapshot, visit.recipient).run();
         } else {
             if (!room) throw new Problem(409, "The host hasn't opened the live playdate yet.");
             await sql(db, "UPDATE rooms SET guest_seen = ? WHERE visit_id = ?", now, visit.id).run();
@@ -121,8 +141,10 @@ async function joinedRoom(db, visit, me, action, body, now) {
     return {
         status: room.status, turnID: room.turn, otherOnline: room[other] >= now - liveFor && room[other] > 0,
         sequence: room.sequence, events: events.reverse(),
-        partner: host ? {name: room.senderName, social: visit.social, playful: visit.playful, coat: visit.coat, stage: visit.stage} :
-            {name: room.recipientName, social: room.host_social, playful: room.host_playful, coat: room.host_coat, stage: room.host_stage}
+        partner: host ? {name: room.senderName, social: visit.social, playful: visit.playful, coat: visit.coat,
+            stage: visit.stage, breed: visit.breed} :
+            {name: room.recipientName, social: room.host_social, playful: room.host_playful, coat: room.host_coat,
+                stage: room.host_stage, breed: room.host_breed}
     };
 }
 
@@ -173,7 +195,7 @@ async function route(request, db) {
     const now = Math.floor(Date.now() / 1000);
     if (method === "GET" && path === "/health") {
         if (!db) return reply({ok: false}, 503);
-        await sql(db, "SELECT 1 FROM rooms LIMIT 1").first();
+        await sql(db, "SELECT details FROM dogs LIMIT 1").first();
         return reply({ok: true});
     }
     if (method === "GET" && path === "/") return landing(url, null);
@@ -190,7 +212,8 @@ async function route(request, db) {
     }
     if (method === "POST" && path === "/v1/profiles") {
         const id = randomCode(16), code = randomCode(16), token = randomCode(32);
-        await sql(db, "INSERT INTO dogs VALUES (?, ?, ?, ?)", id, await digest(token), code, petName(body.name)).run();
+        await sql(db, "INSERT INTO dogs (id, token_hash, code, name) VALUES (?, ?, ?, ?)",
+            id, await digest(token), code, petName(body.name)).run();
         return reply({id, token, code}, 201);
     }
     const bearer = request.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/);
@@ -203,7 +226,8 @@ async function route(request, db) {
 
     let addedFriend = null;
     if (path === "/v1/profile") {
-        await sql(db, "UPDATE dogs SET name = ? WHERE id = ?", petName(body.name), identity).run();
+        await sql(db, "UPDATE dogs SET name = ?, details = COALESCE(?, details) WHERE id = ?",
+            petName(body.name), dogDetails(body.details), identity).run();
     } else if (path === "/v1/friends") {
         if (typeof body.code !== "string" || !codePattern.test(body.code)) throw new Problem(400, "That invite is incomplete.");
         const friend = await sql(db, "SELECT id FROM dogs WHERE code = ?", body.code).first();
@@ -215,10 +239,11 @@ async function route(request, db) {
         if (typeof friend !== "string" || friend === identity) throw new Problem(400, "Choose a friend.");
         const paired = await sql(db, "SELECT 1 FROM friendship WHERE low = ? AND high = ?", ...[identity, friend].sort()).first();
         if (!paired) throw new Problem(403, "Add that dog as a friend first.");
-        await sql(db, "INSERT INTO visits (id,sender,recipient,social,playful,coat,stage,trick,created,updated) "
-            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        await sql(db, "INSERT INTO visits (id,sender,recipient,social,playful,coat,stage,breed,trick,created,updated) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             + "ON CONFLICT(sender,recipient) WHERE status IN ('pending','accepted') DO NOTHING",
-            randomCode(16), identity, friend, ...appearance(body), choice(body, "trick", [null, "come", "spin"]), now, now).run();
+            randomCode(16), identity, friend, ...appearance(body),
+            choice(body, "trick", [null, ...starterTricks, ...specialtyTricks]), now, now).run();
     } else {
         const visitRoute = path.match(/^\/v1\/visits\/([a-f0-9]{32})\/(accept|decline|finish|live\/(?:join|poll|leave|toss))$/);
         if (!visitRoute) throw new Problem(404, "Unknown route.");

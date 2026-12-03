@@ -1,13 +1,14 @@
 # VirtualPet
 
-[Download VirtualPet for macOS](https://github.com/Larsvanderlaan/VirtualPet/releases/latest).
+[Download VirtualPet for macOS](https://github.com/Larsvanderlaan/VirtualPet/releases).
 
 Open **VirtualPet.app** on macOS 13 or later. A puppy appears along the bottom of the screen and a paw appears in the menu bar. Click the paw or right-click the puppy to open its controls. When upgrading, replace the old app bundle to keep one copy registered for invite links. Your existing puppy and progress stay on your Mac.
 
-- **Care and tricks.** Feed your pup, practice Come here and Spin, and reward their attempts. Three rewarded practices teach a trick. Care, practice, and visits also shape their temperament as they grow.
+- **Care and growth.** Pick a breed in **Care**. Your dog keeps their progress when you change breeds. Caring for them, practicing tricks, and visiting friends help them grow from a puppy into a young dog and then an adult, with a different look at each stage.
+- **Trick book.** Every dog can practice Come here and Spin, plus one specialty. When a visitor shows a new specialty trick, your dog adds it to their trick book. Three rewarded practices teach a trick.
 - **Habits.** A puppy may bring a ball to its favorite spot, stretch, or come over to check in. Open **Care** and give a treat while the behavior is offered. Rewarding it makes the habit more likely to recur.
-- **Window perches.** The puppy occasionally hops onto the top of a suitable open window. The footer menu lets you turn window perches off or save the current horizontal position as a nap spot. **Bedtime** hides the puppy until you wake it.
-- **Friends and memories.** Copy your invite from **Friends**. Your friend can open the invitation in the app or paste it once. After adding a friend, **Send first visit** sends their dog a visit request. As the dogs spend time together, they remember which activities they share most and greet familiar dogs differently.
+- **Window perches and bedtime.** The puppy occasionally hops onto the top of a suitable open window. The footer menu lets you turn window perches off or choose a favorite nap spot. **Bedtime** tucks your dog into their bed. Use **Hide dog and bed at bedtime** in the footer menu if you want a clear screen.
+- **Friends and memories.** Copy your invite from **Friends**. Your friend can open the invitation in the app or paste it once. After adding a friend, **Send first visit** sends their dog a visit request. Each friend's card shows their friendship score, breed, and age. Expand **Dog stats** to see temperament, mastered tricks, shared visits, and favorite activities.
 - **Queued and live visits.** The host can accept a visit later, cue a trick, choose an activity, and send the dog home with a sticker. To play together live, the host chooses **Start live playdate** after welcoming the puppy. The sender opens **Friends** and chooses **Join live**. Both Macs show the dogs and ball. Take turns with **Toss ball**, then the host can send the puppy home.
 
 ## Run a shared relay
@@ -29,6 +30,8 @@ pets.example.com {
 ```
 
 The host opens **Friends**, enters that HTTPS address once, and chooses **Connect** and **Copy my invite**. Anyone you send the invite to can use that link to connect and add your dog. Keep the database in a persistent location to preserve friendships, memories, and postcards across restarts.
+
+Use the current relay for breeds on playdates, friends' dog stats, and collectible tricks. The local runner upgrades the existing database when it starts. For Cloudflare, apply the new migration before deploying the Worker.
 
 For a same-Mac test, connect to `http://127.0.0.1:8765`. Open a second instance with its own save directory from the folder containing the app:
 
@@ -58,6 +61,12 @@ App data lives under `~/Library/Application Support/VirtualPet`. Feeding, traini
 ## In-app updates
 
 Install an update-enabled release once and move VirtualPet.app to Applications. In the paw menu, open the footer menu and choose **Check for Updates…**. VirtualPet can also check in the background and lets you choose when to install. Your puppy and local progress live separately from the app bundle.
+
+## Back up your dog
+
+Open the footer menu and choose **Backup → Save Backup File…** for a private file with your dog, progress, and relay accounts. You can double-click that file or choose **Restore from File…** on another Mac. Your friends and visit history are available again when the saved relay is reachable.
+
+Choose **Copy Restore Link** for a compressed copy of your dog's progress that works offline and keeps relay credentials out of the link. Open that link in VirtualPet or paste it under **Backup → Restore from Link…**. Both restore methods ask before replacing the current dog and save a copy under **Undo Last Restore…**.
 
 ## Package a signed release
 

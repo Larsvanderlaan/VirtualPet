@@ -1,9 +1,47 @@
 import Foundation
 
+enum Breed: String, CaseIterable, Codable, Identifiable {
+    case mixed
+    case yorkie
+    case goldenRetriever = "golden-retriever"
+    case italianGreyhound = "italian-greyhound"
+    case lab
+    case australianShepherd = "australian-shepherd"
+    case sheepdog
+
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .mixed: return "Mixed breed"
+        case .yorkie: return "Yorkie"
+        case .goldenRetriever: return "Golden Retriever"
+        case .italianGreyhound: return "Italian Greyhound"
+        case .lab: return "Labrador Retriever"
+        case .australianShepherd: return "Australian Shepherd"
+        case .sheepdog: return "Old English Sheepdog"
+        }
+    }
+}
+
 enum Trick: String, CaseIterable, Codable, Identifiable {
     case come, spin
+    case bow
+    case highFive = "high-five"
+    case rollOver = "roll-over"
+
     var id: String { rawValue }
-    var label: String { self == .come ? "Come here" : "Spin" }
+    var label: String {
+        switch self {
+        case .come: return "Come here"
+        case .spin: return "Spin"
+        case .bow: return "Play bow"
+        case .highFive: return "High five"
+        case .rollOver: return "Roll over"
+        }
+    }
+    static let collectible: [Trick] = [.bow, .highFive, .rollOver]
+    var isCollectible: Bool { Self.collectible.contains(self) }
 }
 
 enum Activity: String, CaseIterable, Codable, Identifiable {
@@ -97,14 +135,41 @@ struct Pet: Codable {
     var display: UInt32?
     var habits: [String: Int]?
     var windowPerches: Bool?
+    var chosenBreed: String?
+    var hideBedtimePet: Bool?
+    var specialtyTrick: String?
+    var collectedTricks: Set<String>?
 
     var stage: Int { experience >= 12 ? 2 : experience >= 5 ? 1 : 0 }
-    var age: String { ["Puppy", "Young dog", "Grown dog"][stage] }
+    var age: String { Self.ageLabel(stage) }
+    static func ageLabel(_ stage: Int) -> String {
+        ["Puppy", "Young dog", "Adult dog"][min(2, max(0, stage))]
+    }
+    var breed: Breed { chosenBreed.flatMap(Breed.init(rawValue:)) ?? .mixed }
+    var showsBedtimePet: Bool { !(hideBedtimePet ?? false) }
     func hunger(at date: Date = Date()) -> Double {
         min(1, max(0, date.timeIntervalSince(lastMeal) / (8 * 3600)))
     }
     func progress(_ trick: Trick) -> Int { practice[trick.rawValue, default: 0] }
     func mastered(_ trick: Trick) -> Bool { progress(trick) >= 3 }
+    var availableTricks: [Trick] { Trick.allCases.filter(canPractice) }
+    var masteredTricks: [Trick] { availableTricks.filter(mastered) }
+    func canPractice(_ trick: Trick) -> Bool {
+        !trick.isCollectible || trick.rawValue == specialtyTrick || collectedTricks?.contains(trick.rawValue) == true
+    }
+
+    mutating func assignSpecialtyIfNeeded() {
+        if specialtyTrick == nil { specialtyTrick = Trick.collectible.randomElement()?.rawValue }
+    }
+
+    @discardableResult
+    mutating func collect(_ trick: Trick) -> Bool {
+        guard !canPractice(trick) else { return false }
+        var collection = collectedTricks ?? []
+        collection.insert(trick.rawValue)
+        collectedTricks = collection
+        return true
+    }
     var exploresWindows: Bool { windowPerches ?? true }
     func habitRewards(_ habit: Habit) -> Int { habits?[habit.rawValue] ?? 0 }
 
@@ -136,7 +201,7 @@ struct Pet: Codable {
     }
 
     mutating func reward(_ trick: Trick) {
-        guard !mastered(trick) else { return }
+        guard canPractice(trick), !mastered(trick) else { return }
         practice[trick.rawValue] = progress(trick) + 1
         experience += 1
         traits.learn(trick)
@@ -170,7 +235,6 @@ struct Disk {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         let place = root.appendingPathComponent(name)
-        try JSONEncoder().encode(value).write(to: place, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: place.path)
+        try writePrivateFile(JSONEncoder().encode(value), to: place)
     }
 }

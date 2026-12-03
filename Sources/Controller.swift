@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 final class Controller: ObservableObject {
@@ -24,6 +25,7 @@ final class Controller: ObservableObject {
     let desktop = Desktop()
     private let disk = Disk()
     private var lastRemoteName: String?
+    private var lastRemoteDetails: DogDetails?
     private var deadline: Date?
     private var preview: Task<Void, Never>?
     private var poll: Timer?
@@ -44,6 +46,9 @@ final class Controller: ObservableObject {
         return inbox.liveSupported == true ? invite.webLink : invite.link
     }
     var offersLive: Bool { inbox.liveSupported == true }
+    var tricksToShow: [Trick] {
+        pet.masteredTricks.filter { !$0.isCollectible || inbox.collectibleTricks == true }
+    }
     var canToss: Bool {
         guard let playdate, playdate.status == "accepted" else { return false }
         return playdate.otherOnline && playdate.turnID == account?.id && !tossBusy
@@ -59,9 +64,11 @@ final class Controller: ObservableObject {
     }
 
     init() {
-        pet = disk.load(Pet.self, "pet.json") ?? Pet()
-        social = disk.load(SocialSettings.self, "social.json") ?? SocialSettings()
+        let current = disk.load(DogSave.self, "state.json")
+        pet = current?.pet ?? disk.load(Pet.self, "pet.json") ?? Pet()
+        social = current?.social ?? disk.load(SocialSettings.self, "social.json") ?? SocialSettings()
         if pet.startingTraits == nil { pet.startingTraits = pet.traits }
+        pet.assignSpecialtyIfNeeded()
     }
 
     func launch(openMenu: @escaping () -> Void) {
@@ -108,6 +115,7 @@ final class Controller: ObservableObject {
     }
 
     func cue(_ trick: Trick) {
+        guard pet.canPractice(trick) else { return }
         if pet.quiet { toggleQuiet() }
         clearReward()
         let learned = pet.mastered(trick)
@@ -145,6 +153,17 @@ final class Controller: ObservableObject {
             clearReward()
             leavePlaydate()
         }
+        save()
+    }
+
+    func chooseBreed(_ breed: Breed) {
+        guard breed != pet.breed else { return }
+        pet.chosenBreed = breed.rawValue
+        save()
+    }
+
+    func toggleBedtimeVisibility() {
+        pet.hideBedtimePet = pet.showsBedtimePet
         save()
     }
 
@@ -212,9 +231,11 @@ final class Controller: ObservableObject {
         guard let relay = client else { return }
         await run {
             let name = self.pet.name
-            if name != self.lastRemoteName {
-                let updated: Inbox = try await relay.request("profile", ["name": name])
+            let details = DogDetails(pet: self.pet)
+            if name != self.lastRemoteName || details != self.lastRemoteDetails {
+                let updated: Inbox = try await relay.request("profile", ["name": name, "details": details.values])
                 self.lastRemoteName = name
+                self.lastRemoteDetails = details
                 self.apply(updated)
             } else {
                 let latest: Inbox = try await relay.request("inbox")
@@ -229,9 +250,9 @@ final class Controller: ObservableObject {
         await run {
             var values: [String: Any] = [
                 "friend": friend.id, "social": self.pet.traits.social, "playful": self.pet.traits.playful,
-                "coat": self.pet.coat, "stage": self.pet.stage
+                "coat": self.pet.coat, "stage": self.pet.stage, "breed": self.pet.breed.rawValue
             ]
-            if let trick, self.pet.mastered(trick) { values["trick"] = trick.rawValue }
+            if let trick, self.tricksToShow.contains(trick) { values["trick"] = trick.rawValue }
             let updated: Inbox = try await relay.request("visits", values)
             self.apply(updated)
             if self.newFriendID == friend.id { self.newFriendID = nil }
@@ -269,7 +290,13 @@ final class Controller: ObservableObject {
     }
 
     func showTrick() {
-        if let trick = playing?.trick { desktop.showTrick(trick) }
+        guard let visit = playing, let trick = visit.showcase else { return }
+        if pet.quiet { toggleQuiet() }
+        desktop.showTrick(trick)
+        if pet.collect(trick) {
+            save()
+            network = "\(visit.senderName) showed \(pet.name) \(trick.label.lowercased()). It’s ready to practice in Care."
+        }
     }
 
     func choose(_ activity: Activity) {
@@ -325,16 +352,17 @@ final class Controller: ObservableObject {
         if configuration.accounts[address] == nil {
             configuration.accounts[address] = try await Relay(server: address, account: nil)
                 .request("profiles", ["name": pet.name])
-            try disk.save(configuration, "social.json")
+            try disk.save(DogSave(pet: pet, social: configuration), "state.json")
             social = configuration
         }
         let relay = Relay(server: address, account: configuration.accounts[address])
         let name = pet.name
+        let details = DogDetails(pet: pet)
         let latest: Inbox
         if let inviteCode {
             latest = try await relay.request("friends", ["code": inviteCode])
         } else {
-            latest = try await relay.request("profile", ["name": name])
+            latest = try await relay.request("profile", ["name": name, "details": details.values])
         }
         if social.selected != address {
             leavePlaydate()
@@ -344,9 +372,10 @@ final class Controller: ObservableObject {
             desktop.clearVisit()
         }
         configuration.selected = address
-        try disk.save(configuration, "social.json")
+        try disk.save(DogSave(pet: pet, social: configuration), "state.json")
         social = configuration
         lastRemoteName = inviteCode == nil ? name : nil
+        lastRemoteDetails = inviteCode == nil ? details : nil
         apply(latest)
         return latest
     }
@@ -385,7 +414,7 @@ final class Controller: ObservableObject {
     }
 
     private func save() {
-        do { try disk.save(pet, "pet.json") }
+        do { try disk.save(DogSave(pet: pet, social: social), "state.json") }
         catch { note = "Could not save your dog. \(error.localizedDescription)" }
         desktop.update(with: pet)
     }
@@ -415,7 +444,7 @@ final class Controller: ObservableObject {
     }
 
     private func clickDog() {
-        if playing != nil || liveVisit != nil || pendingHabit != nil {
+        if pet.quiet || playing != nil || liveVisit != nil || pendingHabit != nil {
             clickAction?()
         } else {
             cue(.come)
@@ -425,12 +454,133 @@ final class Controller: ObservableObject {
 }
 
 extension Controller {
+    private var previousBackup: URL { disk.root.appendingPathComponent("before-restore.virtualpet") }
+    var canUndoRestore: Bool { FileManager.default.fileExists(atPath: previousBackup.path) }
+
+    func saveDogBackup() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.virtualPetBackup]
+        let name = pet.name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        panel.nameFieldStringValue = "VirtualPet-\(name).\(DogBackup.fileExtension)"
+        panel.message = "This private backup includes your dog and relay accounts."
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { [weak self] response in
+            guard response == .OK, let self, let url = panel.url else { return }
+            do {
+                try DogBackup(pet: self.pet, social: self.social).write(to: url)
+                self.showingFriends = false
+                self.note = "Backup saved."
+            } catch {
+                self.reportBackupError(error)
+            }
+        }
+    }
+
+    func copyDogRestoreLink() {
+        do {
+            let link = try DogBackup(pet: pet).restoreLink()
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(link.absoluteString, forType: .string)
+            showingFriends = false
+            note = "Restore link copied. It includes your dog and progress."
+        } catch {
+            reportBackupError(error)
+        }
+    }
+
+    func chooseDogBackup() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.virtualPetBackup]
+        panel.canChooseDirectories = false
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { [weak self] response in
+            if response == .OK, let url = panel.url { self?.openDogBackupFile(url) }
+        }
+    }
+
+    func pasteDogRestoreLink() {
+        let alert = NSAlert()
+        alert.messageText = "Restore a dog from a link"
+        alert.informativeText = "Paste your VirtualPet restore link or backup code."
+        alert.addButton(withTitle: "Continue")
+        alert.addButton(withTitle: "Cancel")
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 22))
+        input.placeholderString = "virtualpet://restore?code=…"
+        if let clipboard = NSPasteboard.general.string(forType: .string),
+           let url = URL(string: clipboard), DogBackup.isRestoreLink(url) {
+            input.stringValue = clipboard
+        }
+        alert.accessoryView = input
+        alert.window.initialFirstResponder = input
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn { openDogBackupLink(input.stringValue) }
+    }
+
+    func undoDogRestore() { openDogBackupFile(previousBackup) }
+
+    func openDogBackupFile(_ url: URL) {
+        do { try confirmDogRestore(DogBackup.read(from: url)) }
+        catch { reportBackupError(error) }
+    }
+
+    func openDogBackupLink(_ link: String) {
+        do { try confirmDogRestore(DogBackup.readLink(link)) }
+        catch { reportBackupError(error) }
+    }
+
+    private func confirmDogRestore(_ backup: DogBackup) throws {
+        let alert = NSAlert()
+        alert.messageText = "Restore \(backup.pet.name)?"
+        let date = backup.savedAt.formatted(date: .abbreviated, time: .shortened)
+        let accounts = backup.social == nil ? "Your current relay accounts will stay connected." :
+            "This file also restores the saved relay accounts."
+        alert.informativeText = "Use the save from \(date). Your current dog will be saved under Undo Last Restore. \(accounts)"
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Restore")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        guard !busy, !tossBusy else {
+            throw RelayFailure(error: "A playdate or relay change is syncing. Try restoring again in a moment.")
+        }
+        var restored = backup.pet
+        restored.assignSpecialtyIfNeeded()
+        let configuration = backup.social ?? social
+        try disk.save(DogBackup(pet: pet, social: social), previousBackup.lastPathComponent)
+        try disk.save(DogSave(pet: restored, social: configuration), "state.json")
+        leavePlaydate()
+        desktop.clearVisit()
+        clearReward()
+        pet = restored
+        social = configuration
+        lastRemoteName = nil
+        lastRemoteDetails = nil
+        playing = nil
+        selectedActivity = nil
+        newFriendID = nil
+        inbox = .empty
+        network = ""
+        inviteText = ""
+        showingFriends = false
+        note = "\(pet.name) was restored."
+        badge?(0)
+        desktop.update(with: pet, moveToPerch: true)
+        Task { await refresh() }
+    }
+
+    private func reportBackupError(_ error: Error) {
+        let alert = NSAlert(error: error)
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+}
+
+extension Controller {
     func joinPlaydate(_ visit: Visit) async {
         guard let relay = client, liveVisit == nil, playing == nil || playing?.id == visit.id else { return }
         await run {
             let room: Playdate = try await relay.request("visits/\(visit.id)/live/join", [
                 "social": self.pet.traits.social, "playful": self.pet.traits.playful,
-                "coat": self.pet.coat, "stage": self.pet.stage
+                "coat": self.pet.coat, "stage": self.pet.stage, "breed": self.pet.breed.rawValue
             ])
             guard room.status == "accepted" else {
                 self.network = "That visit has ended."

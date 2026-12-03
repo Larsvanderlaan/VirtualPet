@@ -74,12 +74,15 @@ final class DogWindow {
         if window.frame.origin != origin { window.setFrameOrigin(origin) }
 
         let mouse = NSEvent.mouseLocation
-        let clickRect = NSRect(x: x - 44, y: floor + 8, width: 88, height: 59)
+        let inBed = !canvas.visitor && current == .sleep
+        let clickRect = inBed ? NSRect(x: x - 55, y: floor + 3, width: 110, height: 53)
+            : NSRect(x: x - 51, y: floor + 8, width: 102, height: 76)
         let interactive = canvas.click != nil && clickRect.contains(mouse)
         if window.ignoresMouseEvents == interactive { window.ignoresMouseEvents = !interactive }
 
         canvas.time = reduced ? 1 : now
-        canvas.pose = reduced && [.run, .play, .spin].contains(current) ? .idle : current
+        canvas.pose = reduced && [.run, .play, .spin, .roll].contains(current) ? .idle : current
+        canvas.inBed = inBed
         canvas.phase = min(1, max(0, (now - until + duration) / duration))
         if now >= captionUntil { canvas.caption = "" }
         canvas.needsDisplay = true
@@ -110,6 +113,7 @@ final class Desktop {
         let prior = self.pet
         self.pet = pet
         home.canvas.coat = pet.coat
+        home.canvas.breed = pet.breed
         home.canvas.stage = pet.stage
         let desired = Self.findScreen(pet.display)
         if screen != desired || moveToPerch {
@@ -125,16 +129,31 @@ final class Desktop {
                 }
             }
         }
-        guard screen != nil else { return }
+        guard let screen else { return }
         if !pet.exploresWindows { ledge = nil }
+        if prior.quiet != pet.quiet {
+            timer?.invalidate()
+            timer = nil
+        }
         if pet.quiet {
-            home.window.orderOut(nil)
-            home.window.ignoresMouseEvents = true
             guest?.window.orderOut(nil)
             ball.clear()
             tosses.removeAll()
-            timer?.invalidate()
-            timer = nil
+            if !pet.showsBedtimePet {
+                home.window.orderOut(nil)
+                home.window.ignoresMouseEvents = true
+                timer?.invalidate()
+                timer = nil
+                return
+            }
+            ledge = nil
+            homeFloor = nil
+            home.x = point(pet.perch, on: screen)
+            home.act(.sleep, for: 365 * 86_400, now: now)
+            home.say("", for: 0, now: now)
+            step()
+            home.window.orderFrontRegardless()
+            if timer == nil { startClock(every: 1.0 / 8.0) }
         } else if timer == nil {
             if prior.quiet { home.act(.idle, for: 1.2, now: now) }
             elapsed = now
@@ -143,12 +162,16 @@ final class Desktop {
             step()
             home.window.orderFrontRegardless()
             guest?.window.orderFrontRegardless()
-            let clock = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.step() }
-            }
-            RunLoop.main.add(clock, forMode: .common)
-            timer = clock
+            startClock(every: 1.0 / 30.0)
         }
+    }
+
+    private func startClock(every interval: TimeInterval) {
+        let clock = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.step() }
+        }
+        RunLoop.main.add(clock, forMode: .common)
+        timer = clock
     }
 
     func cue(_ trick: Trick, learned: Bool) {
@@ -164,6 +187,9 @@ final class Desktop {
         case .spin:
             home.act(learned ? .spin : .play, for: 1.15, now: now)
             home.say(learned ? "✦" : "Trying!", for: 1.25, now: now)
+        case .bow, .highFive, .rollOver:
+            home.act(learned || trick != .rollOver ? trick.pose : .stretch, for: 1.35, now: now)
+            home.say(learned ? trick.label : "Trying!", for: 1.6, now: now)
         }
     }
 
@@ -193,6 +219,7 @@ final class Desktop {
         let gap: CGFloat = shy ? 122 : 86
         let end = clamp(home.x + (fromLeft ? -gap : gap), on: screen)
         guest.canvas.coat = visitor.coat
+        guest.canvas.breed = visitor.breed.flatMap(Breed.init(rawValue:)) ?? .mixed
         guest.canvas.stage = visitor.stage
         guest.say(visitor.name, for: 6, now: now)
         let familiar: Pose
@@ -213,11 +240,11 @@ final class Desktop {
 
     func showTrick(_ trick: Trick) {
         guard let guest, !departing, let screen else { return }
-        if trick == .spin {
-            guest.act(.spin, for: 1.1, now: now)
-        } else {
+        if trick == .come {
             let side: CGFloat = guest.x <= home.x ? -1 : 1
             guest.move(to: clamp(home.x + side * 70, on: screen), speed: 240, then: .play, seconds: 1.3)
+        } else {
+            guest.act(trick.pose, for: 1.2, now: now)
         }
         guest.say(trick.label, for: 2, now: now)
     }
@@ -315,11 +342,15 @@ final class Desktop {
     }
 
     private func step() {
-        guard !pet.quiet, let screen else { return }
+        guard let screen else { return }
         let timestamp = now
+        let floor = screen.visibleFrame.minY + 3
+        if pet.quiet {
+            if pet.showsBedtimePet { home.draw(floor: floor, now: timestamp, delta: 0) }
+            return
+        }
         let delta = min(0.09, max(0, timestamp - elapsed))
         elapsed = timestamp
-        let floor = screen.visibleFrame.minY + 3
         updateLedge(on: screen, at: timestamp)
         if !ball.flying, !tosses.isEmpty { startToss(fromHome: tosses.removeFirst(), on: screen, at: timestamp) }
         ball.step(at: timestamp, floor: floor)
@@ -375,5 +406,17 @@ final class Desktop {
     private static func findScreen(_ id: UInt32?) -> NSScreen? {
         if let id, let exact = NSScreen.screens.first(where: { displayID($0) == id }) { return exact }
         return NSScreen.screens.first ?? NSScreen.main
+    }
+}
+
+private extension Trick {
+    var pose: Pose {
+        switch self {
+        case .come: return .play
+        case .spin: return .spin
+        case .bow: return .stretch
+        case .highFive: return .paw
+        case .rollOver: return .roll
+        }
     }
 }

@@ -23,5 +23,25 @@
             <key>CFBundleURLSchemes</key><array><string>virtualpet</string></array>
         </dict>
     </array>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.virtualpet.backup</string>
+            <key>UTTypeDescription</key><string>VirtualPet Backup</string>
+            <key>UTTypeConformsTo</key><array><string>public.json</string><string>public.content</string></array>
+            <key>UTTypeTagSpecification</key><dict>
+                <key>public.filename-extension</key><array><string>virtualpet</string></array>
+            </dict>
+        </dict>
+    </array>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>VirtualPet Backup</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Owner</string>
+            <key>LSItemContentTypes</key><array><string>com.virtualpet.backup</string></array>
+        </dict>
+    </array>
 </dict>
 </plist>

@@ -97,7 +97,7 @@ fi
 executables=()
 for target in "${architectures[@]}"; do
     binary="$build/VirtualPet-$target"
-    xcrun swiftc -O -j 2 "${overlay[@]}" "${updater[@]}" -swift-version 5 -target "$target-apple-macos13.0" \
+    xcrun swiftc -O -j 2 ${overlay[@]+"${overlay[@]}"} ${updater[@]+"${updater[@]}"} -swift-version 5 -target "$target-apple-macos13.0" \
         -module-cache-path "$build/modules-$target" "$project"/Sources/*.swift -o "$binary" &
     if [[ ${#executables[@]} == 0 ]]; then
         first_pid=$!

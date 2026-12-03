@@ -109,6 +109,19 @@ struct CarePanel: View {
     private var care: some View {
         Group {
             card {
+                HStack {
+                    section("Breed")
+                    Spacer(minLength: 5)
+                    Picker("Breed", selection: Binding(get: { app.pet.breed }, set: { app.chooseBreed($0) })) {
+                        ForEach(Breed.allCases) { breed in
+                            Text(breed.name).tag(breed)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+            }
+            card {
                 TimelineView(.periodic(from: .now, by: 60)) { timeline in
                     let hunger = app.pet.hunger(at: timeline.date)
                     HStack {
@@ -125,8 +138,8 @@ struct CarePanel: View {
                 button("Feed", icon: "fork.knife", primary: true) { app.feed() }
             }
             card {
-                section("Tricks")
-                ForEach(Trick.allCases) { trick in
+                section("Trick book")
+                ForEach(app.pet.availableTricks) { trick in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(trick.label).font(.system(size: 12, weight: .semibold))
@@ -141,6 +154,11 @@ struct CarePanel: View {
                 if app.pendingTrick != nil {
                     button("Give a treat", icon: "gift", primary: true) { app.reward() }
                 }
+                let collected = app.pet.availableTricks.filter(\.isCollectible).count
+                Text("\(collected) of \(Trick.collectible.count) specialty tricks found. Watch a visitor show a trick to discover more.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(forest)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             card {
                 section("Habits")
@@ -255,42 +273,13 @@ struct CarePanel: View {
                     }
                 }
             }
-            ForEach(app.inbox.friends) { friend in
-                card {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(friend.name).font(.system(size: 13, weight: .semibold))
-                            Text(friend.nickname).font(.system(size: 10)).foregroundStyle(forest)
-                            if let memory = friend.memory {
-                                Text(memory.detail).font(.system(size: 10))
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        Spacer()
-                        if let visit = app.outgoing.first(where: { $0.recipientID == friend.id && $0.status != "declined" }) {
-                            if visit.hasRoom == true && app.liveVisit?.id != visit.id {
-                                button("Join live", icon: "tennisball", primary: true) {
-                                    Task { await app.joinPlaydate(visit) }
-                                }
-                                .disabled(app.busy || app.playing != nil || app.liveVisit != nil)
-                            } else {
-                                Text(visit.status == "pending" ? "Waiting" : "Visiting")
-                                    .font(.system(size: 10, weight: .medium)).foregroundStyle(forest)
-                            }
-                        } else {
-                            Menu {
-                                Button("Just visit") { Task { await app.send(friend, trick: nil) } }
-                                ForEach(Trick.allCases.filter { app.pet.mastered($0) }) { trick in
-                                    Button("Show \(trick.label.lowercased())") { Task { await app.send(friend, trick: trick) } }
-                                }
-                            } label: {
-                                Label("Send visit", systemImage: "paperplane")
-                            }
-                            .menuStyle(.borderlessButton)
-                            .fixedSize()
-                            .disabled(app.busy)
-                        }
-                    }
+            if !app.inbox.friends.isEmpty {
+                section("Your dog friends")
+                ForEach(app.inbox.friends.sorted(by: { left, right in
+                    if left.bond != right.bond { return left.bond > right.bond }
+                    return left.name.localizedStandardCompare(right.name) == .orderedAscending
+                })) { friend in
+                    friendCard(friend)
                 }
             }
             if !app.postcards.isEmpty {
@@ -306,13 +295,86 @@ struct CarePanel: View {
         }
     }
 
+    private func friendCard(_ friend: Friend) -> some View {
+        card {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(friend.name).font(.system(size: 13, weight: .semibold))
+                    if let details = friend.details {
+                        Text(details.breedName + " · " + details.age)
+                            .font(.system(size: 10))
+                            .foregroundStyle(forest)
+                    }
+                }
+                Spacer()
+                friendAction(friend)
+            }
+            HStack {
+                Text(friend.nickname)
+                Spacer()
+                Text("\(friend.bond)/12").monospacedDigit()
+            }
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(forest)
+            ProgressView(value: Double(min(12, max(0, friend.bond))), total: 12)
+                .tint(forest)
+                .accessibilityLabel("Friendship")
+                .accessibilityValue("\(friend.bond) out of 12")
+            if friend.details != nil || friend.memory != nil {
+                DisclosureGroup("Dog stats") {
+                    VStack(alignment: .leading, spacing: 5) {
+                        if let details = friend.details {
+                            Text(details.temperament.joined(separator: " · "))
+                            Text(details.mastered.isEmpty ? "Practicing their first trick" :
+                                "Mastered " + details.mastered.map(\.label).joined(separator: ", "))
+                        }
+                        if let memory = friend.memory {
+                            Text(memory.visits == 1 ? "1 visit together" : "\(memory.visits) visits together")
+                            if memory.favorite != nil { Text(memory.detail) }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 3)
+                }
+                .font(.system(size: 10))
+                .foregroundStyle(forest)
+            }
+        }
+    }
+
+    @ViewBuilder private func friendAction(_ friend: Friend) -> some View {
+        if let visit = app.outgoing.first(where: { $0.recipientID == friend.id && $0.status != "declined" }) {
+            if visit.hasRoom == true && app.liveVisit?.id != visit.id {
+                button("Join live", icon: "tennisball", primary: true) {
+                    Task { await app.joinPlaydate(visit) }
+                }
+                .disabled(app.busy || app.playing != nil || app.liveVisit != nil)
+            } else {
+                Text(visit.status == "pending" ? "Waiting" : "Visiting")
+                    .font(.system(size: 10, weight: .medium)).foregroundStyle(forest)
+            }
+        } else {
+            Menu {
+                Button("Just visit") { Task { await app.send(friend, trick: nil) } }
+                ForEach(app.tricksToShow) { trick in
+                    Button("Show \(trick.label.lowercased())") { Task { await app.send(friend, trick: trick) } }
+                }
+            } label: {
+                Label("Send visit", systemImage: "paperplane")
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .disabled(app.busy)
+        }
+    }
+
     private func visitCard(_ visit: Visit) -> some View {
         card {
             section("Visiting with \(visit.senderName)")
             Text(app.greeting(visit)).font(.system(size: 11))
                 .fixedSize(horizontal: false, vertical: true)
-            if let trick = visit.trick {
-                button("Cue \(trick.label.lowercased())", icon: "sparkles") { app.showTrick() }
+            if let trick = visit.showcase {
+                button("Watch \(trick.label.lowercased())", icon: "sparkles") { app.showTrick() }
             }
             Picker("Activity", selection: Binding<Activity?>(get: { app.selectedActivity }, set: {
                 if let activity = $0 { app.choose(activity) }
@@ -370,6 +432,19 @@ struct CarePanel: View {
                     .disabled(app.pet.quiet)
                 Button(app.pet.exploresWindows ? "Turn off window perches" : "Turn on window perches") {
                     app.toggleWindowPerches()
+                }
+                Button(app.pet.showsBedtimePet ? "Hide dog and bed at bedtime" : "Show dog and bed at bedtime") {
+                    app.toggleBedtimeVisibility()
+                }
+                Menu("Backup") {
+                    Button("Save Backup File…") { app.saveDogBackup() }
+                    Button("Copy Restore Link") { app.copyDogRestoreLink() }
+                    Divider()
+                    Button("Restore from File…") { app.chooseDogBackup() }
+                    Button("Restore from Link…") { app.pasteDogRestoreLink() }
+                    if app.canUndoRestore {
+                        Button("Undo Last Restore…") { app.undoDogRestore() }
+                    }
                 }
                 Divider()
                 if let checkForUpdates {
