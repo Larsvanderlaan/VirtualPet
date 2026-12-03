@@ -1,10 +1,27 @@
 import AppKit
+import ImageIO
 
 enum Pose { case idle, run, sleep, eat, spin, shy, play, sniff, carry, stretch, bow, paw, roll, loaf, pounce }
 
 struct PuppyArt {
     private static let ink: UInt32 = 0x483433
     private static let eyeInk: UInt32 = 0x34252A
+
+    private enum YorkieFrame: Int, CaseIterable {
+        case idle, runReach, runGather, carry, stretch, bow, paw, sleep, sniff, roll
+    }
+
+    private static let yorkieSprites: [CGImage] = {
+        guard let url = Bundle.main.url(forResource: "YorkieSprites", withExtension: "png"),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let sheet = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              sheet.width == 960, sheet.height == 384 else { return [] }
+        let sprites = YorkieFrame.allCases.compactMap { frame in
+            sheet.cropping(to: CGRect(x: frame.rawValue % 5 * 192, y: frame.rawValue / 5 * 192,
+                                      width: 192, height: 192))
+        }
+        return sprites.count == YorkieFrame.allCases.count ? sprites : []
+    }()
 
     private struct Look {
         var fur: UInt32
@@ -65,6 +82,11 @@ struct PuppyArt {
     static func draw(in context: CGContext, rect: CGRect, coat: Int, stage: Int, pose: Pose,
                      facing: CGFloat, time: Double, phase: Double, visitor: Bool,
                      breed: Breed = .mixed, inBed: Bool = false) {
+        if breed == .yorkie && !yorkieSprites.isEmpty {
+            drawYorkie(in: context, rect: rect, stage: stage, pose: pose, facing: facing, time: time,
+                       phase: phase, visitor: visitor, inBed: inBed)
+            return
+        }
         let look = Look.style(breed, coat: coat)
         let age = min(2, max(0, stage))
         let grow: CGFloat = [0.84, 0.94, 1.02][age] * look.scale
@@ -180,6 +202,59 @@ struct PuppyArt {
 
         if inBed { bed(context, front: true) }
         context.restoreGState()
+    }
+
+    private static func drawYorkie(in c: CGContext, rect: CGRect, stage: Int, pose: Pose,
+                                  facing: CGFloat, time: Double, phase: Double, visitor: Bool, inBed: Bool) {
+        let frame: YorkieFrame
+        let acting = (0.16...0.86).contains(phase)
+        switch pose {
+        case .idle, .spin, .shy: frame = .idle
+        case .run, .play: frame = sin(time * 16) >= 0 ? .runReach : .runGather
+        case .carry: frame = .carry
+        case .stretch: frame = acting ? .stretch : .idle
+        case .bow: frame = acting ? .bow : .idle
+        case .paw: frame = .paw
+        case .sleep, .loaf: frame = .sleep
+        case .eat, .sniff: frame = .sniff
+        case .roll: frame = acting ? .roll : .idle
+        case .pounce: frame = .runReach
+        }
+
+        let scale = min(rect.width / 120, rect.height / 98)
+        let age: CGFloat = [0.82, 0.91, 1][min(2, max(0, stage))]
+        c.saveGState()
+        c.translateBy(x: rect.midX, y: rect.maxY - 11 * scale)
+        c.scaleBy(x: scale, y: scale)
+        if inBed {
+            bed(c, front: false)
+        } else {
+            c.saveGState()
+            c.setAlpha(0.18)
+            oval(c, x: -30 * age, y: -2, w: 60 * age, h: 9, fill: visitor ? 0x6B62B1 : ink)
+            c.restoreGState()
+        }
+        if pose == .eat { bowl(c, facing: facing) }
+
+        let bounce: CGFloat = pose == .play || pose == .pounce ? CGFloat(sin(.pi * phase)) * 7
+            : pose == .run ? abs(CGFloat(sin(time * 16))) * 2 : 0
+        let spin = pose == .spin ? CGFloat(cos(phase * .pi * 4)) : 1
+        let direction = spin < 0 ? -facing : facing
+        let breath = frame == .sleep ? CGFloat(sin(time * 2)) * 0.014 : 0
+        c.saveGState()
+        c.translateBy(x: 0, y: (inBed ? -5 : 4) - bounce)
+        c.scaleBy(x: direction * age * max(0.24, abs(spin)), y: age + breath)
+        if frame == .roll { c.rotate(by: CGFloat(phase - 0.5) * 0.5) }
+        if pose == .shy { c.rotate(by: 0.09) }
+        // Each 192-pixel cell is anchored on the paw line at row 178.
+        c.translateBy(x: 0, y: 7)
+        c.scaleBy(x: 1, y: -1)
+        c.interpolationQuality = .high
+        c.draw(yorkieSprites[frame.rawValue], in: CGRect(x: -48, y: 0, width: 96, height: 96))
+        c.restoreGState()
+
+        if inBed { bed(c, front: true) }
+        c.restoreGState()
     }
 
     private static func pawColor(_ breed: Breed, look: Look) -> UInt32 {
