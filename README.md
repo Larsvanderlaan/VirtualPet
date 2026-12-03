@@ -25,6 +25,20 @@ The script downloads the latest source from GitHub and builds VirtualPet on your
 
 The installer puts VirtualPet in your personal Applications folder (`~/Applications`).
 
+### Verify your source download
+
+Use the newest successful run on `main` in [Verified source download](https://github.com/Larsvanderlaan/VirtualPet/actions/workflows/verified-source.yml). Sign into GitHub, download the **VirtualPet-source** artifact, and extract its outer ZIP to find `VirtualPet-source.zip`.
+
+Run this with the [GitHub CLI](https://cli.github.com/) from the folder containing `VirtualPet-source.zip`.
+
+```sh
+gh attestation verify VirtualPet-source.zip --repo Larsvanderlaan/VirtualPet \
+  --signer-workflow Larsvanderlaan/VirtualPet/.github/workflows/verified-source.yml \
+  --source-ref refs/heads/main --deny-self-hosted-runners
+```
+
+After verification passes, unzip `VirtualPet-source.zip` and run `bash install-virtualpet.sh` from the extracted **VirtualPet** folder. This builds the verified source on your Mac. GitHub's attestation identifies the source commit and checks the ZIP for changes. The app still uses local code signing, and the archive verification does not scan for malware.
+
 ## Update VirtualPet
 
 - **If your menu has Check for Updates…**, open the paw menu, click **…** at the bottom, and choose **Check for Updates…**.
