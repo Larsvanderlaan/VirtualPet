@@ -15,6 +15,62 @@ trap 'rm -rf "$build"' EXIT
 app="$build/VirtualPet.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$project/Info.plist" "$app/Contents/Info.plist"
+plist="$app/Contents/Info.plist"
+updater=()
+sparkle="${VIRTUALPET_SPARKLE_DIR:-}"
+feed="${VIRTUALPET_UPDATE_FEED:-}"
+key="${VIRTUALPET_UPDATE_PUBLIC_KEY:-}"
+relay="${VIRTUALPET_RELAY_URL:-}"
+
+if [[ -n "$sparkle$feed$key" ]]; then
+    if [[ ! -d "$sparkle/Sparkle.framework" || -z "$feed" || -z "$key" ]]; then
+        printf '%s\n' "Set VIRTUALPET_SPARKLE_DIR, VIRTUALPET_UPDATE_FEED, and VIRTUALPET_UPDATE_PUBLIC_KEY together." >&2
+        exit 1
+    fi
+    /usr/bin/python3 - "$feed" "$key" <<'PY'
+import base64
+import binascii
+import sys
+from urllib.parse import urlsplit
+
+feed = urlsplit(sys.argv[1])
+if feed.scheme != "https" or not feed.hostname or feed.username or feed.password or feed.fragment:
+    raise SystemExit("The update feed needs an HTTPS URL.")
+try:
+    public_key = base64.b64decode(sys.argv[2], validate=True)
+except binascii.Error:
+    raise SystemExit("The update public key needs valid base64.")
+if len(public_key) != 32:
+    raise SystemExit("The update public key needs 32 bytes.")
+PY
+    /usr/bin/plutil -insert SUFeedURL -string "$feed" "$plist"
+    /usr/bin/plutil -insert SUPublicEDKey -string "$key" "$plist"
+    /usr/bin/plutil -insert SUEnableAutomaticChecks -bool YES "$plist"
+    /usr/bin/plutil -insert SUAutomaticallyUpdate -bool NO "$plist"
+    /usr/bin/plutil -insert SUVerifyUpdateBeforeExtraction -bool YES "$plist"
+    /usr/bin/plutil -insert SURequireSignedFeed -bool YES "$plist"
+    /usr/bin/plutil -insert SUSignedFeedFailureExpirationInterval -integer 0 "$plist"
+    mkdir -p "$app/Contents/Frameworks"
+    /usr/bin/ditto "$sparkle/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+    if [[ -f "$sparkle/LICENSE" ]]; then
+        cp "$sparkle/LICENSE" "$app/Contents/Resources/Sparkle-License.txt"
+    fi
+    updater=(-D VIRTUALPET_SPARKLE -F "$app/Contents/Frameworks" -framework Sparkle
+             -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
+fi
+
+if [[ -n "$relay" ]]; then
+    /usr/bin/python3 - "$relay" <<'PY'
+import sys
+from urllib.parse import urlsplit
+
+relay = urlsplit(sys.argv[1])
+if (relay.scheme != "https" or not relay.hostname or relay.username or relay.password
+        or relay.path not in ("", "/") or relay.query or relay.fragment):
+    raise SystemExit("The shared relay needs an HTTPS origin.")
+PY
+    /usr/bin/plutil -insert VirtualPetRelayURL -string "$relay" "$plist"
+fi
 # Some Command Line Tools upgrades leave two definitions of SwiftBridging.
 # Hide the redundant map for this build without editing the installed toolchain.
 swift_include="$(dirname "$(dirname "$(xcrun --find swiftc)")")/include/swift"
@@ -41,7 +97,7 @@ fi
 executables=()
 for target in "${architectures[@]}"; do
     binary="$build/VirtualPet-$target"
-    xcrun swiftc -O -j 2 "${overlay[@]}" -swift-version 5 -target "$target-apple-macos13.0" \
+    xcrun swiftc -O -j 2 "${overlay[@]}" "${updater[@]}" -swift-version 5 -target "$target-apple-macos13.0" \
         -module-cache-path "$build/modules-$target" "$project"/Sources/*.swift -o "$binary" &
     if [[ ${#executables[@]} == 0 ]]; then
         first_pid=$!
@@ -62,6 +118,7 @@ fi
 /usr/bin/sips -s format icns "$build/Puppy.png" \
     --out "$app/Contents/Resources/Puppy.icns" >/dev/null
 /usr/bin/codesign --force --sign - "$app"
+/usr/bin/codesign --verify --deep --strict "$app"
 mkdir -p "$(dirname "$destination")"
 /usr/bin/ditto "$app" "$destination"
 printf '%s\n' "$destination"

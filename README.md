@@ -1,6 +1,6 @@
 # VirtualPet
 
-[Download VirtualPet for macOS](../../releases/latest).
+[Download VirtualPet for macOS](https://github.com/Larsvanderlaan/VirtualPet/releases/latest).
 
 Open **VirtualPet.app** on macOS 13 or later. A puppy appears along the bottom of the screen and a paw appears in the menu bar. Click the paw or right-click the puppy to open its controls. When upgrading, replace the old app bundle to keep one copy registered for invite links. Your existing puppy and progress stay on your Mac.
 
@@ -38,8 +38,31 @@ VIRTUALPET_HOME="$(mktemp -d)" ./VirtualPet.app/Contents/MacOS/VirtualPet
 
 Copy an invite from one puppy and paste it in the other puppy's Friends panel. **Refresh** checks immediately for an invitation or an open playdate.
 
+## Give the relay its own HTTPS address
+
+The relay can also run as a Cloudflare Worker with a D1 database. Use the source checkout for this setup. In the Relay folder, run `npx wrangler d1 create virtualpet-relay`. Copy `wrangler.example.jsonc` to `wrangler.jsonc` and replace the database ID with the one Wrangler prints. Then run:
+
+```sh
+npx wrangler d1 migrations apply DB --remote
+npx wrangler deploy
+```
+
+Enter the HTTPS address from the deployment output in **Friends** and copy your invite. Your friends can connect by opening that invite.
+
 ## Build from source
 
 With the Apple Command Line Tools installed, run `./build.sh` from this folder. The app appears at `build/VirtualPet.app`. Pass a destination path followed by `--universal` to build for both Apple silicon and Intel.
 
 App data lives under `~/Library/Application Support/VirtualPet`. Feeding, training, and habits stay on the Mac. The relay stores display names, friendship history, visits, and live tosses. Window perches use window geometry on the Mac.
+
+## In-app updates
+
+Install an update-enabled release once and move VirtualPet.app to Applications. In the paw menu, open the footer menu and choose **Check for Updates…**. VirtualPet can also check in the background and lets you choose when to install. Your puppy and local progress live separately from the app bundle.
+
+## Package a signed release
+
+Use [Sparkle's full release archive](https://github.com/sparkle-project/Sparkle/releases/tag/2.10.1). Set `VIRTUALPET_SPARKLE_DIR` to the extracted folder. Generate the release signing key once on the release Mac with `"$VIRTUALPET_SPARKLE_DIR/bin/generate_keys" --account com.virtualpet.desktop`. Keep the private key in the login Keychain, with a backup somewhere private.
+
+Increase both version fields in `Info.plist`. Run `scripts/package-release.sh Larsvanderlaan/VirtualPet`, then attach the ZIP and `appcast.xml` from `build/releases` to the GitHub release matching that version. The ZIP and appcast must be reachable while signed out of GitHub for automatic updates on friends' Macs.
+
+Set `VIRTUALPET_RELAY_URL` to a working relay HTTPS origin before packaging to connect new installs automatically when they open **Friends**.

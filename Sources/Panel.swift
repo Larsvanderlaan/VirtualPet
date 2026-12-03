@@ -11,6 +11,7 @@ private let rule = forest.opacity(0.17)
 @MainActor
 struct CarePanel: View {
     @ObservedObject var app: Controller
+    let checkForUpdates: (() -> Void)?
     @State private var name = ""
     @State private var renaming = false
     @State private var relayAddress = ""
@@ -93,7 +94,7 @@ struct CarePanel: View {
         let selected = app.showingFriends == friends
         return Button {
             app.showingFriends = friends
-            if friends { Task { await app.refresh() } }
+            if friends { Task { await app.openFriends() } }
         } label: {
             Label(label, systemImage: icon)
                 .font(.system(size: 11, weight: .semibold))
@@ -371,6 +372,9 @@ struct CarePanel: View {
                     app.toggleWindowPerches()
                 }
                 Divider()
+                if let checkForUpdates {
+                    Button("Check for Updates…", action: checkForUpdates)
+                }
                 Button("Quit VirtualPet") { NSApp.terminate(nil) }
                     .keyboardShortcut("q")
             } label: {

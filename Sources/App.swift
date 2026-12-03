@@ -2,12 +2,18 @@ import AppKit
 import SwiftUI
 import ImageIO
 import UniformTypeIdentifiers
+#if VIRTUALPET_SPARKLE
+import Sparkle
+#endif
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let controller = Controller()
     private let popover = NSPopover()
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    #if VIRTUALPET_SPARKLE
+    private var updateController: SPUStandardUpdaterController?
+    #endif
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let button = status.button {
@@ -19,7 +25,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         status.autosaveName = "VirtualPet"
         popover.behavior = .transient
         popover.animates = false
-        popover.contentViewController = NSHostingController(rootView: CarePanel(app: controller))
+        #if VIRTUALPET_SPARKLE
+        updateController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        let updateAction: (() -> Void)? = { [weak self] in
+            self?.popover.performClose(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            self?.updateController?.checkForUpdates(nil)
+        }
+        #else
+        let updateAction: (() -> Void)? = nil
+        #endif
+        popover.contentViewController = NSHostingController(rootView: CarePanel(app: controller, checkForUpdates: updateAction))
         controller.badge = { [weak self] count in
             self?.status.button?.title = count > 0 ? " \(count)" : ""
             self?.status.button?.setAccessibilityLabel(count > 0 ? "VirtualPet, \(count) visits" : "VirtualPet")

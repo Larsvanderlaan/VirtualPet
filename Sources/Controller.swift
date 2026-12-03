@@ -34,6 +34,9 @@ final class Controller: ObservableObject {
     var badge: ((Int) -> Void)?
 
     var server: String? { social.selected }
+    private var bundledRelay: String? {
+        (Bundle.main.object(forInfoDictionaryKey: "VirtualPetRelayURL") as? String).flatMap(Relay.canonical)
+    }
     var account: Account? { server.flatMap { social.accounts[$0] } }
     var invite: String? {
         guard let server, let account else { return nil }
@@ -75,6 +78,14 @@ final class Controller: ObservableObject {
     }
 
     func displayChanged() { desktop.update(with: pet, moveToPerch: true) }
+
+    func openFriends() async {
+        if server == nil, let bundledRelay {
+            await connect(bundledRelay)
+        } else {
+            await refresh()
+        }
+    }
 
     func rename(_ value: String) {
         let cleaned = String(String.UnicodeScalarView(value.trimmingCharacters(in: .whitespacesAndNewlines)
