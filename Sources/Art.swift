@@ -3,7 +3,7 @@ import AppKit
 enum Pose {
     case idle, run, walk, sleep, eat, spin, shy, play, sniff, carry, carryRun, stretch, bow
     case paw, roll, loaf, pounce, tug, bark, petting, bellyRub, happy, pant, lonely, chew
-    case sneeze, tailChase, boneRun, chewBone, mealDip, curious, sleepy, yawn
+    case sneeze, tailChase, boneRun, chewBone, mealDip, curious, sleepy, yawn, excited
 }
 
 struct PuppyArt {
