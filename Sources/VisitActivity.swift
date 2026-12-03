@@ -38,9 +38,9 @@ struct VisitScene {
         self.activity = activity
         facing = homeX <= guestX ? 1 : -1
         let span = bounds.upperBound - bounds.lowerBound
-        let desiredGap: CGFloat = activity == .nap ? 124 : activity == .tug ? 114 : 92
+        let desiredGap: CGFloat = activity == .tug ? 114 : 92
         let gap = min(desiredGap, span)
-        let desiredMotion: CGFloat = activity == .nap ? 0 : activity == .tug ? 16 : 56
+        let desiredMotion: CGFloat = activity == .tug ? 16 : 56
         roomToMove = min(desiredMotion, (span - gap) / 2)
         let inset = gap / 2 + roomToMove
         let middle = min(bounds.upperBound - inset, max(bounds.lowerBound + inset, (homeX + guestX) / 2))
@@ -51,7 +51,6 @@ struct VisitScene {
     var duration: Double {
         switch activity {
         case .tug: return 6.8
-        case .nap: return 22
         default: return 4.6
         }
     }
