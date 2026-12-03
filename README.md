@@ -1,6 +1,6 @@
 # VirtualPet
 
-Raise a dog or cat on your Mac desktop. Feed them, play together, pick out a bed, and send them to visit friends.
+Raise a dog on your Mac desktop. Feed them, play together, pick out a bed, and send them to visit friends.
 
 [Install](#install-on-your-mac) · [Update](#update-virtualpet) · [Add friends](#add-friends)
 
@@ -39,15 +39,22 @@ Updating keeps your pet, progress, and friends.
 
 **Sending an invite?** Open **Paw menu → Friends → Copy invite** and share the link.
 
+**Meet more pets.** On a friend's card, choose **See friends**, then **Send request**. They can accept or decline under **Friend requests**.
+
+**Add your name.** Choose **Set your name** in **Friends**. Your direct friends can see it next to your dog's name. Click your name again to change or remove it.
+
+**Missing See friends or Set your name?** Ask whoever hosts your relay to update it. [Relay setup guide](docs/maintainers.md#run-a-shared-relay)
+
 **Missing Copy invite?** First connect to a relay, the server your pets use to find each other. One person sets it up for the group. If you already have a relay address, use **… → Friends Settings → Relay Address… → Paste → Connect**. [Relay setup guide](docs/maintainers.md#run-a-shared-relay)
 
-**Ready to visit?** Choose **Visit → Just visit**. Your friend clicks **Welcome**. For a live playdate, they then choose **Start live playdate** and you choose **Join live**.
+**Ready to visit?** Choose **Visit → Just visit**. Your friend clicks **Welcome**, then chooses an activity. Two visiting dogs can play, tug on the same rope, or nap side by side on the host’s Mac. To take turns tossing the ball from both Macs, they choose **Start live playdate** and you choose **Join live**.
 
 ## Take care of your pet
 
 - Click the paw in your menu bar to open the panel. Click **×** in the top-right corner to hide it.
-- Open **Care** to choose a dog or cat, feed them, and practice tricks.
+- New pets start as Yorkies. Open **Care** to choose a breed, feed your dog, and practice tricks.
 - Choose **Customize** to pick a bed and outfit, or **Play** for fetch, cursor chase, tug-of-war, and **Give bone**.
+- Playful dogs sometimes chase the cursor near the bottom of the screen. Use **… → Occasional cursor chase** to turn that off, or **Play → Chase cursor** to start one yourself.
 - Your dog may give a little woof when they come over for attention. Use **… → Bark sounds** if you want to hear it.
 - Click **Bedtime** to tuck your pet in. A sleeping dog will sometimes dream. Use **… → Backup** to save or restore a copy of your pet's progress.
 

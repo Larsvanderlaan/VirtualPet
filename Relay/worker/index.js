@@ -24,6 +24,14 @@ function petName(input) {
     }
     return name;
 }
+function ownerName(input) {
+    if (input == null || input === "") return null;
+    const name = typeof input === "string" ? input.trim() : "";
+    if (!name || [...name].length > 40 || /\p{Cc}|\p{Zl}|\p{Zp}/u.test(name)) {
+        throw new Problem(400, "Choose an owner name with up to 40 printable characters.");
+    }
+    return name;
+}
 function choice(body, key, values) {
     const value = body[key] ?? null;
     if (!values.includes(value)) throw new Problem(400, "Invalid " + key + ".");
@@ -64,18 +72,22 @@ async function expirePending(db, identity, now) {
 
 async function inbox(db, identity, now, addedFriend = null) {
     await expirePending(db, identity, now);
-    const [friends, visits, history] = await Promise.all([
-        rows(db, "SELECT d.id, d.name, d.details, f.bond FROM friendship f JOIN dogs d "
+    const [friends, visits, history, requests] = await Promise.all([
+        rows(db, "SELECT d.id, d.name, d.owner_name AS ownerName, d.details, f.bond FROM friendship f JOIN dogs d "
             + "ON d.id = CASE WHEN f.low = ? THEN f.high ELSE f.low END "
             + "WHERE f.low = ? OR f.high = ? ORDER BY d.name COLLATE NOCASE", identity, identity, identity),
-        rows(db, "SELECT v.*, s.name AS senderName, r.name AS recipientName, rooms.visit_id IS NOT NULL AS room "
+        rows(db, "SELECT v.*, s.name AS senderName, r.name AS recipientName, rooms.visit_id IS NOT NULL AS room, rooms.host_breed AS hostBreed "
             + "FROM visits v JOIN dogs s ON s.id = v.sender JOIN dogs r ON r.id = v.recipient "
             + "LEFT JOIN rooms ON rooms.visit_id = v.id "
             + "WHERE (v.sender = ? OR v.recipient = ?) AND (v.status IN ('pending','accepted') OR v.updated >= ?) "
             + "ORDER BY v.updated DESC, v.rowid DESC", identity, identity, now - 90 * 86400),
         rows(db, "SELECT CASE WHEN sender = ? THEN recipient ELSE sender END AS friend, activity, COUNT(*) AS count, "
             + "MAX(updated) AS latest FROM visits WHERE (sender = ? OR recipient = ?) AND status = 'completed' "
-            + "GROUP BY friend, activity ORDER BY count DESC, latest DESC, activity", identity, identity, identity)
+            + "GROUP BY friend, activity ORDER BY count DESC, latest DESC, activity", identity, identity, identity),
+        rows(db, "SELECT d.id, d.name, f.recipient = ? AS incoming "
+            + "FROM friend_requests f JOIN dogs d ON d.id = CASE WHEN f.recipient = ? THEN f.sender ELSE f.recipient END "
+            + "WHERE f.sender = ? OR f.recipient = ? ORDER BY f.created DESC, d.name COLLATE NOCASE",
+            identity, identity, identity, identity)
     ]);
     const memories = new Map();
     for (const event of history) {
@@ -84,14 +96,15 @@ async function inbox(db, identity, now, addedFriend = null) {
     }
     return {
         liveSupported: true, collectibleTricks: true, catsSupported: true, visitCancellation: true,
-        expandedBreedsSupported: true, addedFriend,
-        friends: friends.map(({id, name, bond, details}) => ({
-            id, name, bond, details: details == null ? null : JSON.parse(details), memory: memories.get(id) ?? null
+        expandedBreedsSupported: true, friendRequestsSupported: true, addedFriend,
+        friendRequests: requests.map(request => ({...request, incoming: request.incoming === 1})),
+        friends: friends.map(({id, name, ownerName, bond, details}) => ({
+            id, name, ownerName, bond, details: details == null ? null : JSON.parse(details), memory: memories.get(id) ?? null
         })),
         visits: visits.map(v => ({
             id: v.id, senderID: v.sender, recipientID: v.recipient,
             senderName: v.senderName, recipientName: v.recipientName, social: v.social, playful: v.playful,
-            coat: v.coat, stage: v.stage, breed: v.breed, status: v.status,
+            coat: v.coat, stage: v.stage, breed: v.breed, hostBreed: v.hostBreed, status: v.status,
             trick: starterTricks.includes(v.trick) ? v.trick : null,
             collectibleTrick: specialtyTricks.includes(v.trick) ? v.trick : null,
             activity: v.activity === "fetch" ? "play" : v.activity, playedFetch: v.activity === "fetch", sticker: v.sticker,
@@ -99,6 +112,47 @@ async function inbox(db, identity, now, addedFriend = null) {
             hasRoom: v.room === 1
         }))
     };
+}
+
+async function connections(db, identity, friend) {
+    const [low, high] = [identity, friend].sort();
+    const direct = await sql(db, "SELECT 1 FROM friendship WHERE low = ? AND high = ?", low, high).first();
+    if (!direct) throw new Problem(404, "Choose one of your friends.");
+    return rows(db, "SELECT d.id, d.name FROM friendship f "
+        + "JOIN dogs d ON d.id = CASE WHEN f.low = ? THEN f.high ELSE f.low END "
+        + "WHERE (f.low = ? OR f.high = ?) AND d.id <> ? "
+        + "AND COALESCE(json_extract(d.details, '$.breed'), '') <> 'cat' ORDER BY d.name COLLATE NOCASE, d.id",
+        friend, friend, friend, identity);
+}
+
+async function requestFriend(db, identity, other, action, now) {
+    if (identity === other) throw new Problem(400, "Choose another pet.");
+    const [low, high] = [identity, other].sort();
+    if (action === "send") {
+        // Only a mutual friend can introduce two pets. An existing or crossed request is idempotent.
+        const eligible = await sql(db, "WITH nearby AS (SELECT CASE WHEN low = ? THEN high ELSE low END AS id "
+            + "FROM friendship WHERE low = ? OR high = ?) "
+            + "SELECT 1 FROM nearby n JOIN friendship f ON (f.low = n.id AND f.high = ?) OR (f.high = n.id AND f.low = ?) LIMIT 1",
+            identity, identity, identity, other, other).first();
+        if (!eligible) throw new Problem(404, "Choose a friend of one of your friends.");
+        await sql(db, "INSERT INTO friend_requests (sender, recipient, created) SELECT ?, ?, ? "
+            + "WHERE NOT EXISTS (SELECT 1 FROM friendship WHERE low = ? AND high = ?) ON CONFLICT DO NOTHING",
+            identity, other, now, low, high).run();
+    } else if (action === "accept") {
+        await db.batch([
+            sql(db, "INSERT OR IGNORE INTO friendship (low, high) SELECT ?, ? FROM friend_requests "
+                + "WHERE sender = ? AND recipient = ?", low, high, other, identity),
+            sql(db, "DELETE FROM friend_requests WHERE sender = ? AND recipient = ?", other, identity)
+        ]);
+        if (!await sql(db, "SELECT 1 FROM friendship WHERE low = ? AND high = ?", low, high).first()) {
+            throw new Problem(404, "That friend request is no longer pending.");
+        }
+        return other;
+    } else {
+        const [sender, recipient] = action === "cancel" ? [identity, other] : [other, identity];
+        await sql(db, "DELETE FROM friend_requests WHERE sender = ? AND recipient = ?", sender, recipient).run();
+    }
+    return null;
 }
 
 async function joinedRoom(db, visit, me, action, body, now) {
@@ -138,17 +192,15 @@ async function joinedRoom(db, visit, me, action, body, now) {
         if (saved?.who !== me) throw new Problem(409, "Wait for both dogs to be present and for your turn.");
     }
 
-    const [current, events] = await Promise.all([
-        sql(db, "SELECT r.*, v.status, s.name AS senderName, d.name AS recipientName "
-            + "FROM rooms r JOIN visits v ON v.id=r.visit_id JOIN dogs s ON s.id=v.sender "
-            + "JOIN dogs d ON d.id=v.recipient WHERE r.visit_id=?", visit.id).first(),
-        rows(db, "SELECT sequence, who FROM throws WHERE visit_id = ? ORDER BY sequence DESC LIMIT 12", visit.id)
-    ]);
-    if (!current) throw new Problem(409, "The live playdate hasn't opened yet.");
-    room = current;
+    room = await sql(db, "WITH recent AS (SELECT sequence, who FROM throws WHERE visit_id = ? ORDER BY sequence DESC LIMIT 12) "
+        + "SELECT r.*, v.status, s.name AS senderName, d.name AS recipientName, "
+        + "(SELECT json_group_array(json_object('sequence', sequence, 'who', who)) FROM recent) AS events "
+        + "FROM rooms r JOIN visits v ON v.id = r.visit_id JOIN dogs s ON s.id = v.sender "
+        + "JOIN dogs d ON d.id = v.recipient WHERE r.visit_id = ?", visit.id, visit.id).first();
+    if (!room) throw new Problem(409, "The live playdate hasn't opened yet.");
     return {
         status: room.status, turnID: room.turn, otherOnline: room[other] >= now - liveFor && room[other] > 0,
-        sequence: room.sequence, events: events.reverse(),
+        sequence: room.sequence, events: JSON.parse(room.events).sort((a, b) => a.sequence - b.sequence),
         partner: host ? {name: room.senderName, social: visit.social, playful: visit.playful, coat: visit.coat,
             stage: visit.stage, breed: visit.breed} :
             {name: room.recipientName, social: room.host_social, playful: room.host_playful, coat: room.host_coat,
@@ -203,7 +255,8 @@ async function route(request, db) {
     const now = Math.floor(Date.now() / 1000);
     if (method === "GET" && path === "/health") {
         if (!db) return reply({ok: false}, 503);
-        await sql(db, "SELECT details FROM dogs LIMIT 1").first();
+        await sql(db, "SELECT owner_name FROM dogs LIMIT 1").first();
+        await sql(db, "SELECT sender FROM friend_requests LIMIT 1").first();
         return reply({ok: true});
     }
     if (method === "GET" && path === "/") return landing(url, null);
@@ -230,17 +283,28 @@ async function route(request, db) {
     if (!dog) throw new Problem(401, "This relay does not recognize your pet.");
     const identity = dog.id;
     if (method === "GET" && path === "/v1/inbox") return reply(await inbox(db, identity, now));
+    const connectionsRoute = path.match(/^\/v1\/friends\/([a-f0-9]{32})\/connections$/);
+    if (method === "GET" && connectionsRoute) return reply(await connections(db, identity, connectionsRoute[1]));
     if (method !== "POST") throw new Problem(404, "Unknown route.");
 
     let addedFriend = null;
+    const friendRequest = path.match(/^\/v1\/friend-requests\/([a-f0-9]{32})\/(send|accept|decline|cancel)$/);
     if (path === "/v1/profile") {
-        await sql(db, "UPDATE dogs SET name = ?, details = COALESCE(?, details) WHERE id = ?",
-            petName(body.name), dogDetails(body.details), identity).run();
+        const setsOwner = Object.hasOwn(body, "ownerName");
+        await sql(db, "UPDATE dogs SET name = ?, details = COALESCE(?, details), "
+            + "owner_name = CASE WHEN ? THEN ? ELSE owner_name END WHERE id = ?",
+            petName(body.name), dogDetails(body.details), setsOwner ? 1 : 0, ownerName(body.ownerName), identity).run();
+    } else if (friendRequest) {
+        addedFriend = await requestFriend(db, identity, friendRequest[1], friendRequest[2], now);
     } else if (path === "/v1/friends") {
         if (typeof body.code !== "string" || !codePattern.test(body.code)) throw new Problem(400, "That invite is incomplete.");
         const friend = await sql(db, "SELECT id FROM dogs WHERE code = ?", body.code).first();
         if (!friend || friend.id === identity) throw new Problem(404, "Choose an invite from another pet.");
-        await sql(db, "INSERT OR IGNORE INTO friendship (low, high) VALUES (?, ?)", ...[identity, friend.id].sort()).run();
+        await db.batch([
+            sql(db, "INSERT OR IGNORE INTO friendship (low, high) VALUES (?, ?)", ...[identity, friend.id].sort()),
+            sql(db, "DELETE FROM friend_requests WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)",
+                identity, friend.id, friend.id, identity)
+        ]);
         addedFriend = friend.id;
     } else if (path === "/v1/visits") {
         const friend = body.friend;

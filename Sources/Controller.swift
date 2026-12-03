@@ -7,13 +7,16 @@ final class Controller: ObservableObject {
     @Published private(set) var pet: Pet
     @Published private(set) var social: SocialSettings
     @Published private(set) var inbox = Inbox.empty
+    @Published private(set) var friendConnections: [String: [FriendConnection]] = [:]
     @Published private(set) var pendingTrick: Trick?
     @Published private(set) var pendingHabit: Habit?
     @Published private(set) var busy = false
     @Published private(set) var note = ""
+    @Published private(set) var saveProblem: String?
     @Published private(set) var network = ""
+    @Published private(set) var relayNeedsReconnect: String?
     @Published private(set) var playing: Visit?
-    @Published private(set) var selectedActivity: Activity?
+    @Published private(set) var selectedActivity: VisitActivity?
     @Published private(set) var newFriendID: String?
     @Published private(set) var liveVisit: Visit?
     @Published private(set) var playdate: Playdate?
@@ -21,13 +24,14 @@ final class Controller: ObservableObject {
     @Published private(set) var liveMessage = ""
     @Published var showingFriends = false
     @Published var inviteText = ""
-    @Published private(set) var outingStatus: String?
     @Published private(set) var recoveryRequired = false
     @Published private(set) var soloPlay: SoloPlay?
+    @Published private(set) var aimingFetch = false
 
     let desktop = Desktop()
     private let disk = Disk()
     private var lastRemoteName: String?
+    private var lastRemoteOwnerName: String?
     private var lastRemoteDetails: DogDetails?
     private var deadline: Date?
     private var preview: Task<Void, Never>?
@@ -45,11 +49,15 @@ final class Controller: ObservableObject {
     }
     var account: Account? { server.flatMap { social.accounts[$0] } }
     var invite: String? {
-        guard let server, let account else { return nil }
+        guard let server, let account, relayNeedsReconnect != server else { return nil }
         let invite = Invite(server: server, code: account.code)
         return inbox.liveSupported == true ? invite.webLink : invite.link
     }
     var offersLive: Bool { inbox.liveSupported == true }
+    var ownerName: String { social.ownerName ?? "" }
+    var friendRequests: [FriendRequest] { inbox.friendRequests ?? [] }
+    var friendsBadgeCount: Int { incoming.count + friendRequests.filter(\.incoming).count }
+    var dogFriends: [Friend] { inbox.friends.filter { $0.details?.breed != Breed.cat.rawValue } }
     private var relayDetails: DogDetails {
         DogDetails(pet: pet, supportsCats: inbox.catsSupported == true,
                    supportsExpandedBreeds: inbox.expandedBreedsSupported == true)
@@ -63,10 +71,12 @@ final class Controller: ObservableObject {
         return playdate.otherOnline && playdate.turnID == account?.id && !tossBusy
     }
     var canPlaySolo: Bool {
-        pet.kind == .dog && !pet.quiet && liveVisit == nil && playing == nil && soloPlay == nil
+        !pet.quiet && liveVisit == nil && playing == nil && soloPlay == nil
     }
     var incoming: [Visit] {
-        inbox.visits.filter { $0.recipientID == account?.id && ["pending", "accepted"].contains($0.status) }
+        inbox.visits.filter {
+            $0.recipientID == account?.id && ($0.status == "pending" || $0.status == "accepted" && !$0.isLegacyCatVisit)
+        }
     }
     var outgoing: [Visit] {
         inbox.visits.filter { $0.senderID == account?.id && ["pending", "accepted"].contains($0.status) }
@@ -80,6 +90,7 @@ final class Controller: ObservableObject {
             let current = try disk.readDogSave()
             pet = current.pet
             social = current.social
+            social.normalizeRelayAddresses()
         } catch {
             pet = Pet()
             social = SocialSettings()
@@ -94,8 +105,8 @@ final class Controller: ObservableObject {
         desktop.home.canvas.click = { [weak self] in self?.clickDog() }
         desktop.home.canvas.contextClick = openMenu
         desktop.onHabit = { [weak self] habit in self?.notice(habit) }
-        desktop.onOuting = { [weak self] status in self?.outingStatus = status }
         desktop.onSoloPlay = { [weak self] game in self?.soloPlay = game }
+        desktop.onFetchAim = { [weak self] aiming in self?.aimingFetch = aiming }
         save()
         poll = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
@@ -125,6 +136,36 @@ final class Controller: ObservableObject {
         pet.name = cleaned
         save()
         note = "Meet \(pet.name)!"
+        Task { await refresh() }
+    }
+
+    func editOwnerName() {
+        let alert = NSAlert()
+        alert.messageText = "Your name"
+        alert.informativeText = "Your name is optional and appears next to your dog’s name for direct friends. Leave it blank to remove it."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        let input = LinkInput(frame: NSRect(x: 0, y: 0, width: 245, height: 22))
+        input.stringValue = ownerName
+        input.placeholderString = "Owner name"
+        input.setAccessibilityLabel("Owner name")
+        alert.accessoryView = input
+        alert.window.initialFirstResponder = input
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn { setOwnerName(input.stringValue) }
+    }
+
+    func setOwnerName(_ value: String) {
+        let cleaned = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleaned.unicodeScalars.count <= 40,
+              cleaned.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }),
+              !cleaned.contains(where: \.isNewline) else {
+            network = "Use up to 40 printable characters for your name."
+            return
+        }
+        guard cleaned != ownerName else { return }
+        social.ownerName = cleaned
+        save()
         Task { await refresh() }
     }
 
@@ -161,7 +202,7 @@ final class Controller: ObservableObject {
     func clearFetchAim() { desktop.clearFetchAim() }
 
     func throwBall(at landing: Double) {
-        guard canPlaySolo else { return }
+        guard canPlaySolo, aimingFetch else { return }
         desktop.throwBall(at: landing)
     }
 
@@ -229,22 +270,6 @@ final class Controller: ObservableObject {
         save()
     }
 
-    func choosePetKind(_ kind: PetKind) {
-        guard pet.kind != kind else { return }
-        clearReward()
-        desktop.comeHome()
-        pet.chooseKind(kind)
-        save()
-    }
-
-    func toggleCatOutings() {
-        pet.allowCatOutings = !pet.canWander
-        if !pet.canWander { desktop.comeHome() }
-        save()
-    }
-
-    func callPetHome() { desktop.comeHome() }
-
     func toggleBedtimeVisibility() {
         pet.hideBedtimePet = pet.showsBedtimePet
         save()
@@ -257,6 +282,11 @@ final class Controller: ObservableObject {
 
     func toggleWindowPerches() {
         pet.windowPerches = !pet.exploresWindows
+        save()
+    }
+
+    func setSpontaneousCursorChase(_ enabled: Bool) {
+        pet.spontaneousCursorChase = enabled
         save()
     }
 
@@ -353,17 +383,15 @@ final class Controller: ObservableObject {
     }
 
     func refresh() async {
-        guard let relay = client else { return }
+        guard let relay = client, relay.server != relayNeedsReconnect else { return }
         await run {
             let name = self.pet.name
-            if self.pet.kind == .cat && self.inbox.catsSupported == nil && self.lastRemoteName == nil {
-                let capabilities: Inbox = try await relay.request("inbox")
-                self.apply(capabilities)
-            }
+            let ownerName = self.social.ownerName
             let details = self.relayDetails
-            if name != self.lastRemoteName || details != self.lastRemoteDetails {
-                let updated: Inbox = try await relay.request("profile", ["name": name, "details": details.values])
+            if name != self.lastRemoteName || details != self.lastRemoteDetails || ownerName != self.lastRemoteOwnerName {
+                let updated = try await self.updateProfile(on: relay, name: name, ownerName: ownerName, details: details)
                 self.lastRemoteName = name
+                self.lastRemoteOwnerName = ownerName
                 self.lastRemoteDetails = details
                 self.apply(updated)
             } else {
@@ -374,8 +402,38 @@ final class Controller: ObservableObject {
         }
     }
 
+    func loadConnections(of friend: Friend) async {
+        guard inbox.friendRequestsSupported == true, let relay = client else { return }
+        await run {
+            self.friendConnections[friend.id] = try await relay.request("friends/\(friend.id)/connections")
+        }
+    }
+
+    func changeFriendRequest(_ action: FriendRequestAction, for id: String, name: String) async {
+        guard inbox.friendRequestsSupported == true, let relay = client else { return }
+        await run {
+            let updated: Inbox = try await relay.request("friend-requests/\(id)/\(action.rawValue)", [:])
+            self.apply(updated)
+            switch action {
+            case .send:
+                if updated.friends.contains(where: { $0.id == id }) {
+                    self.network = "You and \(name) are already friends."
+                } else if self.friendRequests.contains(where: { $0.id == id && $0.incoming }) {
+                    self.network = "\(name) already sent you a request."
+                } else {
+                    self.network = "Friend request sent to \(name)."
+                }
+            case .accept:
+                self.newFriendID = updated.addedFriend
+                self.network = "You and \(name) are friends."
+            case .decline: self.network = "Request declined."
+            case .cancel: self.network = "Request canceled."
+            }
+        }
+    }
+
     func send(_ friend: Friend, trick: Trick?) async {
-        guard let relay = client else { return }
+        guard friend.details?.breed != Breed.cat.rawValue, let relay = client else { return }
         await run {
             var values: [String: Any] = [
                 "friend": friend.id, "social": self.pet.traits.social, "playful": self.pet.traits.playful,
@@ -384,16 +442,14 @@ final class Controller: ObservableObject {
             if let trick, self.tricksToShow.contains(trick) { values["trick"] = trick.rawValue }
             let updated: Inbox = try await relay.request("visits", values)
             self.apply(updated)
-            if self.pet.kind == .cat, !self.pet.quiet, self.playing == nil, self.liveVisit == nil {
-                self.desktop.wander(status: "Out visiting \(friend.name)")
-            }
             if self.newFriendID == friend.id { self.newFriendID = nil }
             self.network = "Visit queued for \(friend.name)."
         }
     }
 
     func host(_ visit: Visit) async {
-        guard let relay = client, liveVisit == nil, playing == nil || playing?.id == visit.id else { return }
+        guard !visit.isLegacyCatVisit, let relay = client, liveVisit == nil,
+              playing == nil || playing?.id == visit.id else { return }
         await run {
             if visit.status == "pending" {
                 let updated: Inbox = try await relay.request("visits/\(visit.id)/accept", [:])
@@ -441,26 +497,42 @@ final class Controller: ObservableObject {
         }
     }
 
-    func choose(_ activity: Activity) {
+    private var canShareDogActivities: Bool {
+        pet.kind == .dog && playing.map { $0.breed != Breed.cat.rawValue } == true
+    }
+
+    var availableVisitActivities: [VisitActivity] {
+        VisitActivity.allCases.filter {
+            ($0 != .fetch || selectedActivity == .fetch) && (!$0.needsTwoDogs || canShareDogActivities)
+        }
+    }
+
+    func choose(_ activity: VisitActivity) {
         guard let visit = playing else { return }
+        guard !activity.needsTwoDogs || canShareDogActivities else { return }
         if pet.quiet { toggleQuiet() }
+        let warmedUp = selectedActivity == .space || selectedActivity == .sniff || selectedActivity == .nap
         selectedActivity = activity
         let confidence = min(visit.social, pet.traits.social) + min(0.30, 0.045 * Double(bond(with: visit)))
+            + (warmedUp ? 0.12 : 0)
         let receptive = confidence >= 0.38 && min(pet.traits.playful, visit.playful) >= 0.38
         desktop.activity(activity, receptive: receptive)
         switch activity {
         case .space: network = "The dogs settle down side by side."
         case .sniff: network = "They take turns sniffing."
         case .play: network = receptive ? "They're having a good romp." : "One pup hangs back. Try sniffing or giving them space."
+        case .tug: network = "They tug on the same rope."
+        case .nap: network = "They settle into their beds side by side."
         case .fetch: network = "The dogs are playing fetch."
         }
     }
 
     func finish(_ sticker: Sticker) async {
-        guard let relay = client, let visit = playing, let activity = selectedActivity else { return }
+        guard let relay = client, let visit = playing else { return }
+        let activity = selectedActivity ?? .space
         await run {
             let updated: Inbox = try await relay.request("visits/\(visit.id)/finish", [
-                "activity": activity.rawValue, "sticker": sticker.rawValue, "social": self.pet.traits.social,
+                "activity": activity.relayActivity.rawValue, "sticker": sticker.rawValue, "social": self.pet.traits.social,
                 "playful": self.pet.traits.playful
             ])
             self.stopLive()
@@ -489,39 +561,69 @@ final class Controller: ObservableObject {
         return Relay(server: server, account: account)
     }
 
-    private func select(_ address: String, inviteCode: String? = nil) async throws -> Inbox {
+    private func updateProfile(on relay: Relay, name: String, ownerName: String?, details: DogDetails) async throws -> Inbox {
+        var values: [String: Any] = ["name": name, "details": details.values]
+        if let ownerName { values["ownerName"] = ownerName.isEmpty ? NSNull() as Any : ownerName }
+        return try await relay.request("profile", values)
+    }
+
+    func reconnectRelay() async {
+        guard let address = relayNeedsReconnect, !busy else { return }
+        let alert = NSAlert()
+        alert.messageText = "Create a new Friends account?"
+        alert.informativeText = "This relay no longer recognizes your account. You can make a new invite and add your friends again. Your dog and its progress stay on this Mac."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Reconnect")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        await run {
+            _ = try await self.select(address, replaceAccount: true)
+            self.network = "Connected. Copy your new invite to add friends."
+        }
+    }
+
+    private func select(_ address: String, inviteCode: String? = nil, replaceAccount: Bool = false) async throws -> Inbox {
         var configuration = social
-        if configuration.accounts[address] == nil {
+        if configuration.accounts[address] == nil || replaceAccount {
             configuration.accounts[address] = try await Relay(server: address, account: nil)
                 .request("profiles", ["name": pet.name])
-            try disk.save(DogSave(pet: pet, social: configuration), DogSave.fileName)
-            social = configuration
+            if !replaceAccount {
+                configuration.ownerName = social.ownerName
+                try disk.save(DogSave(pet: pet, social: configuration), DogSave.fileName)
+                social = configuration
+            }
         }
         let relay = Relay(server: address, account: configuration.accounts[address])
         let name = pet.name
+        let ownerName = social.ownerName
         var details = DogDetails(pet: pet)
         let latest: Inbox
         if let inviteCode {
             latest = try await relay.request("friends", ["code": inviteCode])
         } else {
-            if pet.kind == .cat || pet.breed.requiresExpandedRelay {
+            if pet.breed.requiresExpandedRelay {
                 let capabilities: Inbox = try await relay.request("inbox")
                 details = DogDetails(pet: pet, supportsCats: capabilities.catsSupported == true,
                                      supportsExpandedBreeds: capabilities.expandedBreedsSupported == true)
             }
-            latest = try await relay.request("profile", ["name": name, "details": details.values])
+            latest = try await updateProfile(on: relay, name: name, ownerName: ownerName, details: details)
         }
-        if social.selected != address {
+        if social.selected != address || replaceAccount {
             leavePlaydate()
             newFriendID = nil
+            friendConnections = [:]
             playing = nil
             selectedActivity = nil
             desktop.clearVisit()
         }
         configuration.selected = address
+        configuration.ownerName = social.ownerName
         try disk.save(DogSave(pet: pet, social: configuration), DogSave.fileName)
         social = configuration
+        relayNeedsReconnect = nil
+        saveProblem = nil
         lastRemoteName = inviteCode == nil ? name : nil
+        lastRemoteOwnerName = inviteCode == nil ? ownerName : nil
         lastRemoteDetails = inviteCode == nil ? details : nil
         apply(latest)
         return latest
@@ -542,14 +644,16 @@ final class Controller: ObservableObject {
             var updated = pet
             for visit in snapshot.visits where visit.status == "completed" {
                 if let activity = visit.activity {
+                    let breed = visit.senderID == account?.id ? visit.breed : visit.hostBreed
                     updated.remember(visit.id, visit.playedFetch == true ? .fetch : activity,
-                                     receptive: visit.receptive ?? false)
+                                     receptive: visit.receptive ?? false,
+                                     as: breed == Breed.cat.rawValue ? .cat : .dog)
                 }
             }
             pet = updated
             save()
         }
-        badge?(incoming.count)
+        badge?(friendsBadgeCount)
     }
 
     private func run(_ action: () async throws -> Void) async {
@@ -557,13 +661,30 @@ final class Controller: ObservableObject {
         busy = true
         defer { busy = false }
         do { try await action() }
-        catch { network = "Could not sync. \(error.localizedDescription)" }
+        catch { reportRelayError(error) }
     }
+
+    @discardableResult
+    private func reportRelayError(_ error: Error) -> Bool {
+        if let address = (error as? RelayFailure)?.rejectedRelay {
+            relayNeedsReconnect = address
+            network = "The relay no longer recognizes your Friends account."
+            return true
+        }
+        network = "Could not sync. \(error.localizedDescription)"
+        return false
+    }
+
+    func retrySave() { save() }
 
     private func save() {
         guard !recoveryRequired else { return }
-        do { try disk.save(DogSave(pet: pet, social: social), DogSave.fileName) }
-        catch { note = "Could not save your pet. \(error.localizedDescription)" }
+        do {
+            try disk.save(DogSave(pet: pet, social: social), DogSave.fileName)
+            saveProblem = nil
+        } catch {
+            saveProblem = "Could not save your pet. \(error.localizedDescription)"
+        }
         desktop.update(with: pet)
     }
 
@@ -592,12 +713,11 @@ final class Controller: ObservableObject {
     }
 
     private func clickDog() {
-        if pet.quiet || playing != nil || liveVisit != nil || pendingHabit != nil {
-            clickAction?()
-        } else {
+        if !pet.quiet && playing == nil && liveVisit == nil && pendingHabit == nil
+            && pendingTrick == nil && soloPlay == nil && !aimingFetch {
             cue(.come)
-            clickAction?()
         }
+        clickAction?()
     }
 }
 
@@ -713,7 +833,8 @@ extension Controller {
         }
         var restored = backup.pet
         restored.assignSpecialtyIfNeeded()
-        let configuration = backup.social ?? social
+        var configuration = backup.social ?? social
+        configuration.normalizeRelayAddresses()
         let state = DogSave(pet: restored, social: configuration)
         if recoveryRequired {
             try disk.recoverDogSave(state)
@@ -728,12 +849,16 @@ extension Controller {
         pet = restored
         social = configuration
         recoveryRequired = false
+        relayNeedsReconnect = nil
+        saveProblem = nil
         lastRemoteName = nil
+        lastRemoteOwnerName = nil
         lastRemoteDetails = nil
         playing = nil
         selectedActivity = nil
         newFriendID = nil
         inbox = .empty
+        friendConnections = [:]
         network = ""
         inviteText = ""
         showingFriends = false
@@ -752,7 +877,8 @@ extension Controller {
 
 extension Controller {
     func joinPlaydate(_ visit: Visit) async {
-        guard let relay = client, liveVisit == nil, playing == nil || playing?.id == visit.id else { return }
+        guard !visit.isLegacyCatVisit, let relay = client, liveVisit == nil,
+              playing == nil || playing?.id == visit.id else { return }
         await run {
             let room: Playdate = try await relay.request("visits/\(visit.id)/live/join", [
                 "social": self.pet.traits.social, "playful": self.pet.traits.playful,
@@ -762,14 +888,19 @@ extension Controller {
                 self.network = "That visit has ended."
                 return
             }
+            if room.partner.breed == Breed.cat.rawValue {
+                let _: Playdate? = try? await relay.request("visits/\(visit.id)/live/leave", [:])
+                self.network = "This playdate needs two dogs."
+                return
+            }
             if self.pet.quiet { self.toggleQuiet() }
             self.clearReward()
             self.liveVisit = visit
             self.lastToss = room.sequence
-            self.apply(room, visitID: visit.id)
             let otherID = visit.senderID == self.account?.id ? visit.recipientID : visit.senderID
             let friend = self.inbox.friends.first { $0.id == otherID }
             self.desktop.greet(room.partner, id: visit.id, bond: friend?.bond ?? 0, favorite: friend?.memory?.favorite)
+            self.apply(room, visitID: visit.id)
             self.network = ""
             self.liveTimer = Task { [weak self] in
                 while !Task.isCancelled {
@@ -793,7 +924,10 @@ extension Controller {
             apply(room, visitID: visit.id)
         } catch {
             if error is RelayFailure { tossNonce = nil }
-            liveMessage = "The toss could not sync. Try again on your turn."
+            if reportRelayError(error) {
+                if playing?.id != visit.id { desktop.clearVisit() }
+                stopLive()
+            } else { liveMessage = "The toss could not sync. Try again on your turn." }
         }
     }
 
@@ -813,7 +947,14 @@ extension Controller {
             let room: Playdate = try await relay.request("visits/\(id)/live/poll", [:])
             apply(room, visitID: id)
         } catch {
-            if liveVisit?.id == id { liveMessage = "Reconnecting to the playdate…" }
+            guard liveVisit?.id == id else { return }
+            if (error as? RelayFailure)?.rejectedRelay != nil {
+                if playing?.id != id { desktop.clearVisit() }
+                reportRelayError(error)
+                stopLive()
+            } else {
+                liveMessage = "Reconnecting to the playdate…"
+            }
         }
     }
 
@@ -826,12 +967,14 @@ extension Controller {
             return
         }
         playdate = room
-        for event in room.events where event.sequence > lastToss {
+        let newEvents = room.events.filter { $0.sequence > lastToss }.sorted { $0.sequence < $1.sequence }
+        for event in newEvents {
+            guard event.sequence > lastToss else { continue }
             desktop.toss(fromHome: event.who == account?.id)
             if event.who == account?.id { tossNonce = nil }
+            lastToss = event.sequence
         }
-        lastToss = room.sequence
-        if room.sequence > 0, playing?.id == visitID { selectedActivity = .fetch }
+        if !newEvents.isEmpty, playing?.id == visitID { selectedActivity = .fetch }
         if room.otherOnline {
             liveMessage = room.turnID == account?.id ? "Your turn to toss the ball." : "Waiting for your friend's toss."
         } else {

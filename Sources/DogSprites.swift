@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
-struct DogSprites {
+final class DogSprites {
     enum Frame: Int {
         case idle, runReach, runGather, carry, stretch, bow, paw, sleep, sniff, roll
         case wagDown, wagHalfDown, wagCenter, wagHalfUp, wagUp
@@ -16,6 +16,11 @@ struct DogSprites {
     private let frames: [CGImage]
     private let name: String
     private let face: DogFace
+    private let restURL: URL?
+    private let restAtlas = NSCache<NSString, CGImage>()
+    private let restFrames = NSCache<NSNumber, SleepArt>()
+    private let masks = NSCache<NSNumber, Mask>()
+    private let walkingFrames = NSCache<NSNumber, CGImage>()
 
     private static let expressiveFrames: NSCache<NSString, CGImage> = {
         let cache = NSCache<NSString, CGImage>()
@@ -23,12 +28,10 @@ struct DogSprites {
         return cache
     }()
 
-    private static let atlases: [String: Self] = {
-        let sprites = Breed.allCases.filter { $0 != .cat }.flatMap { breed -> [Self] in
-            let stages = breed == .yorkie ? [false] : [false, true]
-            return stages.compactMap { Self(breed, puppy: $0) }
-        }
-        return Dictionary(uniqueKeysWithValues: sprites.map { ($0.name, $0) })
+    private static let atlases: NSCache<NSString, DogSprites> = {
+        let cache = NSCache<NSString, DogSprites>()
+        cache.countLimit = 6
+        return cache
     }()
 
     private init?(_ breed: Breed, puppy: Bool) {
@@ -40,6 +43,7 @@ struct DogSprites {
               let face = DogFace(breed: breed, puppy: puppy) else { return nil }
         self.name = name
         self.face = face
+        restURL = Bundle.main.url(forResource: name + "-rest", withExtension: "png", subdirectory: "PetSprites")
         let sourceFrames = (0...Frame.mouthOpen.rawValue).compactMap { index in
             atlas.cropping(to: CGRect(x: index % 5 * Self.tile, y: index / 5 * Self.tile,
                                       width: Self.tile, height: Self.tile))
@@ -49,35 +53,62 @@ struct DogSprites {
         frames = sourceFrames + [DogFace.restingBow(bow) ?? bow]
     }
 
-    static func forPet(_ breed: Breed, stage: Int) -> Self? {
-        if stage <= 0, let puppy = atlases[breed.rawValue + "-puppy"] { return puppy }
-        return atlases[breed.rawValue]
+    static func forPet(_ breed: Breed, stage: Int) -> DogSprites? {
+        guard breed != .cat else { return nil }
+        if breed != .yorkie, stage <= 0, let puppy = sprites(for: breed, puppy: true) { return puppy }
+        return sprites(for: breed, puppy: false)
+    }
+
+    private static func sprites(for breed: Breed, puppy: Bool) -> DogSprites? {
+        let key = (breed.rawValue + (puppy ? "-puppy" : "")) as NSString
+        if let cached = atlases.object(forKey: key) { return cached }
+        guard let sprites = DogSprites(breed, puppy: puppy) else { return nil }
+        atlases.setObject(sprites, forKey: key)
+        return sprites
     }
 
     subscript(_ frame: Frame) -> CGImage { frames[frame.rawValue] }
 
-    struct SleepArt {
+    final class SleepArt {
         let pose: DogSleepPose
         let image: CGImage
-        let silhouette: Silhouette?
-    }
+        private let mask = NSCache<NSString, Mask>()
 
-    private static let resting = atlases.mapValues { sprites -> [DogSleepPose: SleepArt] in
-        guard let url = Bundle.main.url(forResource: sprites.name + "-rest", withExtension: "png", subdirectory: "PetSprites"),
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let atlas = CGImageSourceCreateImageAtIndex(source, 0, nil),
-              atlas.width == Self.tile * DogSleepPose.allCases.count, atlas.height == Self.tile else { return [:] }
-        var poses: [DogSleepPose: SleepArt] = [:]
-        for pose in DogSleepPose.allCases where pose != .looseCurl {
-            let rect = CGRect(x: pose.rawValue * Self.tile, y: 0, width: Self.tile, height: Self.tile)
-            if let image = atlas.cropping(to: rect), let silhouette = Silhouette(image) {
-                poses[pose] = SleepArt(pose: pose, image: image, silhouette: silhouette)
-            }
+        init(pose: DogSleepPose, image: CGImage) {
+            self.pose = pose
+            self.image = image
         }
-        return poses
+
+        var silhouette: Silhouette? {
+            if let cached = mask.object(forKey: "silhouette") { return cached.value }
+            guard let value = Silhouette(image) else { return nil }
+            mask.setObject(Mask(value), forKey: "silhouette")
+            return value
+        }
     }
 
-    func sleepArt(_ pose: DogSleepPose) -> SleepArt? { Self.resting[name]?[pose] }
+    var hasSleepAtlas: Bool { restURL != nil }
+
+    func sleepArt(_ pose: DogSleepPose) -> SleepArt? {
+        guard pose != .looseCurl, let restURL else { return nil }
+        let key = NSNumber(value: pose.rawValue)
+        if let cached = restFrames.object(forKey: key) { return cached }
+        let atlas: CGImage
+        if let cached = restAtlas.object(forKey: "rest") {
+            atlas = cached
+        } else {
+            guard let source = CGImageSourceCreateWithURL(restURL as CFURL, nil),
+                  let loaded = CGImageSourceCreateImageAtIndex(source, 0, nil),
+                  loaded.width == Self.tile * DogSleepPose.allCases.count, loaded.height == Self.tile else { return nil }
+            restAtlas.setObject(loaded, forKey: "rest")
+            atlas = loaded
+        }
+        let rect = CGRect(x: pose.rawValue * Self.tile, y: 0, width: Self.tile, height: Self.tile)
+        guard let image = atlas.cropping(to: rect) else { return nil }
+        let art = SleepArt(pose: pose, image: image)
+        restFrames.setObject(art, forKey: key)
+        return art
+    }
 
     var diningMuzzle: CGPoint { face.diningMuzzle }
 
@@ -85,6 +116,15 @@ struct DogSprites {
         let expression: DogExpression
         let opened: Bool
         switch pose {
+        case .walk where time != 1:
+            return footwork(.idle, cycle: time * 1.75) ?? self[.idle]
+        case .petting where time != 1:
+            let blink: Frame = sin(time * 4) > 0.25 ? .blinkStarting : .blinkClosed
+            let key = "\(name):petting:\(frame.rawValue):\(blink.rawValue)" as NSString
+            if let image = Self.expressiveFrames.object(forKey: key) { return image }
+            guard let image = face.addingBlink(from: self[blink], to: self[frame]) else { return self[frame] }
+            Self.expressiveFrames.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
+            return image
         case .idle, .shy:
             expression = .neutral
             opened = false
@@ -113,6 +153,52 @@ struct DogSprites {
         guard let image = face.draw(self[frame], expression: expression,
                                     headDown: pose == .eat, opened: opened) else { return self[frame] }
         Self.expressiveFrames.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
+        return image
+    }
+
+    func footwork(_ frame: Frame, cycle: Double, fixedHeadFrom: CGFloat? = nil) -> CGImage? {
+        let step = Int(floor(cycle * 8)) & 7
+        let key = NSNumber(value: frame.rawValue * 8 + step)
+        if let cached = walkingFrames.object(forKey: key) { return cached }
+        let size = Self.tile
+        let area = CGRect(x: 0, y: 0, width: size, height: size)
+        func bitmap() -> CGContext? {
+            CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4,
+                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        }
+        guard let source = bitmap(), let result = bitmap(),
+              let pixels = source.data?.assumingMemoryBound(to: UInt32.self),
+              let output = result.data?.assumingMemoryBound(to: UInt32.self) else { return nil }
+        source.draw(self[frame], in: area)
+        guard let foot = (145..<size).reversed().first(where: { y in
+            (28..<165).contains { x in pixels[y * size + x] >> 24 > 150 }
+        }) else { return nil }
+        let stance = (28..<165).filter { x in pixels[(foot - 5) * size + x] >> 24 > 150 }
+        guard let left = stance.first, let right = stance.last else { return nil }
+        let middle = Double(left + right) / 2
+        let stride = Double(step) / 8 * 2 * .pi
+        let reach = 6 * sin(stride)
+        let lift = 4 * cos(stride)
+        let footOffsets = (0..<size).map { x in
+            let side = min(1, max(-1, (Double(x) - middle) / 9))
+            // A low head in Tug stays fixed while the paws step underneath it.
+            let leg = fixedHeadFrom.map { min(1, max(0, ($0 - Double(x)) / 9)) } ?? 1
+            return (reach * side * leg, max(0, lift * side) * leg)
+        }
+        // Alternate weight between the front and rear paws. A planted pair stays at the paw line.
+        result.draw(self[frame], in: area)
+        for y in max(0, foot - 25)..<size {
+            let flex = min(1, max(0, Double(y - foot + 26) / 26))
+            for x in 0..<size {
+                let (reach, lift) = footOffsets[x]
+                let shift = Int((reach * flex).rounded())
+                let rise = Int((lift * flex).rounded())
+                let sx = x - shift, sy = y + rise
+                output[y * size + x] = (0..<size).contains(sx) && sy < size ? pixels[sy * size + sx] : 0
+            }
+        }
+        guard let image = result.makeImage() else { return nil }
+        walkingFrames.setObject(image, forKey: key)
         return image
     }
 
@@ -176,9 +262,18 @@ struct DogSprites {
         }
     }
 
-    private static let silhouettes = atlases.mapValues { $0.frames.map(Silhouette.init) }
+    private final class Mask {
+        let value: Silhouette
+        init(_ value: Silhouette) { self.value = value }
+    }
 
-    func silhouette(for frame: Frame) -> Silhouette? { Self.silhouettes[name]?[frame.rawValue] ?? nil }
+    func silhouette(for frame: Frame) -> Silhouette? {
+        let key = NSNumber(value: frame.rawValue)
+        if let cached = masks.object(forKey: key) { return cached.value }
+        guard let value = Silhouette(self[frame]) else { return nil }
+        masks.setObject(Mask(value), forKey: key)
+        return value
+    }
 
     static func frame(for pose: Pose, time: Double, phase: Double, visitor: Bool) -> Frame {
         let acting = (0.16...0.86).contains(phase)
@@ -188,9 +283,7 @@ struct DogSprites {
         case .spin: return .idle
         case .run, .play, .carryRun, .boneRun, .tailChase:
             return sin(time * 22) >= 0 ? .runReach : .runGather
-        case .walk:
-            let step = Int(time * 12) % 4
-            return [.idle, .runReach, .idle, .runGather][step]
+        case .walk: return .idle
         case .carry: return .carry
         case .stretch: return acting ? .stretch : .idle
         case .bow: return acting ? .bow : .idle
@@ -202,7 +295,10 @@ struct DogSprites {
             if (0.57...0.73).contains(phase) { return .earFlick }
             return .idle
         case .bark: return time != 1 && barkPulse(at: phase) > 0.17 ? .mouthOpen : .idle
-        case .petting: return sin(time * 4) > 0.25 ? .blinkStarting : .blinkClosed
+        case .petting:
+            guard time != 1 else { return .blinkClosed }
+            let wag = sin(time * 2 * .pi * 3.2)
+            return Frame.wag[Int((2 + 2 * wag).rounded())]
         case .bellyRub: return .roll
         case .paw: return acting ? .paw : .idle
         case .sleep, .loaf: return .sleep
