@@ -75,8 +75,9 @@ final class DogWindow {
 
         let mouse = NSEvent.mouseLocation
         let inBed = !canvas.visitor && current == .sleep
+        let petHeight: CGFloat = canvas.breed == .italianGreyhound ? 88 : 76
         let clickRect = inBed ? NSRect(x: x - 55, y: floor + 3, width: 110, height: 53)
-            : NSRect(x: x - 51, y: floor + 8, width: 102, height: 76)
+            : NSRect(x: x - 51, y: floor + 8, width: 102, height: petHeight)
         let interactive = canvas.click != nil && clickRect.contains(mouse)
         if window.ignoresMouseEvents == interactive { window.ignoresMouseEvents = !interactive }
 
