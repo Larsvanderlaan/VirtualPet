@@ -11,6 +11,7 @@ enum DogSleepPose: Int, CaseIterable {
         case .corgi: return [(.sploot, 48), (.looseCurl, 42), (.bellyUp, 10)]
         case .pug: return [(.looseCurl, 38), (.chinOnPaws, 52), (.bellyUp, 10)]
         case .boxer: return [(.side, 43), (.chinOnPaws, 29), (.tightCurl, 16), (.bellyUp, 12)]
+        case .dachshund: return [(.tightCurl, 66), (.chinOnPaws, 22), (.side, 12)]
         case .lab: return [(.side, 48), (.chinOnPaws, 32), (.looseCurl, 20)]
         case .goldenRetriever: return [(.side, 54), (.looseCurl, 39), (.bellyUp, 7)]
         case .sheepdog: return [(.side, 42), (.chinOnPaws, 34), (.looseCurl, 24)]
@@ -64,11 +65,15 @@ struct DogRest {
         var shift: CGFloat = 0
         var fadingFrom: DogSprites.Frame?
         var blend: CGFloat = 1
+        var curlStep: Int?
     }
 
     func motion(at elapsed: Double, breed: Breed, reduced: Bool) -> Motion {
         if reduced { return Motion(sleepPose: pose) }
         let progress = min(1, max(0, elapsed / settleDuration))
+        if breed == .dachshund && pose == .tightCurl && progress < 1 {
+            return Motion(curlStep: Int(progress * 16))
+        }
         if progress < 0.23 {
             let dip = smooth(progress / 0.23)
             return Motion(frame: .sniff, height: 1 - 0.10 * dip, rise: -8 + 10 * dip, shift: -2 * dip)
