@@ -17,7 +17,6 @@ final class DogSprites {
     private let name: String
     private let breed: Breed
     private let gait: DogGait
-    private let isPuppy: Bool
     private let isLargeDog: Bool
     private let face: DogFace
     private let lookArt: DogLookArt?
@@ -25,10 +24,13 @@ final class DogSprites {
     private let pantingBoxer: CGImage?
     private let restURL: URL?
     private let motionURL: URL?
+    private let walkURL: URL?
     private let restAtlas = NSCache<NSString, CGImage>()
     private let restFrames = NSCache<NSNumber, SleepArt>()
     private let masks = NSCache<NSNumber, Mask>()
-    private let walkingFrames = NSCache<NSNumber, CGImage>()
+    private let bracingFrames = NSCache<NSNumber, CGImage>()
+    private let walkAtlas = NSCache<NSString, CGImage>()
+    private let walkFrames = NSCache<NSNumber, CGImage>()
     private let motionAtlas = NSCache<NSString, CGImage>()
     private let motionFrames = NSCache<NSNumber, CGImage>()
 
@@ -54,7 +56,6 @@ final class DogSprites {
         self.name = name + ":" + look.rawValue
         self.breed = breed
         self.gait = breed.gait
-        self.isPuppy = puppy
         self.isLargeDog = breed.largeDogGait != nil
         self.face = face
         let styling = DogLookArt(breed: breed, puppy: puppy, look: look)
@@ -65,6 +66,7 @@ final class DogSprites {
         pantingBoxer = pantFrame.map { styling?.apply(to: $0, frame: .mouthOpen) ?? $0 }
         restURL = Bundle.main.url(forResource: name + "-rest", withExtension: "png", subdirectory: "PetSprites")
         motionURL = Bundle.main.url(forResource: name + "-motion", withExtension: "png", subdirectory: "PetSprites")
+        walkURL = Bundle.main.url(forResource: name + "-walk", withExtension: "png", subdirectory: "PetSprites")
         let finalFrame = isLargeDog ? Frame.bowRest : Frame.mouthOpen
         var sourceFrames = (0...finalFrame.rawValue).compactMap { index in
             atlas.cropping(to: CGRect(x: index % 5 * Self.tile, y: index / 5 * Self.tile,
@@ -168,8 +170,6 @@ final class DogSprites {
         let expression: DogExpression
         let opened: Bool
         switch pose {
-        case .walk where time != 1:
-            return footwork(.idle, cycle: time * 1.75) ?? self[.idle]
         case .petting where time != 1:
             let blink: Frame = sin(time * 4) > 0.25 ? .blinkStarting : .blinkClosed
             let key = "\(name):petting:\(frame.rawValue):\(blink.rawValue)" as NSString
@@ -257,14 +257,40 @@ final class DogSprites {
         return image
     }
 
-    func footwork(_ frame: Frame, cycle: Double, fixedHeadFrom: CGFloat? = nil) -> CGImage? {
-        if frame == .idle || frame == .bow {
-            let index = motionStep(cycle, count: groundCycleLength) + (frame == .bow ? groundCycleLength : 0)
+    func walkingArt(cycle: Double) -> CGImage? {
+        guard let walkURL else {
+            return motionArt(index: motionStep(cycle, count: groundCycleLength), styledAs: .idle)
+        }
+        let count = 24
+        let index = motionStep(cycle, count: count)
+        let key = NSNumber(value: index)
+        if let cached = walkFrames.object(forKey: key) { return cached }
+        let size = Self.tile
+        let atlas: CGImage
+        if let cached = walkAtlas.object(forKey: "walk") {
+            atlas = cached
+        } else {
+            guard let source = CGImageSourceCreateWithURL(walkURL as CFURL, nil),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+                  image.width == 4 * size, image.height == count / 4 * size else { return nil }
+            atlas = image
+            walkAtlas.setObject(image, forKey: "walk")
+        }
+        let cell = CGRect(x: index % 4 * size, y: index / 4 * size, width: size, height: size)
+        guard let original = atlas.cropping(to: cell) else { return nil }
+        let image = lookArt?.apply(to: original, frame: .idle) ?? original
+        walkFrames.setObject(image, forKey: key)
+        return image
+    }
+
+    func tugArt(_ frame: Frame, cycle: Double, fixedHeadFrom: CGFloat) -> CGImage? {
+        if frame == .bow {
+            let index = groundCycleLength + motionStep(cycle, count: groundCycleLength)
             if let motion = motionArt(index: index, styledAs: frame) { return motion }
         }
         let step = Int(floor(cycle * 8)) & 7
         let key = NSNumber(value: frame.rawValue * 8 + step)
-        if let cached = walkingFrames.object(forKey: key) { return cached }
+        if let cached = bracingFrames.object(forKey: key) { return cached }
         let size = Self.tile
         let area = CGRect(x: 0, y: 0, width: size, height: size)
         func bitmap() -> CGContext? {
@@ -282,17 +308,15 @@ final class DogSprites {
         guard let left = stance.first, let right = stance.last else { return nil }
         let middle = Double(left + right) / 2
         let stride = Double(step) / 8 * 2 * .pi
-        let braced = frame == .bow
-        let reach = gait.reach * (braced ? 0.62 : 1) * sin(stride)
-        let lift = gait.lift * (braced ? 0.65 : 1) * cos(stride)
-        let bend = braced ? min(30, gait.legDepth) : (isPuppy ? gait.legDepth * 4 / 5 : gait.legDepth)
+        let reach = gait.reach * 0.62 * sin(stride)
+        let lift = gait.lift * 0.65 * cos(stride)
+        let bend = min(30, gait.legDepth)
         let footOffsets = (0..<size).map { x in
             let side = min(1, max(-1, (Double(x) - middle) / 9))
             // A low head in Tug stays fixed while the paws step underneath it.
-            let leg = fixedHeadFrom.map { min(1, max(0, ($0 - Double(x)) / 9)) } ?? 1
+            let leg = min(1, max(0, (fixedHeadFrom - Double(x)) / 9))
             return (reach * side * leg, max(0, lift * side) * leg)
         }
-        // Alternate weight between the front and rear paws. A planted pair stays at the paw line.
         result.draw(self[frame], in: area)
         for y in max(0, foot - bend + 1)..<size {
             let flex = min(1, max(0, Double(y - foot + bend) / Double(bend)))
@@ -305,7 +329,7 @@ final class DogSprites {
             }
         }
         guard let image = result.makeImage() else { return nil }
-        walkingFrames.setObject(image, forKey: key)
+        bracingFrames.setObject(image, forKey: key)
         return image
     }
 

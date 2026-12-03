@@ -61,6 +61,16 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
         }
     }
 
+    func walkStride(stage: Int) -> CGFloat {
+        guard stage <= 0 else { return gait.stride }
+        if let largeDogGait { return largeDogGait.puppyStride }
+        switch self {
+        case .boxer: return 16.7
+        case .yorkie, .dachshund, .cat: return gait.stride
+        default: return gait.stride * 0.8
+        }
+    }
+
     // Strides in desktop points, matching the half-size rendering of each frame.
     struct LargeDogGait {
         let puppyStride: CGFloat

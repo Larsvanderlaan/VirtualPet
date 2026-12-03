@@ -62,8 +62,7 @@ final class DogWindow {
               traveling: Pose = .run, facing: CGFloat? = nil) {
         clearRest()
         arrivalFacing = facing
-        let beginsWalk = traveling == .walk && (canvas.breed == .boxer || canvas.breed.largeDogGait != nil)
-        if target == nil && (beginsWalk || canvas.breed == .dachshund) {
+        if target == nil && (traveling == .walk || canvas.breed == .dachshund) {
             walkCycle = 0
         }
         target = x
@@ -209,8 +208,19 @@ final class DogWindow {
         if let target {
             let difference = target - x
             let requestedPace = travelPose == .walk ? min(speed, max(32, abs(difference) * 2.2)) : speed
-            let growth = PuppyArt.spriteGrowth(for: canvas.breed, stage: canvas.stage)
-            let pace = canvas.breed == .dachshund ? min(requestedPace, 168 * growth) : requestedPace
+            let breed = canvas.breed
+            let growth = PuppyArt.spriteGrowth(for: breed, stage: canvas.stage)
+            let walkStride = breed.walkStride(stage: canvas.stage) * growth
+            let runPace = breed.largeDogGait.map { $0.walkPace * 1.5 } ?? (breed == .boxer ? 65 : .infinity)
+            let pace: CGFloat
+            if breed == .dachshund {
+                pace = min(requestedPace, 168 * growth)
+            } else if travelPose == .walk && runPace.isInfinite && breed != .cat {
+                // Short-legged breeds take more steps without racing through the walk cycle.
+                pace = min(requestedPace, walkStride * (canvas.stage <= 0 ? 3.2 : 2.8))
+            } else {
+                pace = requestedPace
+            }
             let stride = pace * delta
             if abs(difference) <= stride || reduced {
                 x = houseEntry?.center ?? target
@@ -221,22 +231,16 @@ final class DogWindow {
                 canvas.facing = difference < 0 ? -1 : 1
                 x += difference < 0 ? -stride : stride
                 current = travelPose
-                if canvas.breed == .dachshund {
+                if breed == .dachshund {
                     if current == .walk && pace > 64 * growth { current = .run }
-                    let length = (current == .walk ? canvas.breed.gait.stride : 35) * growth
+                    let length = current == .walk ? walkStride : 35 * growth
                     walkCycle = (walkCycle + stride / length).truncatingRemainder(dividingBy: 1)
                     canvas.walkStep = walkCycle
                 } else if current == .walk {
-                    let largeGait = canvas.breed.largeDogGait
-                    let runPace = largeGait.map { $0.walkPace * 1.5 } ?? (canvas.breed == .boxer ? 65 : .infinity)
                     if pace > runPace {
                         current = .run
                     } else {
-                        let adultStride = canvas.breed.gait.stride
-                        let puppyStride = largeGait?.puppyStride ?? (canvas.breed == .boxer ? 16.7 : adultStride)
-                        let strideLength = canvas.stage <= 0 ? puppyStride : adultStride
-                        let length = strideLength * growth
-                        walkCycle = (walkCycle + stride / length).truncatingRemainder(dividingBy: 1)
+                        walkCycle = (walkCycle + stride / walkStride).truncatingRemainder(dividingBy: 1)
                         canvas.walkStep = walkCycle
                     }
                 }
