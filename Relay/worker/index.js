@@ -3,7 +3,7 @@ const liveFor = 12;
 const pendingFor = 7 * 86400;
 const deliveryWindow = 15 * 60;
 const pokeCooldown = 120;
-const breeds = ["mixed", "yorkie", "golden-retriever", "italian-greyhound", "lab", "australian-shepherd", "sheepdog", "corgi", "pug", "boxer", "cat"];
+const breeds = ["mixed", "yorkie", "golden-retriever", "italian-greyhound", "lab", "australian-shepherd", "sheepdog", "corgi", "pug", "boxer", "dachshund", "cat"];
 const starterTricks = ["come", "spin"];
 const specialtyTricks = ["bow", "high-five", "roll-over"];
 const temperamentLabels = new Set(["Shy", "Outgoing", "Gentle", "Curious", "Observant", "Playful", "Easygoing"]);
@@ -111,7 +111,7 @@ async function inbox(db, identity, now, addedFriend = null) {
     }
     return {
         liveSupported: true, collectibleTricks: true, catsSupported: true, visitCancellation: true,
-        expandedBreedsSupported: true, boxerSupported: true, friendRequestsSupported: true, deliveriesSupported: true, addedFriend,
+        expandedBreedsSupported: true, boxerSupported: true, dachshundSupported: true, friendRequestsSupported: true, deliveriesSupported: true, addedFriend,
         deliveries: deliveries.map(d => ({
             id: d.id, note: d.note, opened: d.opened != null,
             canArrive: d.arrived == null && d.opened == null && d.created > now - deliveryWindow,

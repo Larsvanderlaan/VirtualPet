@@ -15,6 +15,7 @@ final class DogSprites {
     static let tile = 192
     private let frames: [CGImage]
     private let name: String
+    private let breed: Breed
     private let gait: DogGait
     private let isPuppy: Bool
     private let face: DogFace
@@ -48,6 +49,7 @@ final class DogSprites {
               atlas.width == 5 * Self.tile, atlas.height == 4 * Self.tile,
               let face = DogFace(breed: breed, puppy: puppy) else { return nil }
         self.name = name
+        self.breed = breed
         self.gait = breed.gait
         self.isPuppy = puppy
         self.face = face
@@ -156,7 +158,7 @@ final class DogSprites {
             Self.expressiveFrames.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
             return image
         case .idle, .shy:
-            if pantingBoxer != nil { return self[frame] }
+            if pantingBoxer != nil || breed == .dachshund { return self[frame] }
             expression = .neutral
             opened = false
         case .happy where name.hasPrefix(Breed.italianGreyhound.rawValue):
@@ -188,12 +190,25 @@ final class DogSprites {
         return image
     }
 
-    // Each half of the motion atlas contains a complete 16-frame cycle.
-    private func motionArt(_ frame: Frame, cycle: Double) -> CGImage? {
-        guard frame == .idle || frame == .bow, let motionURL else { return nil }
-        let count = 16
+    private func motionStep(_ cycle: Double, count: Int) -> Int {
         let step = Int(floor(cycle * Double(count))) % count
-        let index = (step + count) % count + (frame == .bow ? count : 0)
+        return (step + count) % count
+    }
+
+    func dachshundRun(cycle: Double, carrying: Bool) -> CGImage? {
+        guard breed == .dachshund else { return nil }
+        return motionArt(index: (carrying ? 36 : 24) + motionStep(cycle, count: 12))
+    }
+
+    func curlArt(step: Int) -> CGImage? {
+        guard breed == .dachshund, (0..<16).contains(step) else { return nil }
+        return motionArt(index: 48 + step)
+    }
+
+    // The Boxer atlas contains a walk and a tug cycle. The dachshund adds a
+    // trot, a second trot with a fixed mouth, and the turn into its tight curl.
+    private func motionArt(index: Int) -> CGImage? {
+        guard let motionURL else { return nil }
         let key = NSNumber(value: index)
         if let cached = motionFrames.object(forKey: key) { return cached }
         let size = Self.tile
@@ -203,7 +218,7 @@ final class DogSprites {
         } else {
             guard let source = CGImageSourceCreateWithURL(motionURL as CFURL, nil),
                   let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-                  image.width == size * 4, image.height == size * 8 else { return nil }
+                  image.width == size * 4, image.height == size * (breed == .dachshund ? 16 : 8) else { return nil }
             atlas = image
             motionAtlas.setObject(image, forKey: "atlas")
         }
@@ -214,7 +229,11 @@ final class DogSprites {
     }
 
     func footwork(_ frame: Frame, cycle: Double, fixedHeadFrom: CGFloat? = nil) -> CGImage? {
-        if let motion = motionArt(frame, cycle: cycle) { return motion }
+        if frame == .idle || frame == .bow {
+            let count = breed == .dachshund ? 12 : 16
+            let index = motionStep(cycle, count: count) + (frame == .bow ? count : 0)
+            if let motion = motionArt(index: index) { return motion }
+        }
         let step = Int(floor(cycle * 8)) & 7
         let key = NSNumber(value: frame.rawValue * 8 + step)
         if let cached = walkingFrames.object(forKey: key) { return cached }
@@ -389,6 +408,7 @@ final class DogSprites {
         case .corgi: centers = puppy ? ((135, 148), (124, 144)) : ((148, 139), (143, 135))
         case .pug: centers = puppy ? ((133, 142), (128, 138)) : ((146, 131), (136, 130))
         case .boxer: centers = puppy ? ((167, 126), (162, 111)) : ((170, 96), (162, 81))
+        case .dachshund: centers = puppy ? ((158, 133), (158, 133)) : ((171, 125), (171, 125))
         case .cat: return .zero
         }
         let (x, y) = frame == .runReach ? centers.reach : centers.gather

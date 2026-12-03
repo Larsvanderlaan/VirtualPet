@@ -53,7 +53,9 @@ final class DogWindow {
               traveling: Pose = .run) {
         rest = nil
         showsGuestBed = false
-        if canvas.breed == .boxer && target == nil && traveling == .walk { walkCycle = 0 }
+        if target == nil && (canvas.breed == .dachshund || (canvas.breed == .boxer && traveling == .walk)) {
+            walkCycle = 0
+        }
         target = x
         self.speed = speed
         arrival = pose
@@ -73,6 +75,7 @@ final class DogWindow {
             let pace: CGFloat
             switch canvas.breed {
             case .boxer: pace = canvas.stage <= 0 ? 41 : 49
+            case .dachshund: pace = canvas.stage <= 0 ? 44 : 52
             case .yorkie, .corgi, .pug: pace = 76
             default: pace = 88
             }
@@ -132,7 +135,13 @@ final class DogWindow {
         let distance = (position - x) * canvas.facing
         x = position
         if moving && abs(distance) > 0.10 {
-            let stride: CGFloat = canvas.breed == .boxer ? 18 : 32
+            let stride: CGFloat
+            switch canvas.breed {
+            case .boxer: stride = 18
+            case .dachshund:
+                stride = 12 * PuppyArt.spriteGrowth(for: .dachshund, stage: canvas.stage)
+            default: stride = 32
+            }
             tugStride = (tugStride + Double(distance / stride)).truncatingRemainder(dividingBy: 1)
             canvas.tugStep = tugStride
         } else {
@@ -146,7 +155,9 @@ final class DogWindow {
         canvas.walkStep = nil
         if let target {
             let difference = target - x
-            let pace = travelPose == .walk ? min(speed, max(32, abs(difference) * 2.2)) : speed
+            let requestedPace = travelPose == .walk ? min(speed, max(32, abs(difference) * 2.2)) : speed
+            let growth = PuppyArt.spriteGrowth(for: canvas.breed, stage: canvas.stage)
+            let pace = canvas.breed == .dachshund ? min(requestedPace, 168 * growth) : requestedPace
             let stride = pace * delta
             if abs(difference) <= stride || reduced {
                 x = target
@@ -156,12 +167,17 @@ final class DogWindow {
                 canvas.facing = difference < 0 ? -1 : 1
                 x += difference < 0 ? -stride : stride
                 current = travelPose
-                if current == .walk {
+                if canvas.breed == .dachshund {
+                    if current == .walk && pace > 64 * growth { current = .run }
+                    let length = (current == .walk ? canvas.breed.gait.stride : 35) * growth
+                    walkCycle = (walkCycle + stride / length).truncatingRemainder(dividingBy: 1)
+                    canvas.walkStep = walkCycle
+                } else if current == .walk {
                     if canvas.breed == .boxer && pace > 65 {
                         current = .run
                     } else {
                         let strideLength = canvas.breed == .boxer && canvas.stage <= 0 ? 16.7 : canvas.breed.gait.stride
-                        let length = strideLength * PuppyArt.spriteGrowth(for: canvas.breed, stage: canvas.stage)
+                        let length = strideLength * growth
                         walkCycle = (walkCycle + stride / length).truncatingRemainder(dividingBy: 1)
                         canvas.walkStep = walkCycle
                     }
