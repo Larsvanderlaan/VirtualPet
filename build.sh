@@ -15,7 +15,7 @@ trap 'rm -rf "$build"' EXIT
 app="$build/VirtualPet.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$project/Info.plist" "$app/Contents/Info.plist"
-cp "$project/Resources/YorkieSprites.png" "$app/Contents/Resources/"
+cp -R "$project/Resources/PetSprites" "$app/Contents/Resources/"
 plist="$app/Contents/Info.plist"
 updater=()
 sparkle="${VIRTUALPET_SPARKLE_DIR:-}"

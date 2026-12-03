@@ -22,8 +22,9 @@ struct DogDetails: Codable, Equatable {
     let temperament: [String]
     let tricks: [String]
 
-    init(pet: Pet, supportsCats: Bool = true) {
-        breed = (pet.kind == .cat && !supportsCats ? pet.breed : pet.appearance).rawValue
+    init(pet: Pet, supportsCats: Bool = true, supportsExpandedBreeds: Bool = true) {
+        let appearance = pet.kind == .cat && !supportsCats ? pet.breed : pet.appearance
+        breed = (appearance.requiresExpandedRelay && !supportsExpandedBreeds ? .mixed : appearance).rawValue
         stage = pet.stage
         temperament = pet.traits.labels
         tricks = pet.masteredTricks.map(\.rawValue)
@@ -123,6 +124,7 @@ struct Inbox: Decodable {
     let collectibleTricks: Bool?
     let catsSupported: Bool?
     var visitCancellation: Bool? = nil
+    var expandedBreedsSupported: Bool? = nil
     static let empty = Inbox(friends: [], visits: [], liveSupported: nil, addedFriend: nil,
                              collectibleTricks: nil, catsSupported: nil)
 }

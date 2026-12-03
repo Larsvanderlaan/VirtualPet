@@ -1,6 +1,21 @@
 import AppKit
 import CoreGraphics
 
+enum FetchRound {
+    case chasing(returnTo: CGFloat)
+    case returning
+
+    enum Next: Equatable { case pickUp(returnTo: CGFloat), finish }
+
+    func next(ballFlying: Bool, dogMoving: Bool) -> Next? {
+        guard !ballFlying && !dogMoving else { return nil }
+        switch self {
+        case .chasing(let origin): return .pickUp(returnTo: origin)
+        case .returning: return .finish
+        }
+    }
+}
+
 struct WindowLedge {
     let id: UInt32
     let left: CGFloat
@@ -44,6 +59,7 @@ final class TennisBall {
     private var start = CGFloat.zero
     private var end = CGFloat.zero
     private var began: Double?
+    private var staysOnGround = false
     var flying: Bool { began != nil }
 
     init() {
@@ -57,25 +73,46 @@ final class TennisBall {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenNone, .ignoresCycle]
     }
 
-    func toss(from start: CGFloat, to end: CGFloat, at time: Double) {
+    func mark(at x: CGFloat, floor: CGFloat) {
+        window.alphaValue = 0.55
+        place(x: x, y: floor + 9)
+    }
+
+    func toss(from start: CGFloat, to end: CGFloat, at time: Double, staysOnGround: Bool = false) {
         self.start = start
         self.end = end
+        self.staysOnGround = staysOnGround
         began = time
+        window.alphaValue = 1
     }
 
     func step(at time: Double, floor: CGFloat) {
         guard let began else { return }
-        let progress = min(1, (time - began) / 0.82)
-        if progress == 1 { clear(); return }
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let progress = reduced && staysOnGround ? 1 : min(1, max(0, (time - began) / 0.82))
+        if progress == 1 {
+            if staysOnGround {
+                self.began = nil
+                place(x: end, y: floor + 9)
+            } else {
+                clear()
+            }
+            return
+        }
+        if reduced { return }
         let x = start + (end - start) * progress
-        let y = floor + 17 + CGFloat(sin(.pi * progress)) * 87
+        let y = floor + 17 + CGFloat(sin(.pi * progress)) * 87 - (staysOnGround ? 8 * progress : 0)
+        place(x: x, y: y)
+    }
+
+    private func place(x: CGFloat, y: CGFloat) {
         window.setFrameOrigin(NSPoint(x: x - 9, y: y - 9))
         if !window.isVisible { window.orderFrontRegardless() }
     }
 
     func clear() {
         began = nil
+        staysOnGround = false
         window.orderOut(nil)
     }
 }
