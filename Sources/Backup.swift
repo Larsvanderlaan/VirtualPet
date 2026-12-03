@@ -9,8 +9,29 @@ extension UTType {
 }
 
 struct DogSave: Codable {
+    static let fileName = "state.json"
     let pet: Pet
     let social: SocialSettings
+}
+
+extension Disk {
+    func readDogSave() throws -> DogSave {
+        if let current = try read(DogSave.self, DogSave.fileName) { return current }
+        return DogSave(pet: try read(Pet.self, "pet.json") ?? Pet(),
+                       social: try read(SocialSettings.self, "social.json") ?? SocialSettings())
+    }
+
+    func recoverDogSave(_ state: DogSave) throws {
+        let source = root.appendingPathComponent(DogSave.fileName)
+        let archive = root.appendingPathComponent("state-recovery-\(UUID().uuidString).json")
+        do {
+            // The atomic save replaces the directory entry and leaves this copy of the old file intact.
+            try FileManager.default.linkItem(at: source, to: archive)
+        } catch let error as CocoaError where [.fileNoSuchFile, .fileReadNoSuchFile].contains(error.code) {
+            // A failed legacy import can leave only pet.json or social.json.
+        }
+        try save(state, DogSave.fileName)
+    }
 }
 
 enum BackupError: LocalizedError {

@@ -1,5 +1,6 @@
 const codePattern = /^[a-f0-9]{32}$/;
 const liveFor = 12;
+const pendingFor = 7 * 86400;
 const breeds = ["mixed", "yorkie", "golden-retriever", "italian-greyhound", "lab", "australian-shepherd", "sheepdog", "cat"];
 const starterTricks = ["come", "spin"];
 const specialtyTricks = ["bow", "high-five", "roll-over"];
@@ -56,7 +57,13 @@ function reply(body, status = 200) {
     return Response.json(body, {status, headers: {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}});
 }
 
+async function expirePending(db, identity, now) {
+    await sql(db, "UPDATE visits SET status = 'expired' WHERE status = 'pending' AND created <= ? "
+        + "AND (sender = ? OR recipient = ?)", now - pendingFor, identity, identity).run();
+}
+
 async function inbox(db, identity, now, addedFriend = null) {
+    await expirePending(db, identity, now);
     const [friends, visits, history] = await Promise.all([
         rows(db, "SELECT d.id, d.name, d.details, f.bond FROM friendship f JOIN dogs d "
             + "ON d.id = CASE WHEN f.low = ? THEN f.high ELSE f.low END "
@@ -76,7 +83,7 @@ async function inbox(db, identity, now, addedFriend = null) {
         memories.get(event.friend).visits += event.count;
     }
     return {
-        liveSupported: true, collectibleTricks: true, catsSupported: true, addedFriend,
+        liveSupported: true, collectibleTricks: true, catsSupported: true, visitCancellation: true, addedFriend,
         friends: friends.map(({id, name, bond, details}) => ({
             id, name, bond, details: details == null ? null : JSON.parse(details), memory: memories.get(id) ?? null
         })),
@@ -154,27 +161,27 @@ async function finish(db, visit, body, now) {
     const social = score(body, "social");
     const playful = score(body, "playful");
     const [low, high] = [visit.sender, visit.recipient].sort();
-    const [friend, room] = await Promise.all([
-        sql(db, "SELECT bond FROM friendship WHERE low = ? AND high = ?", low, high).first(),
-        sql(db, "SELECT sequence FROM rooms WHERE visit_id = ?", visit.id).first()
-    ]);
+    const friend = await sql(db, "SELECT bond FROM friendship WHERE low = ? AND high = ?", low, high).first();
     const confidence = Math.min(social, visit.social) + Math.min(0.30, 0.045 * friend.bond);
     const receptive = confidence >= 0.38 && Math.min(playful, visit.playful) >= 0.38;
-    const playedFetch = (room?.sequence ?? 0) > 0;
-    const activity = playedFetch ? "fetch" : chosen === "fetch" ? "play" : chosen;
-    const points = activity === "space" ? (confidence < 0.43 ? 2 : 1)
-        : activity === "sniff" ? 2 : (receptive || playedFetch ? 3 : 1);
+    // Read the final toss count in the same write that closes the visit.
+    const playedFetch = "EXISTS (SELECT 1 FROM rooms WHERE visit_id = visits.id AND sequence > 0)";
     await db.batch([
-        sql(db, "INSERT INTO visit_completions (visit_id, points) SELECT id, ? FROM visits "
-            + "WHERE id = ? AND status = 'accepted' ON CONFLICT DO NOTHING", points, visit.id),
-        sql(db, "UPDATE visits SET status = 'completed', activity = ?, sticker = ?, receptive = ?, updated = ? "
-            + "WHERE id = ? AND status = 'accepted'", activity, sticker, receptive || playedFetch ? 1 : 0, now, visit.id)
+        sql(db, "UPDATE visits SET status = 'completed', activity = CASE WHEN " + playedFetch + " THEN 'fetch' ELSE ? END, "
+            + "sticker = ?, receptive = (? OR " + playedFetch + "), updated = ? WHERE id = ? AND status = 'accepted'",
+            chosen === "fetch" ? "play" : chosen, sticker, receptive ? 1 : 0, now, visit.id),
+        sql(db, "INSERT INTO visit_completions (visit_id, points) SELECT id, CASE "
+            + "WHEN activity = 'space' THEN ? WHEN activity = 'sniff' THEN 2 WHEN receptive THEN 3 ELSE 1 END "
+            + "FROM visits WHERE id = ? AND status = 'completed' ON CONFLICT DO NOTHING",
+            confidence < 0.43 ? 2 : 1, visit.id)
     ]);
+    const current = await sql(db, "SELECT status FROM visits WHERE id = ?", visit.id).first();
+    if (current?.status !== "completed") throw new Problem(409, "That visit already changed. Refresh your inbox.");
 }
 
 function landing(url, code) {
     const invite = code ? "<a href=\"virtualpet://add?relay=" + encodeURIComponent(url.origin) + "&amp;code=" + code + "\">Open VirtualPet</a>" : "";
-    const title = code ? "A friend invited your puppy" : "VirtualPet";
+    const title = code ? "A friend invited your pet" : "VirtualPet";
     return new Response("<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport "
         + "content=\"width=device-width, initial-scale=1\"><title>" + title + "</title>"
         + "<style>body{background:#fbf6e9;color:#263c33;font:16px system-ui;display:grid;min-height:100vh;place-items:center;margin:0}"
@@ -239,25 +246,36 @@ async function route(request, db) {
         if (typeof friend !== "string" || friend === identity) throw new Problem(400, "Choose a friend.");
         const paired = await sql(db, "SELECT 1 FROM friendship WHERE low = ? AND high = ?", ...[identity, friend].sort()).first();
         if (!paired) throw new Problem(403, "Add that dog as a friend first.");
+        await expirePending(db, identity, now);
         await sql(db, "INSERT INTO visits (id,sender,recipient,social,playful,coat,stage,breed,trick,created,updated) "
             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             + "ON CONFLICT(sender,recipient) WHERE status IN ('pending','accepted') DO NOTHING",
             randomCode(16), identity, friend, ...appearance(body),
             choice(body, "trick", [null, ...starterTricks, ...specialtyTricks]), now, now).run();
     } else {
-        const visitRoute = path.match(/^\/v1\/visits\/([a-f0-9]{32})\/(accept|decline|finish|live\/(?:join|poll|leave|toss))$/);
+        const visitRoute = path.match(/^\/v1\/visits\/([a-f0-9]{32})\/(accept|decline|cancel|finish|live\/(?:join|poll|leave|toss))$/);
         if (!visitRoute) throw new Problem(404, "Unknown route.");
         const [, id, action] = visitRoute;
+        if (["accept", "decline", "cancel"].includes(action)) await expirePending(db, identity, now);
         const visit = await sql(db, "SELECT * FROM visits WHERE id = ? AND (recipient = ? OR sender = ?)", id, identity, identity).first();
         if (!visit) throw new Problem(404, "Visit not found.");
         if (action.startsWith("live/")) return reply(await joinedRoom(db, visit, identity, action.slice(5), body, now));
-        if (visit.recipient !== identity) throw new Problem(404, "Visit not found.");
-        const [expected, status] = {accept: ["pending", "accepted"], decline: ["pending", "declined"],
-            finish: ["accepted", "completed"]}[action];
-        if (visit.status === status) return reply(await inbox(db, identity, now));
-        if (visit.status !== expected) throw new Problem(409, "That visit already changed. Refresh your inbox.");
-        if (action === "finish") await finish(db, visit, body, now);
-        else await sql(db, "UPDATE visits SET status = ?, updated = ? WHERE id = ? AND status = ?", status, now, id, expected).run();
+        if ((action === "cancel" ? visit.sender : visit.recipient) !== identity) throw new Problem(404, "Visit not found.");
+        const status = {accept: "accepted", decline: "declined", cancel: "cancelled", finish: "completed"}[action];
+        if (visit.status !== status) {
+            if (action === "finish" && visit.status === "accepted") {
+                await finish(db, visit, body, now);
+            } else if (action !== "finish" && (visit.status === "pending" || (action === "cancel" && visit.status === "accepted"))) {
+                const changed = await sql(db, "UPDATE visits SET status = ?, updated = ? WHERE id = ? AND status = ? RETURNING status",
+                    status, now, id, visit.status).first();
+                if (!changed) {
+                    const current = await sql(db, "SELECT status FROM visits WHERE id = ?", id).first();
+                    if (current?.status !== status) throw new Problem(409, "That visit already changed. Refresh your inbox.");
+                }
+            } else {
+                throw new Problem(409, "That visit already changed. Refresh your inbox.");
+            }
+        }
     }
     return reply(await inbox(db, identity, now, addedFriend));
 }

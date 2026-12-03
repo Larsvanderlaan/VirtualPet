@@ -9,8 +9,8 @@ Open **VirtualPet.app** on macOS 13 or later. Your pet appears along the bottom 
 - **Trick book.** Every dog can practice Come here and Spin, plus one specialty. When a visitor shows a new specialty trick, your dog adds it to their trick book. Three rewarded practices teach a trick.
 - **Habits.** A puppy may bring a ball to its favorite spot, stretch, or come over to check in. Open **Care** and give a treat while the behavior is offered. Rewarding it makes the habit more likely to recur.
 - **Window perches and bedtime.** Your pet occasionally hops onto the top of a suitable open window. The footer menu lets you turn window perches off or choose a favorite nap spot. **Bedtime** tucks your pet into their bed. Use **Hide pet and bed at bedtime** in the footer menu if you want a clear screen.
-- **Friends and memories.** Copy your invite from **Friends**. Your friend can open the invitation in the app or paste it once. After adding a friend, **Send first visit** sends their pet a visit request. Each friend's card shows their friendship score, breed or pet type, and age. Expand **Pet stats** to see temperament, mastered tricks, shared visits, and favorite activities. Dogs and cats can visit one another.
-- **Queued and live visits.** The host can accept a visit later, cue a trick, choose an activity, and send the dog home with a sticker. To play together live, the host chooses **Start live playdate** after welcoming the puppy. The sender opens **Friends** and chooses **Join live**. Both Macs show the dogs and ball. Take turns with **Toss ball**, then the host can send the puppy home.
+- **Friends and memories.** Choose **Friends → Copy invite**. Your friend can open the link or paste it in the app. Choose **Visit** to send your pet over. Each friend's card shows their friendship, breed or pet type, and age. Expand **Pet stats** for the friendship score, temperament, mastered tricks, and shared memories.
+- **Queued and live visits.** Welcome a visit, choose an activity, and send the pet home with a sticker. For live play, the host chooses **Start live playdate** and the sender chooses **Join live**. Take turns with **Toss ball**. The sender can cancel an open visit. Unanswered visits expire after a week.
 
 ## Run a shared relay
 
@@ -30,7 +30,7 @@ pets.example.com {
 }
 ```
 
-The host opens **Friends**, enters that HTTPS address once, and chooses **Connect** and **Copy my invite**. Anyone you send the invite to can use that link to connect and add your dog. Keep the database in a persistent location to preserve friendships, memories, and postcards across restarts.
+The host opens **More → Friends Settings → Relay Address…**, enters that HTTPS address once, then chooses **Friends → Copy invite**. Friends can use the link to connect and add your pet. Keep the database in a persistent location to preserve friendships, memories, and postcards across restarts.
 
 Use the current relay for breeds on playdates, friends' dog stats, and collectible tricks. The local runner upgrades the existing database when it starts. For Cloudflare, apply the new migration before deploying the Worker.
 
@@ -40,7 +40,7 @@ For a same-Mac test, connect to `http://127.0.0.1:8765`. Open a second instance 
 VIRTUALPET_HOME="$(mktemp -d)" ./VirtualPet.app/Contents/MacOS/VirtualPet
 ```
 
-Copy an invite from one puppy and paste it in the other puppy's Friends panel. **Refresh** checks immediately for an invitation or an open playdate.
+Copy an invite from one pet and paste it in the other pet's Friends panel. **More → Friends Settings → Refresh Friends** checks immediately for an invitation or an open playdate.
 
 ## Give the relay its own HTTPS address
 
@@ -51,7 +51,7 @@ npx wrangler d1 migrations apply DB --remote
 npx wrangler deploy
 ```
 
-Enter the HTTPS address from the deployment output in **Friends** and copy your invite. Your friends can connect by opening that invite.
+Enter the HTTPS address from the deployment output under **More → Friends Settings → Relay Address…** and copy your invite. Your friends can connect by opening that invite.
 
 ## Build from source
 
@@ -68,6 +68,8 @@ Install an update-enabled release once and move VirtualPet.app to Applications. 
 Open the footer menu and choose **Backup → Save Backup File…** for a private file with your pet, progress, and relay accounts. You can double-click that file or choose **Restore from File…** on another Mac. Your friends and visit history are available again when the saved relay is reachable.
 
 Choose **Copy Restore Link** for a compressed copy of your pet's progress that works offline and keeps relay credentials out of the link. Open that link in VirtualPet or paste it under **Backup → Restore from Link…**. Both restore methods ask before replacing the current pet and save a copy under **Undo Last Restore…**.
+
+If VirtualPet can’t read an existing save, it opens recovery. Restore a backup file or link, or choose **Start Fresh…**. VirtualPet keeps the old save in the data folder.
 
 ## Package a signed release
 
