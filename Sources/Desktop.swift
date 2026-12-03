@@ -21,6 +21,11 @@ final class DogWindow {
     private var showsGuestBed = false
     private var approachBed: NSPanel?
     private var walkCycle = 0.0
+    private var houseEntry: (center: CGFloat, offset: CGFloat)?
+    private var leavingHouseAt: Double?
+    private var peekingAt: Double?
+    private var nextPeekAt = 0.0
+    private var mouseAtDoor = false
 
     init(visitor: Bool = false) {
         window = NSPanel(contentRect: canvas.bounds, styleMask: [.borderless, .nonactivatingPanel],
@@ -44,15 +49,13 @@ final class DogWindow {
         target = nil
         arrival = nil
         if pose != .sleep {
-            rest = nil
-            showsGuestBed = false
+            clearRest()
         }
     }
 
     func move(to x: CGFloat, speed: CGFloat, then pose: Pose = .idle, seconds: Double = 1,
               traveling: Pose = .run) {
-        rest = nil
-        showsGuestBed = false
+        clearRest()
         if canvas.breed == .boxer && target == nil && traveling == .walk { walkCycle = 0 }
         target = x
         self.speed = speed
@@ -63,10 +66,19 @@ final class DogWindow {
 
     func goToBed(at bedX: CGFloat, for seconds: Double, now: Double, alreadyTuckedIn: Bool = false,
                  showGuestBed: Bool = false) {
-        let nextRest = DogRest(pose: DogSleepPose.choose(for: canvas.breed, stage: canvas.stage))
+        let style = canvas.bedDecoration.style
+        let sleepPose = style == .house ? DogSleepPose.forHouse(canvas.breed, stage: canvas.stage)
+            : DogSleepPose.choose(for: canvas.breed, stage: canvas.stage)
+        let nextRest = DogRest(pose: sleepPose, style: style)
+        clearRest()
         startsSettled = alreadyTuckedIn || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let direction: CGFloat = bedX == x ? canvas.facing : bedX > x ? 1 : -1
+        let offset = style == .house && !startsSettled
+            ? -direction * min(abs(bedX - x), DogHouse(breed: canvas.breed, stage: canvas.stage).approach) : 0
+        let arrivalX = bedX + offset
         let duration = seconds + (startsSettled ? 0 : nextRest.settleDuration)
-        if startsSettled || abs(bedX - x) < 2 {
+        if startsSettled || abs(arrivalX - x) < 2 {
+            if style == .house && !startsSettled { canvas.facing = direction }
             x = bedX
             act(.sleep, for: duration, now: now)
         } else {
@@ -76,13 +88,34 @@ final class DogWindow {
             case .yorkie, .corgi, .pug: pace = 76
             default: pace = 88
             }
-            move(to: bedX, speed: max(pace, abs(bedX - x) / 6.5), then: .sleep, seconds: duration, traveling: .walk)
+            move(to: arrivalX, speed: max(pace, abs(arrivalX - x) / 6.5),
+                 then: .sleep, seconds: duration, traveling: .walk)
         }
         rest = nextRest
         showsGuestBed = showGuestBed
+        if style == .house { houseEntry = (bedX, offset) }
+    }
+
+    private func clearRest() {
+        rest = nil
+        showsGuestBed = false
+        houseEntry = nil
+        leavingHouseAt = nil
+        peekingAt = nil
+        mouseAtDoor = false
+    }
+
+    @discardableResult
+    func leaveHouse(at time: Double) -> Bool {
+        guard rest?.style == .house, pose == .sleep, target == nil,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return false }
+        leavingHouseAt = time
+        peekingAt = nil
+        return true
     }
 
     func settling(at time: Double) -> Bool {
+        if peekingAt != nil || leavingHouseAt != nil { return true }
         guard let rest, !startsSettled, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return false }
         return target != nil || time - until + duration < rest.settleDuration
     }
@@ -117,6 +150,8 @@ final class DogWindow {
         }
         guard let bed = approachBed, let art = bed.contentView as? ApproachingBedCanvas else { return }
         art.decoration = canvas.bedDecoration
+        art.breed = canvas.breed
+        art.stage = canvas.stage
         bed.setFrameOrigin(NSPoint(x: x - canvas.bounds.width / 2, y: floor))
         if !bed.isVisible { bed.order(.below, relativeTo: window.windowNumber) }
     }
@@ -149,7 +184,7 @@ final class DogWindow {
             let pace = travelPose == .walk ? min(speed, max(32, abs(difference) * 2.2)) : speed
             let stride = pace * delta
             if abs(difference) <= stride || reduced {
-                x = target
+                x = houseEntry?.center ?? target
                 act(arrival ?? .idle, for: arrivalDuration, now: now)
                 current = pose
             } else {
@@ -167,19 +202,29 @@ final class DogWindow {
                     }
                 }
             }
-        } else if now >= until {
+        } else if let leavingHouseAt {
+            if now - leavingHouseAt >= DogHouse.leaveDuration || reduced {
+                x -= canvas.facing * DogHouse(breed: canvas.breed, stage: canvas.stage).approach
+                canvas.facing = -canvas.facing
+                act(.idle, for: 0.5, now: now)
+                current = .idle
+            }
+        } else if now >= until && !leaveHouse(at: now) {
             current = .idle
-            rest = nil
+            clearRest()
         }
         let origin = NSPoint(x: x - canvas.bounds.width / 2, y: floor)
         if window.frame.origin != origin { window.setFrameOrigin(origin) }
-        if let target, rest != nil { showApproachBed(at: target, floor: bedFloor ?? floor) }
+        if let target, rest != nil { showApproachBed(at: houseEntry?.center ?? target, floor: bedFloor ?? floor) }
         else { hideApproachBed() }
 
         let mouse = NSEvent.mouseLocation
         let inBed = current == .sleep && (!canvas.visitor || showsGuestBed)
         let petHeight: CGFloat = canvas.breed == .italianGreyhound ? 88 : 76
-        let clickRect = inBed ? NSRect(x: x - 55, y: floor + 3, width: 110, height: 53)
+        let house = inBed && canvas.bedDecoration.style == .house
+        let door = house ? DogHouse(breed: canvas.breed, stage: canvas.stage).doorBounds : .null
+        let clickRect = house ? NSRect(x: x + door.minX, y: floor + 11 - door.maxY, width: door.width, height: door.height)
+            : inBed ? NSRect(x: x - 55, y: floor + 3, width: 110, height: 53)
             : NSRect(x: x - 51, y: floor + 8, width: 102, height: petHeight)
         let interactive = canvas.click != nil && clickRect.contains(mouse)
         if window.ignoresMouseEvents == interactive { window.ignoresMouseEvents = !interactive }
@@ -187,9 +232,27 @@ final class DogWindow {
         canvas.time = reduced ? 1 : now
         canvas.pose = reduced && [.run, .walk, .play, .spin, .roll, .pounce, .tailChase].contains(current) ? .idle : current
         canvas.inBed = inBed
+        canvas.house = nil
         if inBed, let rest {
             let elapsed = max(0, now - until + duration) + (startsSettled ? rest.settleDuration : 0)
             canvas.rest = rest.motion(at: elapsed, breed: canvas.breed, reduced: reduced)
+            if house {
+                if let leavingHouseAt {
+                    canvas.house = .leaving(elapsed: now - leavingHouseAt)
+                } else if !reduced && elapsed < DogHouse.entryDuration {
+                    canvas.house = .entering(elapsed: elapsed, offset: houseEntry?.offset ?? 0)
+                } else {
+                    let atDoor = clickRect.contains(mouse)
+                    if !reduced && atDoor && !mouseAtDoor && now >= nextPeekAt {
+                        nextPeekAt = now + 12
+                        if Double.random(in: 0...1) < 0.55 { peekingAt = now }
+                    }
+                    mouseAtDoor = atDoor
+                    if let peekingAt, now - peekingAt >= DogHouse.peekDuration { self.peekingAt = nil }
+                    canvas.house = .settled(elapsed: max(0, elapsed - DogHouse.entryDuration),
+                                            peek: reduced ? nil : peekingAt.map { now - $0 })
+                }
+            }
         } else { canvas.rest = nil }
         canvas.phase = reduced && (current == .stretch || current == .bow)
             ? 0.5 : min(1, max(0, (now - until + duration) / duration))
@@ -205,10 +268,12 @@ private final class ApproachingBedCanvas: NSView {
     var decoration = BedDecoration() {
         didSet { needsDisplay = true }
     }
+    var breed = Breed.mixed
+    var stage = 0
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        PuppyArt.drawBed(in: context, rect: bounds, decoration: decoration)
+        PuppyArt.drawBed(in: context, rect: bounds, decoration: decoration, breed: breed, stage: stage)
     }
 }
 
@@ -319,6 +384,7 @@ final class Desktop {
         guard let screen else { return }
         if !pet.exploresWindows { ledge = nil }
         let changedPet = pet.appearance != prior.appearance
+        let changedBedStyle = pet.bedroom.style != prior.bedroom.style
         if changedPet && !pet.quiet && home.rest != nil { home.act(.idle, for: 1, now: now) }
         if pet.kind != prior.kind || pet.quiet { comeHome() }
         if prior.quiet != pet.quiet {
@@ -342,7 +408,7 @@ final class Desktop {
             ledge = nil
             let bedX = point(pet.perch, on: screen)
             if pet.kind == .dog {
-                if home.rest == nil || changedPet || pet.perch != prior.perch {
+                if home.rest == nil || changedPet || changedBedStyle || pet.perch != prior.perch {
                     home.goToBed(at: bedX, for: 365 * 86_400, now: now,
                                  alreadyTuckedIn: relocated || prior.quiet)
                     home.say("", for: 0, now: now)
@@ -362,7 +428,7 @@ final class Desktop {
             let slow = !home.settling(at: now)
             if timer == nil || slowClock != slow { startClock(slow: slow) }
         } else if timer == nil {
-            if prior.quiet { home.act(.idle, for: 1.2, now: now) }
+            if prior.quiet && !home.leaveHouse(at: now) { home.act(.idle, for: 1.2, now: now) }
             elapsed = now
             nextWalk = now + 5
             nextCursorChase = now + 30
@@ -1016,7 +1082,8 @@ final class Desktop {
         if pet.quiet {
             if pet.showsBedtimePet {
                 drawHome(at: timestamp, delta: delta, floor: floor)
-                if timer != nil && !slowClock && !home.settling(at: timestamp) { startClock(slow: true) }
+                let settling = home.settling(at: timestamp)
+                if timer != nil && slowClock == settling { startClock(slow: !settling) }
             }
             return
         }
