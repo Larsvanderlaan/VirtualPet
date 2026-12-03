@@ -602,13 +602,13 @@ final class Controller: ObservableObject {
         let confidence = min(visit.social, pet.traits.social) + min(0.30, 0.045 * Double(bond(with: visit)))
             + (warmedUp ? 0.12 : 0)
         let receptive = confidence >= 0.38 && min(pet.traits.playful, visit.playful) >= 0.38
-        desktop.activity(activity, receptive: receptive)
-        switch activity {
+        let scene = desktop.activity(activity, receptive: receptive)
+        switch scene {
         case .space: network = "The dogs settle down side by side."
         case .sniff: network = "They take turns sniffing."
         case .play: network = receptive ? "They're having a good romp." : "One pup hangs back. Try sniffing or giving them space."
         case .tug: network = "They tug on the same rope."
-        case .nap: network = "They settle into their beds side by side."
+        case .nap: network = "They curl up together on one big bed."
         case .fetch: network = "The dogs are playing fetch."
         }
     }
@@ -1059,7 +1059,7 @@ extension Controller {
         let newEvents = room.events.filter { $0.sequence > lastToss }.sorted { $0.sequence < $1.sequence }
         for event in newEvents {
             guard event.sequence > lastToss else { continue }
-            desktop.toss(fromHome: event.who == account?.id)
+            desktop.toss(fromHome: event.who == account?.id, sequence: event.sequence)
             if event.who == account?.id { tossNonce = nil }
             lastToss = event.sequence
         }

@@ -60,6 +60,7 @@ final class TennisBall {
     private var end = CGFloat.zero
     private var began: Double?
     private var staysOnGround = false
+    private var dropHeight: CGFloat?
     var flying: Bool { began != nil }
 
     init() {
@@ -82,14 +83,21 @@ final class TennisBall {
         self.start = start
         self.end = end
         self.staysOnGround = staysOnGround
+        dropHeight = nil
         began = time
         window.alphaValue = 1
+    }
+
+    func drop(from start: CGFloat, height: CGFloat, to end: CGFloat, at time: Double) {
+        toss(from: start, to: end, at: time, staysOnGround: true)
+        dropHeight = max(9, height)
     }
 
     func step(at time: Double, floor: CGFloat) {
         guard let began else { return }
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let progress = reduced && staysOnGround ? 1 : min(1, max(0, (time - began) / 0.82))
+        let duration = dropHeight == nil ? 0.82 : 0.75
+        let progress = reduced && staysOnGround ? 1 : min(1, max(0, (time - began) / duration))
         if progress == 1 {
             if staysOnGround {
                 self.began = nil
@@ -100,9 +108,18 @@ final class TennisBall {
             return
         }
         if reduced { return }
-        let x = start + (end - start) * progress
-        let y = floor + 17 + CGFloat(sin(.pi * progress)) * 87 - (staysOnGround ? 8 * progress : 0)
-        place(x: x, y: y)
+        if let dropHeight {
+            let fall = min(1, progress / 0.45)
+            let bounce = max(0, (progress - 0.45) / 0.55)
+            let y = floor + 9 + (dropHeight - 9) * (1 - fall * fall) + 10 * sin(.pi * bounce)
+            let travel = progress < 0.45 ? 0.12 * fall : 0.12 + 0.88 * bounce * (2 - bounce)
+            let x = start + (end - start) * travel
+            place(x: x, y: y)
+        } else {
+            let x = start + (end - start) * progress
+            let y = floor + 17 + CGFloat(sin(.pi * progress)) * 87 - (staysOnGround ? 8 * progress : 0)
+            place(x: x, y: y)
+        }
     }
 
     private func place(x: CGFloat, y: CGFloat) {
@@ -113,6 +130,7 @@ final class TennisBall {
     func clear() {
         began = nil
         staysOnGround = false
+        dropHeight = nil
         window.orderOut(nil)
     }
 }

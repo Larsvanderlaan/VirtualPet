@@ -412,6 +412,27 @@ final class DogSprites {
         return CGFloat(openness * openness * (3 - 2 * openness))
     }
 
+    lazy var carriedBallCenter: CGPoint? = {
+        // Find the lime-green ball drawn into the carry frame.
+        let size = Self.tile
+        guard let rgba = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8,
+                                   bytesPerRow: size * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let pixels = rgba.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        rgba.draw(self[.carry], in: CGRect(x: 0, y: 0, width: size, height: size))
+        var bounds = CGRect.null
+        for y in 70..<size {
+            for x in 104..<size {
+                let i = (y * size + x) * 4
+                let red = Int(pixels[i]), green = Int(pixels[i + 1]), blue = Int(pixels[i + 2])
+                if pixels[i + 3] > 200 && green > 115 && green - red > 10 && green - blue > 45 {
+                    bounds = bounds.union(CGRect(x: x, y: y, width: 1, height: 1))
+                }
+            }
+        }
+        return bounds.isNull ? nil : CGPoint(x: bounds.midX, y: bounds.midY)
+    }()
+
     static func runningBallCenter(for breed: Breed, stage: Int, frame: Frame) -> CGPoint {
         // Ball centers in the right-facing 192-point sprites, measured from each mouth.
         let puppy = stage <= 0
