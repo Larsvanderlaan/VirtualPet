@@ -9,7 +9,7 @@ struct Friend: Codable, Identifiable {
     var nickname: String {
         switch bond {
         case 0: return "Just met"
-        case 1...3: return "Getting acquainted"
+        case 1...3: return "Getting to know each other"
         case 4...7: return "Playmates"
         default: return "Best buds"
         }
@@ -122,6 +122,7 @@ struct Inbox: Decodable {
     let addedFriend: String?
     let collectibleTricks: Bool?
     let catsSupported: Bool?
+    var visitCancellation: Bool? = nil
     static let empty = Inbox(friends: [], visits: [], liveSupported: nil, addedFriend: nil,
                              collectibleTricks: nil, catsSupported: nil)
 }

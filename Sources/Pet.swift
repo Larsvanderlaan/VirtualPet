@@ -294,9 +294,14 @@ struct Disk {
         }
     }
 
-    func load<T: Decodable>(_ type: T.Type, _ name: String) -> T? {
-        guard let bytes = try? Data(contentsOf: root.appendingPathComponent(name)) else { return nil }
-        return try? JSONDecoder().decode(type, from: bytes)
+    func read<T: Decodable>(_ type: T.Type, _ name: String) throws -> T? {
+        let bytes: Data
+        do {
+            bytes = try Data(contentsOf: root.appendingPathComponent(name))
+        } catch let error as CocoaError where [.fileNoSuchFile, .fileReadNoSuchFile].contains(error.code) {
+            return nil
+        }
+        return try JSONDecoder().decode(type, from: bytes)
     }
 
     func save<T: Encodable>(_ value: T, _ name: String) throws {

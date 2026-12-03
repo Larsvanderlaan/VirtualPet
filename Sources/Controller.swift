@@ -22,6 +22,7 @@ final class Controller: ObservableObject {
     @Published var showingFriends = false
     @Published var inviteText = ""
     @Published private(set) var outingStatus: String?
+    @Published private(set) var recoveryRequired = false
 
     let desktop = Desktop()
     private let disk = Disk()
@@ -37,6 +38,7 @@ final class Controller: ObservableObject {
     var badge: ((Int) -> Void)?
 
     var server: String? { social.selected }
+    var hasSharedRelay: Bool { bundledRelay != nil }
     private var bundledRelay: String? {
         (Bundle.main.object(forInfoDictionaryKey: "VirtualPetRelayURL") as? String).flatMap(Relay.canonical)
     }
@@ -59,16 +61,22 @@ final class Controller: ObservableObject {
         inbox.visits.filter { $0.recipientID == account?.id && ["pending", "accepted"].contains($0.status) }
     }
     var outgoing: [Visit] {
-        inbox.visits.filter { $0.senderID == account?.id && $0.status != "completed" }
+        inbox.visits.filter { $0.senderID == account?.id && ["pending", "accepted"].contains($0.status) }
     }
     var postcards: [Visit] {
         inbox.visits.filter { $0.senderID == account?.id && $0.status == "completed" && $0.sticker != nil }
     }
 
     init() {
-        let current = disk.load(DogSave.self, "state.json")
-        pet = current?.pet ?? disk.load(Pet.self, "pet.json") ?? Pet()
-        social = current?.social ?? disk.load(SocialSettings.self, "social.json") ?? SocialSettings()
+        do {
+            let current = try disk.readDogSave()
+            pet = current.pet
+            social = current.social
+        } catch {
+            pet = Pet()
+            social = SocialSettings()
+            recoveryRequired = true
+        }
         if pet.startingTraits == nil { pet.startingTraits = pet.traits }
         pet.assignSpecialtyIfNeeded()
     }
@@ -80,14 +88,16 @@ final class Controller: ObservableObject {
         desktop.onHabit = { [weak self] habit in self?.notice(habit) }
         desktop.onOuting = { [weak self] status in self?.outingStatus = status }
         save()
-        desktop.update(with: pet)
         poll = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
         }
         Task { await refresh() }
     }
 
-    func displayChanged() { desktop.update(with: pet, moveToPerch: true) }
+    func displayChanged() {
+        guard !recoveryRequired else { return }
+        desktop.update(with: pet, moveToPerch: true)
+    }
 
     func openFriends() async {
         if server == nil, let bundledRelay {
@@ -206,6 +216,7 @@ final class Controller: ObservableObject {
         inviteText = link
         showingFriends = true
         clickAction?()
+        guard !recoveryRequired else { return }
         Task { [weak self] in
             guard let self else { return }
             for _ in 0..<40 {
@@ -227,6 +238,28 @@ final class Controller: ObservableObject {
         await run {
             _ = try await self.select(address)
             self.network = "Connected."
+        }
+    }
+
+    func configureFriendsRelay() {
+        let alert = NSAlert()
+        alert.messageText = "Friends relay"
+        alert.informativeText = "Enter the HTTPS address of a relay you or a friend hosts."
+        alert.addButton(withTitle: "Connect")
+        alert.addButton(withTitle: "Cancel")
+        if let bundledRelay, server != bundledRelay {
+            alert.addButton(withTitle: "Use Shared Relay")
+        }
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 22))
+        input.stringValue = server ?? ""
+        alert.accessoryView = input
+        alert.window.initialFirstResponder = input
+        NSApp.activate(ignoringOtherApps: true)
+        let choice = alert.runModal()
+        if choice == .alertFirstButtonReturn {
+            Task { await connect(input.stringValue) }
+        } else if choice == .alertThirdButtonReturn, let bundledRelay {
+            Task { await connect(bundledRelay) }
         }
     }
 
@@ -317,6 +350,16 @@ final class Controller: ObservableObject {
         }
     }
 
+    func cancelVisit(_ visit: Visit) async {
+        guard let relay = client, inbox.visitCancellation == true else { return }
+        await run {
+            let updated: Inbox = try await relay.request("visits/\(visit.id)/cancel", [:])
+            self.apply(updated)
+            if self.pet.kind == .cat { self.desktop.comeHome() }
+            self.network = "Visit cancelled."
+        }
+    }
+
     func showTrick() {
         guard let visit = playing, let trick = visit.showcase else { return }
         if pet.quiet { toggleQuiet() }
@@ -380,7 +423,7 @@ final class Controller: ObservableObject {
         if configuration.accounts[address] == nil {
             configuration.accounts[address] = try await Relay(server: address, account: nil)
                 .request("profiles", ["name": pet.name])
-            try disk.save(DogSave(pet: pet, social: configuration), "state.json")
+            try disk.save(DogSave(pet: pet, social: configuration), DogSave.fileName)
             social = configuration
         }
         let relay = Relay(server: address, account: configuration.accounts[address])
@@ -404,7 +447,7 @@ final class Controller: ObservableObject {
             desktop.clearVisit()
         }
         configuration.selected = address
-        try disk.save(DogSave(pet: pet, social: configuration), "state.json")
+        try disk.save(DogSave(pet: pet, social: configuration), DogSave.fileName)
         social = configuration
         lastRemoteName = inviteCode == nil ? name : nil
         lastRemoteDetails = inviteCode == nil ? details : nil
@@ -438,7 +481,7 @@ final class Controller: ObservableObject {
     }
 
     private func run(_ action: () async throws -> Void) async {
-        guard !busy else { return }
+        guard !busy, !recoveryRequired else { return }
         busy = true
         defer { busy = false }
         do { try await action() }
@@ -446,8 +489,9 @@ final class Controller: ObservableObject {
     }
 
     private func save() {
-        do { try disk.save(DogSave(pet: pet, social: social), "state.json") }
-        catch { note = "Could not save your dog. \(error.localizedDescription)" }
+        guard !recoveryRequired else { return }
+        do { try disk.save(DogSave(pet: pet, social: social), DogSave.fileName) }
+        catch { note = "Could not save your pet. \(error.localizedDescription)" }
         desktop.update(with: pet)
     }
 
@@ -550,6 +594,23 @@ extension Controller {
 
     func undoDogRestore() { openDogBackupFile(previousBackup) }
 
+    func startFreshAfterRecovery() {
+        guard recoveryRequired else { return }
+        let alert = NSAlert()
+        alert.messageText = "Start with a new pet?"
+        alert.informativeText = "Your old save will stay in the VirtualPet data folder."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Start Fresh")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        do {
+            try installRestoredSave(DogBackup(pet: Pet()))
+            note = "Meet \(pet.name)!"
+        } catch {
+            reportBackupError(error)
+        }
+    }
+
     func openDogBackupFile(_ url: URL) {
         do { try confirmDogRestore(DogBackup.read(from: url)) }
         catch { reportBackupError(error) }
@@ -564,27 +625,38 @@ extension Controller {
         let alert = NSAlert()
         alert.messageText = "Restore \(backup.pet.name)?"
         let date = backup.savedAt.formatted(date: .abbreviated, time: .shortened)
-        let accounts = backup.social == nil ? "Your current relay accounts will stay connected." :
-            "This file also restores the saved relay accounts."
-        alert.informativeText = "Use the save from \(date). Your current pet will be saved under Undo Last Restore. \(accounts)"
+        let local = recoveryRequired ? "Your old save will stay in the VirtualPet data folder." :
+            "Your current pet will be saved under Undo Last Restore."
+        let accounts = backup.social == nil ? "" : " This file also restores the saved relay accounts."
+        alert.informativeText = "Use the save from \(date). \(local)\(accounts)"
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Restore")
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertSecondButtonReturn else { return }
+        try installRestoredSave(backup)
+    }
+
+    private func installRestoredSave(_ backup: DogBackup) throws {
         guard !busy, !tossBusy else {
             throw RelayFailure(error: "A playdate or relay change is syncing. Try restoring again in a moment.")
         }
         var restored = backup.pet
         restored.assignSpecialtyIfNeeded()
         let configuration = backup.social ?? social
-        try disk.save(DogBackup(pet: pet, social: social), previousBackup.lastPathComponent)
-        try disk.save(DogSave(pet: restored, social: configuration), "state.json")
+        let state = DogSave(pet: restored, social: configuration)
+        if recoveryRequired {
+            try disk.recoverDogSave(state)
+        } else {
+            try disk.save(DogBackup(pet: pet, social: social), previousBackup.lastPathComponent)
+            try disk.save(state, DogSave.fileName)
+        }
         leavePlaydate()
         desktop.comeHome()
         desktop.clearVisit()
         clearReward()
         pet = restored
         social = configuration
+        recoveryRequired = false
         lastRemoteName = nil
         lastRemoteDetails = nil
         playing = nil

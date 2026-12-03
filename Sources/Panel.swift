@@ -14,10 +14,38 @@ struct CarePanel: View {
     let checkForUpdates: (() -> Void)?
     @State private var name = ""
     @State private var renaming = false
-    @State private var relayAddress = ""
-    @State private var changeRelay = false
 
     var body: some View {
+        Group {
+            if app.recoveryRequired { saveRecovery }
+            else { petPanel }
+        }
+        .frame(width: 344, height: 511)
+        .foregroundStyle(ink)
+        .background(cream)
+        .preferredColorScheme(.light)
+    }
+
+    private var saveRecovery: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            section("Your pet’s save needs recovery")
+            Text("VirtualPet couldn’t read your save. Restore a backup or start fresh. Your old save will be kept.")
+                .font(.system(size: 12))
+                .fixedSize(horizontal: false, vertical: true)
+            button("Restore from File…", icon: "doc", primary: true) { app.chooseDogBackup() }
+            button("Restore from Link…", icon: "link") { app.pasteDogRestoreLink() }
+            if app.canUndoRestore {
+                button("Restore previous pet…", icon: "arrow.uturn.backward") { app.undoDogRestore() }
+            }
+            button("Start Fresh…", icon: nil) { app.startFreshAfterRecovery() }
+            Spacer()
+            button("Quit VirtualPet", icon: nil) { NSApp.terminate(nil) }
+        }
+        .padding(19)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var petPanel: some View {
         VStack(spacing: 0) {
             header
                 .padding(.horizontal, 19)
@@ -46,11 +74,6 @@ struct CarePanel: View {
             }
             footer
         }
-        .frame(width: 344, height: 511)
-        .foregroundStyle(ink)
-        .background(cream)
-        .preferredColorScheme(.light)
-        .onAppear { relayAddress = app.server ?? "" }
     }
 
     private var header: some View {
@@ -223,60 +246,36 @@ struct CarePanel: View {
 
     private var friends: some View {
         Group {
-            if app.server != nil, !changeRelay, let server = app.server {
+            card {
                 HStack {
-                    Text(URL(string: server)?.host ?? server)
-                        .font(.system(size: 10, weight: .medium)).lineLimit(1)
-                    Spacer()
-                    button("Relay", icon: "gearshape") {
-                        relayAddress = server
-                        changeRelay = true
-                    }
-                    button("Refresh", icon: "arrow.clockwise") { Task { await app.refresh() } }
-                }
-                .disabled(app.busy)
-            } else {
-                card {
-                    section("Friends relay")
-                    Text("Open an invite or paste its link below. If you're hosting, you can connect to your relay here.")
-                        .font(.system(size: 11))
-                        .fixedSize(horizontal: false, vertical: true)
-                    TextField("https://pets.example.com", text: $relayAddress)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit(connect)
-                    HStack {
-                        button("Connect", icon: "link", primary: true, action: connect)
-                        if app.server != nil {
-                            button("Cancel", icon: nil) { changeRelay = false }
-                        }
-                    }
-                }
-                .disabled(app.busy)
-            }
-
-            if app.invite != nil || app.inbox.friends.isEmpty {
-                card {
                     section("Add a friend")
+                    Spacer()
+                    if app.invite != nil {
+                        button("Copy invite", icon: "doc.on.doc", primary: true) { app.copyInvite() }
+                    }
+                }
+                HStack {
                     TextField("Paste a VirtualPet invite link", text: $app.inviteText)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(add)
-                    HStack {
-                        button("Add", icon: "plus", primary: true, action: add)
-                            .disabled(app.inviteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        if app.invite != nil {
-                            button("Copy my invite", icon: "doc.on.doc") { app.copyInvite() }
-                        }
-                    }
+                    button("Add", icon: nil, action: add)
+                        .disabled(app.inviteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .disabled(app.busy)
+                if app.invite == nil && !app.hasSharedRelay {
+                    Text("Open a friend’s invite, or connect through Friends Settings.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(forest)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
+            .disabled(app.busy)
             if !app.network.isEmpty {
                 Text(app.network).font(.system(size: 11, weight: .medium))
                     .foregroundStyle(forest).fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
             if let id = app.newFriendID, let friend = app.inbox.friends.first(where: { $0.id == id }),
-               !app.outgoing.contains(where: { $0.recipientID == id && $0.status != "declined" }) {
+               !app.outgoing.contains(where: { $0.recipientID == id }) {
                 card {
                     section("Meet \(friend.name)")
                     button("Send first visit", icon: "paperplane", primary: true) {
@@ -343,49 +342,46 @@ struct CarePanel: View {
                 Spacer()
                 friendAction(friend)
             }
-            HStack {
-                Text(friend.nickname)
-                Spacer()
-                Text("\(friend.bond)/12").monospacedDigit()
-            }
-            .font(.system(size: 10, weight: .medium))
-            .foregroundStyle(forest)
-            ProgressView(value: Double(min(12, max(0, friend.bond))), total: 12)
-                .tint(forest)
-                .accessibilityLabel("Friendship")
-                .accessibilityValue("\(friend.bond) out of 12")
-            if friend.details != nil || friend.memory != nil {
-                DisclosureGroup("Pet stats") {
-                    VStack(alignment: .leading, spacing: 5) {
-                        if let details = friend.details {
-                            Text(details.temperament.joined(separator: " · "))
-                            Text(details.mastered.isEmpty ? "Practicing their first trick" :
-                                "Mastered " + details.mastered.map(\.label).joined(separator: ", "))
-                        }
-                        if let memory = friend.memory {
-                            Text(memory.visits == 1 ? "1 visit together" : "\(memory.visits) visits together")
-                            if memory.favorite != nil { Text(memory.detail) }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 3)
-                }
-                .font(.system(size: 10))
+            Text(friend.nickname)
+                .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(forest)
+            DisclosureGroup("Pet stats") {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Friendship \(friend.bond) of 12")
+                    if let details = friend.details {
+                        Text(details.temperament.joined(separator: " · "))
+                        Text(details.mastered.isEmpty ? "Practicing their first trick" :
+                            "Mastered " + details.mastered.map(\.label).joined(separator: ", "))
+                    }
+                    if let memory = friend.memory {
+                        Text(memory.visits == 1 ? "1 visit together" : "\(memory.visits) visits together")
+                        if memory.favorite != nil { Text(memory.detail) }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 3)
             }
+            .font(.system(size: 10))
+            .foregroundStyle(forest)
         }
     }
 
     @ViewBuilder private func friendAction(_ friend: Friend) -> some View {
-        if let visit = app.outgoing.first(where: { $0.recipientID == friend.id && $0.status != "declined" }) {
-            if visit.hasRoom == true && app.liveVisit?.id != visit.id {
-                button("Join live", icon: "tennisball", primary: true) {
-                    Task { await app.joinPlaydate(visit) }
+        if let visit = app.outgoing.first(where: { $0.recipientID == friend.id }) {
+            VStack(alignment: .trailing, spacing: 3) {
+                if visit.hasRoom == true && app.liveVisit?.id != visit.id {
+                    button("Join live", icon: "tennisball", primary: true) {
+                        Task { await app.joinPlaydate(visit) }
+                    }
+                    .disabled(app.busy || app.playing != nil || app.liveVisit != nil)
+                } else {
+                    Text(visit.status == "pending" ? "Waiting" : "Visiting")
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(forest)
                 }
-                .disabled(app.busy || app.playing != nil || app.liveVisit != nil)
-            } else {
-                Text(visit.status == "pending" ? "Waiting" : "Visiting")
-                    .font(.system(size: 10, weight: .medium)).foregroundStyle(forest)
+                if app.inbox.visitCancellation == true {
+                    button("Cancel visit", icon: nil) { Task { await app.cancelVisit(visit) } }
+                        .disabled(app.busy)
+                }
             }
         } else {
             Menu {
@@ -394,7 +390,7 @@ struct CarePanel: View {
                     Button("Show \(trick.label.lowercased())") { Task { await app.send(friend, trick: trick) } }
                 }
             } label: {
-                Label("Send visit", systemImage: "paperplane")
+                Label("Visit", systemImage: "paperplane")
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
@@ -484,6 +480,12 @@ struct CarePanel: View {
                         Button("Undo Last Restore…") { app.undoDogRestore() }
                     }
                 }
+                Menu("Friends Settings") {
+                    Button("Relay Address…") { app.configureFriendsRelay() }
+                        .disabled(app.busy)
+                    Button("Refresh Friends") { Task { await app.openFriends() } }
+                        .disabled(app.busy)
+                }
                 Divider()
                 if let checkForUpdates {
                     Button("Check for Updates…", action: checkForUpdates)
@@ -533,13 +535,6 @@ struct CarePanel: View {
     private func saveName() {
         app.rename(name)
         renaming = false
-    }
-
-    private func connect() {
-        Task {
-            await app.connect(relayAddress)
-            if app.network == "Connected." { changeRelay = false }
-        }
     }
 
     private func add() {

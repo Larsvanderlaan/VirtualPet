@@ -41,7 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.status.button?.setAccessibilityLabel(count > 0 ? "VirtualPet, \(count) visits" : "VirtualPet")
         }
         controller.launch { [weak self] in self?.show() }
-        if controller.showingFriends { show() }
+        if controller.showingFriends || controller.recoveryRequired { show() }
         NotificationCenter.default.addObserver(self, selector: #selector(displayChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
     }
