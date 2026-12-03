@@ -1,10 +1,20 @@
 # VirtualPet
 
-[Download VirtualPet for macOS](https://github.com/Larsvanderlaan/VirtualPet/releases).
+[Build and install VirtualPet for free](#install-on-your-mac).
 
 Open **VirtualPet.app** on macOS 13 or later. Your pet appears along the bottom of the screen and a paw appears in the menu bar. Click the paw or right-click your pet to open its controls. When upgrading, replace the old app bundle to keep one copy registered for invite links. Your existing pet and progress stay on your Mac.
 
 Earlier preview ZIPs use ad-hoc signing and macOS Gatekeeper may block them. Distributable builds use a Developer ID signature and Apple notarization.
+
+## Install on your Mac
+
+Use the VirtualPet source ZIP on macOS 13 or later. Get it from the repository’s **Code → Download ZIP**, or use the source ZIP a friend sent you.
+
+1. Unzip the source ZIP and open **Terminal**.
+2. Type `bash ` with a space after it. Drag **install-virtualpet.sh** from the extracted folder into Terminal. Press **Return**.
+3. If macOS offers to install Apple’s free Command Line Tools, let it finish and repeat step 2. When the build finishes, open **VirtualPet.app** in Finder.
+
+The script builds on your Mac and installs in your personal Applications folder (`~/Applications`). It uses your existing pet and progress. When updating, quit VirtualPet and run the script from the new source ZIP.
 
 - **Care and growth.** Pick **Dog** or **Cat** in **Care**. Dogs have six selectable breeds plus the original mixed breed. Dogs grow from puppy to young dog to adult dog. Cats grow from kitten to young cat to adult cat. Their looks change at each stage, and switching between dogs and cats keeps each stage and bond with you.
 - **Cats.** A kitten builds trust more slowly, seeks higher perches, bats at toys, and loafs. **Allow solo outings** in the footer menu lets your cat wander offscreen briefly. They return on their own, or you can choose **Come home**. When you send a cat to a friend, they head offscreen and your friend can welcome the visit.
