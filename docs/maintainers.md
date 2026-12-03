@@ -20,7 +20,7 @@ pets.example.com {
 }
 ```
 
-The host opens **… → Friends Settings → Relay Address…**, enters that HTTPS address once, then chooses **Friends → Copy invite**. Friends can use the link to connect and add your pet. Keep the database in a persistent location to preserve friendships, memories, and postcards across restarts.
+The host opens **Settings → Friends Settings → Relay Address…**, enters that HTTPS address once, then chooses **Friends → Add a friend → Copy invite**. Friends can use the link to connect and add your pet. Keep the database in a persistent location to preserve friendships, memories, and postcards across restarts.
 
 Use the current relay for playdates, dog stats, collectible tricks, owner names, friend requests, and deliveries. The local runner upgrades the existing database when it starts. For Cloudflare, apply the migrations before deploying the Worker. Older app versions can keep using invites and visits.
 
@@ -30,7 +30,7 @@ For a same-Mac test, connect to `http://127.0.0.1:8765`. Run this command in the
 VIRTUALPET_HOME="$(mktemp -d)" ./VirtualPet.app/Contents/MacOS/VirtualPet
 ```
 
-Copy an invite from one pet and paste it in the other pet's Friends panel. **… → Friends Settings → Refresh Friends** checks immediately for an invitation or an open playdate.
+Copy an invite from one pet and paste it in the other pet's Friends panel. **Settings → Friends Settings → Refresh Friends** checks immediately for an invitation or an open playdate.
 
 ## Give the relay its own HTTPS address
 
@@ -41,7 +41,7 @@ npx wrangler d1 migrations apply DB --remote
 npx wrangler deploy
 ```
 
-Enter the HTTPS address from the deployment output under **… → Friends Settings → Relay Address…** and copy your invite. Your friends can connect by opening that invite.
+Enter the HTTPS address from the deployment output under **Settings → Friends Settings → Relay Address…** and copy your invite. Your friends can connect by opening that invite.
 
 ## Build from source
 

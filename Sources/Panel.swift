@@ -7,15 +7,22 @@ private let clay = Color(red: 0.64, green: 0.34, blue: 0.22)
 private let cream = Color(red: 0.985, green: 0.965, blue: 0.92)
 private let paper = Color(red: 1, green: 0.99, blue: 0.965)
 private let rule = forest.opacity(0.17)
+private let moss = Color(red: 0.91, green: 0.94, blue: 0.88)
+
+private enum PanelPage: Hashable {
+    case care, play, friends, customize
+}
 
 @MainActor
 struct CarePanel: View {
     @ObservedObject var app: Controller
     let checkForUpdates: (() -> Void)?
     let closePanel: () -> Void
+    @State private var dogPage: PanelPage = .care
     @State private var name = ""
-    @State private var renaming = false
     @State private var landing = 0.65
+    @State private var tricksExpanded = false
+    @State private var inviteExpanded: Bool?
     @State private var browsingFriendsOf: String?
     @State private var writingTo: Friend?
     @State private var draft = ""
@@ -44,7 +51,7 @@ struct CarePanel: View {
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: writingTo?.id)
             }
         }
-        .frame(width: 344, height: 511)
+        .frame(width: 356, height: 434)
         .foregroundStyle(ink)
         .background(cream)
         .preferredColorScheme(.light)
@@ -73,15 +80,30 @@ struct CarePanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var page: PanelPage { app.showingFriends ? .friends : dogPage }
+
+    private func open(_ destination: PanelPage) {
+        if destination == .friends {
+            app.showingFriends = true
+            Task { await app.openFriends() }
+        } else {
+            dogPage = destination
+            app.showingFriends = false
+            if destination == .customize { name = app.pet.name }
+        }
+    }
+
     private var petPanel: some View {
         VStack(spacing: 0) {
             header
                 .padding(.horizontal, 19)
                 .padding(.top, 18)
                 .padding(.bottom, 13)
-            tabs
-                .padding(.horizontal, 19)
-                .padding(.bottom, 12)
+            Group {
+                if page == .customize { customizeNavigation } else { tabs }
+            }
+            .padding(.horizontal, 19)
+            .padding(.bottom, 12)
             if let problem = app.saveProblem {
                 HStack(alignment: .top) {
                     Text(problem)
@@ -96,51 +118,50 @@ struct CarePanel: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    if app.showingFriends { friends } else { care }
+                    switch page {
+                    case .care: care
+                    case .play: play
+                    case .friends: friends
+                    case .customize: customize
+                    }
+                    if page != .friends && app.saveProblem == nil && !app.note.isEmpty && app.pendingTrick == nil {
+                        Text(app.note)
+                            .font(.system(size: 11))
+                            .foregroundStyle(forest)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(.horizontal, 19)
-                .padding(.vertical, 2)
+                .padding(.top, 2)
+                .padding(.bottom, 15)
             }
-            footer
+            .id(page)
+            if app.pendingTrick != nil || app.pendingHabit != nil || app.soloPlay != nil {
+                activeActions
+            }
         }
     }
 
     private var header: some View {
-        HStack(spacing: 13) {
-            Image(systemName: app.pet.quiet ? "moon.stars.fill" : "pawprint.fill")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(paper)
-                .frame(width: 45, height: 45)
-                .background(forest, in: RoundedRectangle(cornerRadius: 14))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                if renaming {
-                    TextField("Pet name", text: $name)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit(saveName)
-                } else {
-                    Text(app.pet.name)
-                        .font(.system(size: 27, weight: .regular, design: .serif))
-                        .lineLimit(1)
-                }
-                Text(app.pet.age + "  ·  " + app.pet.temperament.labels.joined(separator: " · "))
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(forest)
+        HStack(spacing: 11) {
+            decorPreview(.idle, width: 68, height: 54)
+                .background(moss, in: RoundedRectangle(cornerRadius: 15))
+                .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(rule) }
+                .clipShape(RoundedRectangle(cornerRadius: 15))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(app.pet.name)
+                    .font(.system(size: 27, weight: .regular, design: .serif))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.78)
+                    .minimumScaleFactor(0.68)
+                    .accessibilityAddTraits(.isHeader)
+                Text("\(app.pet.breed.name) · \(app.pet.age)")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(forest)
+                    .lineLimit(2)
             }
             Spacer(minLength: 2)
-            HStack(spacing: 5) {
-                Button {
-                    if renaming { saveName() }
-                    else { name = app.pet.name; renaming = true }
-                } label: {
-                    Image(systemName: renaming ? "checkmark" : "pencil")
-                        .frame(width: 24, height: 28)
-                }
-                .buttonStyle(.borderless)
-                .help(renaming ? "Save name" : "Rename your dog")
-                .accessibilityLabel(renaming ? "Save name" : "Rename your dog")
+            HStack(spacing: 4) {
+                settings
                 closeButton
             }
         }
@@ -159,68 +180,52 @@ struct CarePanel: View {
     }
 
     private var tabs: some View {
-        HStack(spacing: 6) {
-            tab("Care", icon: "heart", friends: false)
-            let count = app.friendsBadgeCount
-            tab(count > 0 ? "Friends (\(count))" : "Friends", icon: "pawprint", friends: true)
+        HStack(spacing: 4) {
+            tab("Care", icon: "heart", destination: .care)
+            tab("Play", icon: "tennisball", destination: .play)
+            tab("Friends", icon: "person.2", destination: .friends, count: app.friendsBadgeCount)
         }
         .padding(4)
         .background(forest.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func tab(_ label: String, icon: String, friends: Bool) -> some View {
-        let selected = app.showingFriends == friends
-        return Button {
-            app.showingFriends = friends
-            if friends { Task { await app.openFriends() } }
-        } label: {
-            Label(label, systemImage: icon)
-                .font(.system(size: 11, weight: .semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 7)
-                .background(selected ? paper : .clear, in: RoundedRectangle(cornerRadius: 8))
+    private func tab(_ label: String, icon: String, destination: PanelPage, count: Int = 0) -> some View {
+        let selected = page == destination
+        return Button { open(destination) } label: {
+            HStack(spacing: 5) {
+                Label(label, systemImage: icon)
+                if count > 0 {
+                    Text(count > 99 ? "99+" : "\(count)")
+                        .font(.system(size: 9, weight: .semibold))
+                        .monospacedDigit()
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                        .foregroundStyle(paper)
+                        .background(forest, in: Capsule())
+                }
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: 31)
+            .background(selected ? paper : .clear, in: RoundedRectangle(cornerRadius: 9))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(count > 0 ? "\(label), \(count) notifications" : label)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var care: some View {
         Group {
             card {
-                HStack {
-                    if app.pet.canChooseStartingBreed {
-                        Menu("Choose Breed") {
-                            ForEach(Breed.allCases.filter { $0 != .cat }) { breed in
-                                Button(breed.name) { app.chooseStartingBreed(breed) }
-                            }
-                        }
-                        .fixedSize()
-                        .disabled(!app.canManageDogs)
-                    } else {
-                        section(app.pet.breed.name)
-                    }
-                    Spacer(minLength: 5)
-                    myDogs
+                if app.pet.canChooseStartingBreed {
+                    startingBreedMenu
+                    Divider()
                 }
-                appearanceChoices
-                HStack {
-                    Text("Bond with you")
-                    Spacer()
-                    Text(app.pet.ownerBond, format: .percent.precision(.fractionLength(0)))
-                        .monospacedDigit()
-                }
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(forest)
-                ProgressView(value: app.pet.ownerBond)
-                    .tint(forest)
-                    .accessibilityLabel("Bond with you")
-            }
-            customization
-            card {
                 TimelineView(.periodic(from: .now, by: 60)) { timeline in
                     let hunger = app.pet.hunger(at: timeline.date)
                     HStack {
-                        section("Dinner")
+                        section("Fullness")
                         Spacer()
                         Text(hunger >= 0.62 ? "Hungry" : hunger >= 0.24 ? "Ready for a snack" : "Fed")
                             .font(.system(size: 11, weight: .medium))
@@ -230,57 +235,66 @@ struct CarePanel: View {
                         .tint(hunger >= 0.62 ? clay : forest)
                         .accessibilityLabel("Fullness")
                 }
-                button("Feed", icon: "fork.knife", primary: true) { app.feed() }
+                HStack(spacing: 8) {
+                    quickAction("Feed", icon: "fork.knife", primary: true) { app.feed() }
+                    quickAction(app.pet.quiet ? "Wake up" : "Bedtime",
+                                icon: app.pet.quiet ? "sun.max" : "moon") { app.toggleQuiet() }
+                }
+                .padding(.top, 3)
             }
-            soloPlay
             card {
-                section("Trick book")
-                ForEach(app.pet.availableTricks) { trick in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(trick.label).font(.system(size: 12, weight: .semibold))
-                            Text(app.pet.mastered(trick) ? "Learned" : "\(app.pet.progress(trick)) of 3 practices")
-                                .font(.system(size: 10)).foregroundStyle(forest)
-                        }
-                        Spacer()
-                        button(app.pet.mastered(trick) ? "Cue" : "Practice",
-                               icon: trick == .come ? "hand.wave" : "arrow.clockwise") { app.cue(trick) }
-                    }
+                HStack {
+                    section("Bond")
+                    Spacer()
+                    Text(app.pet.ownerBond, format: .percent.precision(.fractionLength(0)))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(forest)
+                        .monospacedDigit()
                 }
-                if app.pendingTrick != nil {
-                    button("Give a treat", icon: "gift", primary: true) { app.reward() }
-                }
-                let collected = app.pet.availableTricks.filter(\.isCollectible).count
-                Text("\(collected) of \(Trick.collectible.count) specialty tricks found. Watch a visitor show a trick to discover more.")
-                    .font(.system(size: 10))
+                ProgressView(value: app.pet.ownerBond)
+                    .tint(forest)
+                    .accessibilityLabel("Bond with you")
+                Text(app.pet.temperament.labels.joined(separator: " · "))
+                    .font(.system(size: 11))
                     .foregroundStyle(forest)
                     .fixedSize(horizontal: false, vertical: true)
             }
             card {
-                section("Habits")
-                if let habit = app.pendingHabit {
-                    HStack {
-                        Text(habit.name(for: app.pet.kind)).font(.system(size: 11))
-                        Spacer()
-                        button("Give a treat", icon: "gift", primary: true) { app.reward() }
-                    }
-                } else {
-                    let learned = Habit.allCases.filter { app.pet.habitRewards($0) > 0 }
-                    if learned.isEmpty {
-                        Text("Reward something your puppy does on \(app.pet.possessivePronoun) own to see it more often.")
-                            .font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        ForEach(learned) { habit in
-                            Label(habit.name(for: app.pet.kind), systemImage: "heart")
-                                .foregroundStyle(forest).font(.system(size: 11))
+                HStack(spacing: 9) {
+                    Button { open(.customize) } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "paintbrush")
+                                .font(.system(size: 13, weight: .medium))
+                                .frame(width: 28, height: 28)
+                                .background(moss, in: RoundedRectangle(cornerRadius: 8))
+                            Text("Customize").font(.system(size: 13, weight: .semibold))
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(forest)
                         }
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Customize")
+                    .accessibilityHint("Change name, look, bed, or outfits")
+                    Spacer(minLength: 3)
+                    myDogs
                 }
             }
-            if app.saveProblem == nil && !app.note.isEmpty {
-                Text(app.note).font(.system(size: 11)).foregroundStyle(forest)
-            }
         }
+    }
+
+    private var startingBreedMenu: some View {
+        Menu {
+            ForEach(Breed.allCases.filter { $0 != .cat }) { breed in
+                Button(breed.name) { app.chooseStartingBreed(breed) }
+            }
+        } label: {
+            Label("Choose Breed", systemImage: "pawprint")
+        }
+        .fixedSize()
+        .disabled(!app.canManageDogs)
     }
 
     private var myDogs: some View {
@@ -300,71 +314,159 @@ struct CarePanel: View {
         } label: {
             Label("My Dogs", systemImage: "pawprint")
         }
+        .menuStyle(.borderlessButton)
         .fixedSize()
         .disabled(!app.canManageDogs)
     }
 
-    private var appearanceChoices: some View {
-        HStack(spacing: 10) {
-            VStack(spacing: 5) {
-                HStack {
-                    Text("Gender")
-                    Spacer(minLength: 5)
-                    Picker("Gender", selection: Binding(get: { app.pet.dogGender }, set: { app.chooseDogGender($0) })) {
-                        Text("Unspecified").tag(nil as DogGender?)
-                        ForEach(DogGender.allCases, id: \.self) { gender in
-                            Text(gender.label).tag(Optional(gender))
+    private var play: some View {
+        Group {
+            soloPlay
+            card {
+                DisclosureGroup(isExpanded: $tricksExpanded) {
+                    VStack(alignment: .leading, spacing: 9) {
+                        ForEach(app.pet.availableTricks) { trick in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(trick.label).font(.system(size: 12, weight: .semibold))
+                                    Text(app.pet.mastered(trick) ? "Learned" : "\(app.pet.progress(trick)) of 3 practices")
+                                        .font(.system(size: 11)).foregroundStyle(forest)
+                                }
+                                Spacer()
+                                button(app.pet.mastered(trick) ? "Cue" : "Practice",
+                                       icon: trick == .come ? "hand.wave" : "arrow.clockwise") { app.cue(trick) }
+                                    .accessibilityLabel("\(app.pet.mastered(trick) ? "Cue" : "Practice") \(trick.label)")
+                            }
                         }
+                        let collected = app.pet.availableTricks.filter(\.isCollectible).count
+                        Text("\(collected) of \(Trick.collectible.count) specialty tricks found. Watch a visitor show a trick to discover more.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(forest)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .labelsHidden()
-                    .fixedSize()
-                }
-                HStack {
-                    Text("Look")
-                    Spacer(minLength: 5)
-                    Picker("Look", selection: Binding(get: { app.pet.chosenDogLook }, set: { app.chooseDogLook($0) })) {
-                        Text("Automatic").tag(nil as DogLook?)
-                        ForEach(DogLook.allCases, id: \.self) { look in
-                            Text(look.label).tag(Optional(look))
-                        }
-                    }
-                    .labelsHidden()
-                    .fixedSize()
+                    .padding(.top, 8)
+                } label: {
+                    section("Trick book")
                 }
             }
-            .font(.system(size: 11, weight: .medium))
-            decorPreview(.idle)
+            card {
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: 5) {
+                        let learned = Habit.allCases.filter { app.pet.habitRewards($0) > 0 }
+                        if learned.isEmpty {
+                            Text("Reward things your dog does on \(app.pet.possessivePronoun) own to see them more often.")
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            ForEach(learned) { habit in
+                                Label(habit.name(for: app.pet.kind), systemImage: "heart")
+                            }
+                        }
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(forest)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 6)
+                } label: {
+                    section("Habits")
+                }
+            }
         }
     }
 
+    private var customizeNavigation: some View {
+        HStack(spacing: 8) {
+            button("Care", icon: "chevron.left") { open(.care) }
+                .accessibilityLabel("Back to Care")
+            section("Customize")
+            Spacer()
+        }
+        .frame(minHeight: 39)
+    }
+
+    private var customize: some View {
+        Group {
+            card {
+                section("Your dog")
+                HStack {
+                    TextField("Pet name", text: $name)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(saveName)
+                    button("Save name", icon: nil) { saveName() }
+                        .disabled(name == app.pet.name)
+                }
+                if app.pet.canChooseStartingBreed { startingBreedMenu }
+                appearanceChoices
+            }
+            customization
+        }
+        .onChange(of: app.pet.name) { name = $0 }
+    }
+
+    private var appearanceChoices: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Text("Gender")
+                Spacer(minLength: 5)
+                Picker("Gender", selection: Binding(get: { app.pet.dogGender }, set: { app.chooseDogGender($0) })) {
+                    Text("Unspecified").tag(nil as DogGender?)
+                    ForEach(DogGender.allCases, id: \.self) { gender in
+                        Text(gender.label).tag(Optional(gender))
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            HStack {
+                Text("Look")
+                Spacer(minLength: 5)
+                Picker("Look", selection: Binding(get: { app.pet.chosenDogLook }, set: { app.chooseDogLook($0) })) {
+                    Text("Automatic").tag(nil as DogLook?)
+                    ForEach(DogLook.allCases, id: \.self) { look in
+                        Text(look.label).tag(Optional(look))
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+        }
+        .font(.system(size: 11, weight: .medium))
+    }
+
     private var customization: some View {
-        card {
-            DisclosureGroup {
-                VStack(alignment: .leading, spacing: 10) {
+        Group {
+            card {
+                DisclosureGroup {
                     HStack {
                         VStack(alignment: .leading, spacing: 6) {
-                            Picker("Bed", selection: bedChoice(\.style)) {
+                            Picker("Style", selection: bedChoice(\.style)) {
                                 ForEach(BedStyle.allCases) { Text($0.label).tag($0) }
                             }
                             Picker("Color", selection: bedChoice(\.color)) { colorChoices }
                         }
                         decorPreview(.sleep)
                     }
-                    Divider()
+                    .font(.system(size: 11))
+                    .padding(.top, 7)
+                } label: {
+                    section("Bed")
+                }
+            }
+            card {
+                DisclosureGroup {
                     HStack {
                         VStack(alignment: .leading, spacing: 6) {
                             Toggle("Knit sweater", isOn: clothingChoice(\.sweater))
                             Toggle("Pom-pom hat", isOn: clothingChoice(\.hat))
-                            Picker("Outfit color", selection: clothingChoice(\.color)) { colorChoices }
+                            Picker("Color", selection: clothingChoice(\.color)) { colorChoices }
                                 .disabled(!app.pet.wardrobe.sweater && !app.pet.wardrobe.hat)
                         }
                         decorPreview(.idle)
                     }
+                    .font(.system(size: 11))
+                    .padding(.top, 7)
+                } label: {
+                    section("Outfits")
                 }
-                .font(.system(size: 11))
-                .padding(.top, 7)
-            } label: {
-                section("Customize")
             }
         }
     }
@@ -389,7 +491,7 @@ struct CarePanel: View {
         })
     }
 
-    private func decorPreview(_ pose: Pose) -> some View {
+    private func decorPreview(_ pose: Pose, width: CGFloat = 91, height: CGFloat? = nil) -> some View {
         let pet = app.pet
         let rest = pose == .sleep
             ? DogRest(pose: DogSleepPose.preview(for: pet.breed, stage: pet.stage))
@@ -405,22 +507,23 @@ struct CarePanel: View {
                               bedDecoration: pet.bedroom, wardrobe: pet.wardrobe, rest: rest, dogLook: pet.dogLook)
             }
         }
-        .frame(width: 91, height: pose == .sleep ? 65 : 74)
+        .frame(width: width, height: height ?? (pose == .sleep ? 65 : 74))
         .accessibilityHidden(true)
     }
 
     private var soloPlay: some View {
         card {
-            section("Play")
             if let game = app.soloPlay {
-                switch game {
-                case .fetch: Text("\(app.pet.name) is fetching the ball.")
-                case .cursor: Text("Move your pointer and \(app.pet.name) will chase it.")
-                case .tug:
-                    Text("Swing the rope near your dog or hold it just above \(app.pet.objectPronoun) for a jump. Give it a firm pull to win it back.")
-                case .bone: Text("\(app.pet.name) is enjoying a bone.")
+                let (title, instructions) = switch game {
+                case .fetch: ("Fetch", "\(app.pet.name) is fetching the ball.")
+                case .cursor: ("Cursor chase", "Move your pointer and \(app.pet.name) will chase it.")
+                case .tug: ("Tug-of-war", "Swing the rope near your dog or hold it just above \(app.pet.objectPronoun) for a jump. Give it a firm pull to win it back.")
+                case .bone: ("Chew time", "\(app.pet.name) is enjoying a bone.")
                 }
+                section(title)
+                Text(instructions).fixedSize(horizontal: false, vertical: true)
             } else if app.aimingFetch {
+                section("Aim your throw")
                 Slider(value: $landing) {
                     Text("Landing spot")
                 } minimumValueLabel: {
@@ -436,18 +539,20 @@ struct CarePanel: View {
                     button("Cancel", icon: nil) { app.clearFetchAim() }
                 }
             } else {
-                HStack {
-                    button("Throw ball", icon: "tennisball") {
+                section("Games")
+                HStack(spacing: 8) {
+                    quickAction("Throw ball", icon: "tennisball") {
                         app.aimFetch(at: landing)
                     }
-                    button("Chase cursor", icon: "cursorarrow") { app.chaseCursor() }
+                    quickAction("Chase cursor", icon: "cursorarrow") { app.chaseCursor() }
                 }
-                HStack {
-                    button("Tug-of-war", icon: "hand.draw") { app.playTug() }
-                    button("Give bone", icon: nil) { app.giveBone() }
+                HStack(spacing: 8) {
+                    quickAction("Tug-of-war", icon: "hand.draw") { app.playTug() }
+                    quickAction("Give bone", icon: "gift") { app.giveBone() }
                 }
                 Text("Move your mouse back and forth over your dog to pet \(app.pet.objectPronoun).")
                     .foregroundStyle(forest)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .font(.system(size: 11))
@@ -458,34 +563,6 @@ struct CarePanel: View {
 
     private var friends: some View {
         Group {
-            card {
-                HStack {
-                    section("Add a friend")
-                    Spacer()
-                    if app.invite != nil {
-                        button("Copy invite", icon: "doc.on.doc", primary: true) { app.copyInvite() }
-                    }
-                }
-                HStack {
-                    TextField("Paste a VirtualPet invite link", text: $app.inviteText)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit(add)
-                    button("Paste", icon: nil) { app.pasteInvite() }
-                    button("Add", icon: nil, action: add)
-                        .disabled(app.inviteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-                if app.invite == nil && !app.hasSharedRelay {
-                    Text("Open a friend’s invite, or connect through Friends Settings.")
-                        .font(.system(size: 10))
-                        .foregroundStyle(forest)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if app.inbox.friendRequestsSupported == true || app.server == nil {
-                    button(app.ownerName.isEmpty ? "Set your name" : "Your name · \(app.ownerName)",
-                           icon: "person.crop.circle") { app.editOwnerName() }
-                }
-            }
-            .disabled(app.busy)
             if !app.network.isEmpty {
                 Text(app.network).font(.system(size: 11, weight: .medium))
                     .foregroundStyle(forest).fixedSize(horizontal: false, vertical: true)
@@ -496,18 +573,6 @@ struct CarePanel: View {
                     Task { await app.reconnectRelay() }
                 }
                 .disabled(app.busy)
-            }
-            if !app.friendRequests.isEmpty { friendRequestsCard }
-            if !app.deliveries.isEmpty { mailCard }
-            if let id = app.newFriendID, let friend = app.dogFriends.first(where: { $0.id == id }),
-               !app.outgoing.contains(where: { $0.recipientID == id }) {
-                card {
-                    section("Meet \(friend.name)")
-                    button("Send first visit", icon: "paperplane", primary: true) {
-                        Task { await app.send(friend, trick: nil) }
-                    }
-                    .disabled(app.busy)
-                }
             }
             if let liveVisit = app.liveVisit, liveVisit.id != app.playing?.id {
                 card {
@@ -535,6 +600,19 @@ struct CarePanel: View {
                     }
                 }
             }
+            if !app.friendRequests.isEmpty { friendRequestsCard }
+            if !app.deliveries.isEmpty { mailCard }
+            if let id = app.newFriendID, let friend = app.dogFriends.first(where: { $0.id == id }),
+               !app.outgoing.contains(where: { $0.recipientID == id }) {
+                card {
+                    section("Meet \(friend.name)")
+                    button("Send first visit", icon: "paperplane", primary: true) {
+                        Task { await app.send(friend, trick: nil) }
+                    }
+                    .disabled(app.busy)
+                }
+            }
+            addFriendCard
             if !app.dogFriends.isEmpty {
                 section("Pet friends")
                 ForEach(app.dogFriends.sorted(by: { left, right in
@@ -546,15 +624,55 @@ struct CarePanel: View {
             }
             if !app.postcards.isEmpty {
                 card {
-                    section("Postcards")
-                    ForEach(app.postcards.prefix(12)) { visit in
-                        let visitText = visit.playedFetch == true ? "played fetch with" : visit.activity == .play ? "played with" : "visited"
-                        Text("\(visit.sticker?.icon ?? "")  \(app.pet.name) \(visitText) \(visit.recipientName).")
-                            .font(.system(size: 11))
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ForEach(app.postcards.prefix(12)) { visit in
+                                let visitText = visit.playedFetch == true ? "played fetch with" : visit.activity == .play ? "played with" : "visited"
+                                Text("\(visit.sticker?.icon ?? "")  \(app.pet.name) \(visitText) \(visit.recipientName).")
+                            }
+                        }
+                        .font(.system(size: 11))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 6)
+                    } label: {
+                        section("Postcards")
                     }
                 }
             }
         }
+    }
+
+    private var addFriendCard: some View {
+        card {
+            DisclosureGroup(isExpanded: Binding(get: { inviteExpanded ?? app.dogFriends.isEmpty },
+                                                 set: { inviteExpanded = $0 })) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        TextField("Paste a VirtualPet invite link", text: $app.inviteText)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit(add)
+                        button("Paste", icon: nil) { app.pasteInvite() }
+                        button("Add", icon: nil, primary: true, action: add)
+                            .disabled(app.inviteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    if app.invite != nil {
+                        button("Copy invite", icon: "doc.on.doc") { app.copyInvite() }
+                    } else if app.server == nil && !app.hasSharedRelay {
+                        button("Connect to relay…", icon: "link") { app.configureFriendsRelay() }
+                    }
+                    if app.inbox.friendRequestsSupported == true || app.server == nil {
+                        button(app.ownerName.isEmpty ? "Set your name" : "Your name · \(app.ownerName)",
+                               icon: "person.crop.circle") { app.editOwnerName() }
+                    }
+                }
+                .padding(.top, 8)
+                .disabled(app.busy)
+            } label: {
+                section("Add a friend")
+            }
+        }
+        .onAppear { if !app.inviteText.isEmpty { inviteExpanded = true } }
+        .onChange(of: app.inviteText) { if !$0.isEmpty { inviteExpanded = true } }
     }
 
     private var mailCard: some View {
@@ -894,61 +1012,75 @@ struct CarePanel: View {
         }
     }
 
-    private var footer: some View {
-        HStack {
-            button(app.pet.quiet ? "Wake up" : "Bedtime", icon: app.pet.quiet ? "sun.max" : "moon") {
-                app.toggleQuiet()
+    private var activeActions: some View {
+        HStack(spacing: 8) {
+            if let trick = app.pendingTrick {
+                Label(trick.label, systemImage: "sparkles")
+                    .font(.system(size: 11, weight: .medium))
+            } else if let habit = app.pendingHabit {
+                Label(habit.name(for: app.pet.kind), systemImage: "heart")
+                    .font(.system(size: 11, weight: .medium))
+            }
+            Spacer(minLength: 0)
+            if app.pendingTrick != nil || app.pendingHabit != nil {
+                button("Give a treat", icon: "gift", primary: true) { app.reward() }
             }
             if app.soloPlay != nil {
                 button("End play", icon: "stop.circle") { app.endSoloPlay() }
             }
-            Spacer()
-            Menu {
+        }
+        .padding(.horizontal, 19)
+        .padding(.vertical, 9)
+        .background(moss)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private var settings: some View {
+        Menu {
+            Menu("Behavior") {
                 Button("Make this \(app.pet.possessivePronoun) favorite spot") { app.favoriteHere() }
                     .disabled(app.pet.quiet)
-                Button(app.pet.exploresWindows ? "Turn off window perches" : "Turn on window perches") {
-                    app.toggleWindowPerches()
-                }
-                Button(app.pet.showsBedtimePet ? "Hide pet and bed at bedtime" : "Show pet and bed at bedtime") {
-                    app.toggleBedtimeVisibility()
-                }
+                Toggle("Window perches", isOn: Binding(get: { app.pet.exploresWindows },
+                                                      set: { if app.pet.exploresWindows != $0 { app.toggleWindowPerches() } }))
+                Toggle("Show pet and bed at bedtime", isOn: Binding(get: { app.pet.showsBedtimePet },
+                                                                    set: { if app.pet.showsBedtimePet != $0 { app.toggleBedtimeVisibility() } }))
                 Toggle("Bark sounds", isOn: Binding(get: { app.pet.barkSounds == true },
                                                    set: { app.setBarkSounds($0) }))
                 Toggle("Occasional cursor chase", isOn: Binding(get: { app.pet.chasesCursorAutomatically },
                                                                 set: { app.setSpontaneousCursorChase($0) }))
-                Menu("Backup") {
-                    Button("Save Backup File…") { app.saveDogBackup() }
-                    Button("Copy Restore Link") { app.copyDogRestoreLink() }
-                    Divider()
-                    Button("Restore from File…") { app.chooseDogBackup() }
-                    Button("Restore from Link…") { app.pasteDogRestoreLink() }
-                    if app.canUndoRestore {
-                        Button("Undo Last Restore…") { app.undoDogRestore() }
-                    }
-                }
-                Menu("Friends Settings") {
-                    Button("Relay Address…") { app.configureFriendsRelay() }
-                        .disabled(app.busy)
-                    Button("Refresh Friends") { Task { await app.openFriends() } }
-                        .disabled(app.busy)
-                }
-                Divider()
-                if let checkForUpdates {
-                    Button("Check for Updates…", action: checkForUpdates)
-                }
-                Button("Quit VirtualPet") { NSApp.terminate(nil) }
-                    .keyboardShortcut("q")
-            } label: {
-                Image(systemName: "ellipsis.circle")
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help("More pet controls")
-            .accessibilityLabel("More pet controls")
+            Menu("Friends Settings") {
+                Button("Relay Address…") { app.configureFriendsRelay() }
+                    .disabled(app.busy)
+                Button("Refresh Friends") { Task { await app.openFriends() } }
+                    .disabled(app.busy)
+            }
+            Menu("Backup") {
+                Button("Save Backup File…") { app.saveDogBackup() }
+                Button("Copy Restore Link") { app.copyDogRestoreLink() }
+                Divider()
+                Button("Restore from File…") { app.chooseDogBackup() }
+                Button("Restore from Link…") { app.pasteDogRestoreLink() }
+                if app.canUndoRestore {
+                    Button("Undo Last Restore…") { app.undoDogRestore() }
+                }
+            }
+            Divider()
+            if let checkForUpdates {
+                Button("Check for Updates…", action: checkForUpdates)
+            }
+            Button("Quit VirtualPet") { NSApp.terminate(nil) }
+                .keyboardShortcut("q")
+        } label: {
+            Image(systemName: "gearshape")
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 28, height: 28)
         }
-        .padding(.horizontal, 19)
-        .padding(.vertical, 10)
-        .background(cream)
+        .menuIndicator(.hidden)
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Settings")
+        .accessibilityLabel("Settings")
     }
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -978,9 +1110,19 @@ struct CarePanel: View {
         .buttonStyle(PetButton(primary: primary))
     }
 
+    private func quickAction(_ label: String, icon: String, primary: Bool = false,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(label, systemImage: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .frame(maxWidth: .infinity, minHeight: 35)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PetButton(primary: primary))
+    }
+
     private func saveName() {
         app.rename(name)
-        renaming = false
     }
 
     private func add() {

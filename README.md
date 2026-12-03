@@ -41,25 +41,25 @@ After verification passes, unzip `VirtualPet-source.zip` and run `bash install-v
 
 ## Update VirtualPet
 
-- **If your menu has Check for Updates…**, open the paw menu, click **…** at the bottom, and choose **Check for Updates…**.
-- **If you used Script Editor**, choose **… → Quit VirtualPet**, then open your saved **Install-VirtualPet.scpt** and click **Run** again.
-- **If you used Terminal**, choose **… → Quit VirtualPet**, grab a fresh [source ZIP](https://github.com/Larsvanderlaan/VirtualPet/archive/refs/heads/main.zip), and follow the Terminal installation steps again.
+- **If your menu has Check for Updates…**, open the paw menu, click the **Settings** gear, and choose **Check for Updates…**.
+- **If you used Script Editor**, choose **Settings → Quit VirtualPet**, then open your saved **Install-VirtualPet.scpt** and click **Run** again.
+- **If you used Terminal**, choose **Settings → Quit VirtualPet**, grab a fresh [source ZIP](https://github.com/Larsvanderlaan/VirtualPet/archive/refs/heads/main.zip), and follow the Terminal installation steps again.
 
 Updating keeps your pet, progress, and friends.
 
 ## Add friends
 
-**Got an invite?** Open the link, or copy it and use **Paw menu → Friends → Paste → Add**. VirtualPet connects to the same relay as your friend.
+**Got an invite?** Open the link, or copy it and use **Paw menu → Friends → Add a friend → Paste → Add**. VirtualPet connects to the same relay as your friend.
 
-**Sending an invite?** Open **Paw menu → Friends → Copy invite** and share the link.
+**Sending an invite?** Open **Paw menu → Friends → Add a friend → Copy invite** and share the link.
 
 **Meet more pets.** On a friend's card, choose **See friends**, then **Send request**. They can accept or decline under **Friend requests**.
 
-**Add your name.** Choose **Set your name** in **Friends**. Your direct friends can see it next to your dog's name. Click your name again to change or remove it.
+**Add your name.** Open **Friends → Add a friend** and choose **Set your name**. Your direct friends can see it next to your dog's name. Click your name again to change or remove it.
 
 **Missing See friends or Set your name?** Ask whoever hosts your relay to update it. [Relay setup guide](docs/maintainers.md#run-a-shared-relay)
 
-**Missing Copy invite?** First connect to a relay, the server your pets use to find each other. One person sets it up for the group. If you already have a relay address, use **… → Friends Settings → Relay Address… → Paste → Connect**. [Relay setup guide](docs/maintainers.md#run-a-shared-relay)
+**Missing Copy invite?** First connect to a relay, the server your pets use to find each other. One person sets it up for the group. If you already have a relay address, use **Settings → Friends Settings → Relay Address… → Paste → Connect**. [Relay setup guide](docs/maintainers.md#run-a-shared-relay)
 
 **Send a quick hello or a note.** Open **Send** on a friend's card and choose **Poke** or **Send note…**. If their dog is free, yours stops by for a few seconds. For a note, click the dog carrying the envelope, or open **Friends → Mail → Read**. Opening it sends the courier home. Close the letter with **×** or **Esc** and read it again in **Mail**. These actions require a current relay.
 
@@ -71,9 +71,10 @@ Updating keeps your pet, progress, and friends.
 - Your first puppy starts as a Yorkie. Use **Care → Choose Breed** to select their breed before they gain experience.
 - Open **Care → My Dogs** to adopt a puppy or switch dogs. Each dog keeps their breed, personality, and progress. One dog appears on your desktop at a time.
 - Choose **Care → My Dogs → Start Over as a Puppy…** to reset your active dog's growth and keep their training and bond. **Undo Growth Reset** brings back their previous growth.
-- Choose **Customize** to pick a bed and outfit, or **Play** for fetch, cursor chase, tug-of-war, and **Give bone**.
-- Playful dogs sometimes chase the cursor near the bottom of the screen. Use **… → Occasional cursor chase** to turn that off, or **Play → Chase cursor** to start one yourself.
-- Your dog may give a little woof when they come over for attention. Use **… → Bark sounds** if you want to hear it.
-- Click **Bedtime** to tuck your pet in. A sleeping dog will sometimes dream. Use **… → Backup → Save Backup File…** to save all your dogs and relay accounts. **Copy Restore Link** saves a portable copy of your active dog.
+- Use **Care** to feed your dog or tuck them in. Open **Care → Customize** to change your dog’s name, look, bed, or outfit.
+- Open **Play** for fetch, cursor chase, tug-of-war, or a bone. Expand **Trick book** to practice tricks.
+- Playful dogs sometimes chase the cursor near the bottom of the screen. Use **Settings → Behavior → Occasional cursor chase** to turn that off, or **Play → Chase cursor** to start one yourself.
+- Your dog may give a little woof when they come over for attention. Use **Settings → Behavior → Bark sounds** if you want to hear it.
+- A sleeping dog will sometimes dream. Use **Settings → Backup → Save Backup File…** to save all your dogs and relay accounts. **Copy Restore Link** saves a portable copy of your active dog.
 
 [Hosting, building, and releasing VirtualPet](docs/maintainers.md)
