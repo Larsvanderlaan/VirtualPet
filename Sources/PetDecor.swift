@@ -3,7 +3,7 @@ import Foundation
 import ImageIO
 
 enum BedStyle: String, CaseIterable, Identifiable {
-    case classic, cloud, donut, saucer
+    case classic, cloud, donut, saucer, house
 
     var id: String { rawValue }
     var label: String {
@@ -12,6 +12,7 @@ enum BedStyle: String, CaseIterable, Identifiable {
         case .cloud: return "Cloud"
         case .donut: return "Sprinkle Donut"
         case .saucer: return "Flying Saucer"
+        case .house: return "Doghouse"
         }
     }
 }

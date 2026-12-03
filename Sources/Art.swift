@@ -86,8 +86,13 @@ struct PuppyArt {
                      bite: CGFloat = 0, diningDip: CGFloat = 0,
                      dreamTwitch: CGFloat = 0, rest: DogRest.Motion? = nil,
                      walkStep: Double? = nil, holdsLetter: Bool = false, dogLook: DogLook = .classic,
-                     onSharedCushion: Bool = false, bedNudge: CGFloat = 0) {
+                     onSharedCushion: Bool = false, bedNudge: CGFloat = 0, house: DogHouse.Motion? = nil) {
         if let sprites = DogSprites.forPet(breed, stage: stage, look: dogLook) {
+            if inBed && bedDecoration.style == .house {
+                drawHouse(sprites, in: context, rect: rect, breed: breed, stage: stage, facing: facing, time: time,
+                          decoration: bedDecoration, wardrobe: wardrobe, motion: house ?? .settled(elapsed: 0))
+                return
+            }
             drawDog(sprites, breed: breed, in: context, rect: rect, stage: stage, pose: pose,
                     facing: facing, time: time, phase: phase, visitor: visitor, inBed: inBed,
                     bedDecoration: bedDecoration, wardrobe: wardrobe, showsBowl: showsBowl, tugShift: tugShift, tugStep: tugStep,
@@ -265,7 +270,8 @@ struct PuppyArt {
                                 pose: Pose, facing: CGFloat, time: Double, phase: Double, visitor: Bool, inBed: Bool,
                                 bedDecoration: BedDecoration, wardrobe: DogWardrobe, showsBowl: Bool, tugShift: CGFloat, tugStep: Double?,
                                 bite: CGFloat, diningDip: CGFloat, dreamTwitch: CGFloat, rest: DogRest.Motion?,
-                                walkStep: Double?, holdsLetter: Bool, onSharedCushion: Bool, bedNudge: CGFloat) {
+                                walkStep: Double?, holdsLetter: Bool, onSharedCushion: Bool = false,
+                                bedNudge: CGFloat = 0, showsGround: Bool = true) {
         let frame = rest?.frame ?? DogSprites.frame(for: pose, time: time, phase: phase, visitor: visitor)
         let sleepArt = rest?.sleepPose.flatMap(sprites.sleepArt)
         let scale = min(rect.width / 120, rect.height / 98)
@@ -275,7 +281,7 @@ struct PuppyArt {
         c.scaleBy(x: scale, y: scale)
         if inBed {
             bed(c, decoration: bedDecoration, front: false)
-        } else if !onSharedCushion {
+        } else if showsGround && !onSharedCushion {
             c.saveGState()
             c.setAlpha(0.18)
             let shadow: CGFloat = breed == .mastiff ? 37 : breed == .greatDane ? 35 : 30
@@ -382,13 +388,115 @@ struct PuppyArt {
         c.restoreGState()
     }
 
-    static func drawBed(in c: CGContext, rect: CGRect, decoration: BedDecoration) {
+    private static func drawHouse(_ sprites: DogSprites, in c: CGContext, rect: CGRect, breed: Breed, stage: Int,
+                                  facing: CGFloat, time: Double, decoration: BedDecoration, wardrobe: DogWardrobe,
+                                  motion: DogHouse.Motion) {
+        let house = DogHouse(breed: breed, stage: stage)
+        let scale = min(rect.width / 120, rect.height / 98)
+        let sleep = DogSleepPose.forHouse(breed, stage: stage)
+        let doorway = house.door
+        c.saveGState()
+        c.translateBy(x: rect.midX, y: rect.maxY - 11 * scale)
+        c.scaleBy(x: scale, y: scale)
+
+        func cabin(opacity: CGFloat, front: Bool = false) {
+            guard opacity > 0 else { return }
+            c.saveGState()
+            c.setAlpha(opacity)
+            c.beginTransparencyLayer(auxiliaryInfo: nil)
+            if front { house.threshold(c, color: decoration.color) }
+            else { house.draw(c, color: decoration.color) }
+            c.endTransparencyLayer()
+            c.restoreGState()
+        }
+
+        func puppy(_ posture: DogRest.Motion, x: CGFloat, y: CGFloat, toward: CGFloat,
+                   walk: Double? = nil, exterior: CGFloat = 0) {
+            c.saveGState()
+            if exterior < 1 {
+                c.addPath(doorway)
+                if exterior > 0 {
+                    // As the dog steps inside, the near jamb covers its hindquarters last.
+                    let edge = -house.doorBounds.width / 2 - 56 + 178 * exterior
+                    let outside = facing > 0 ? CGRect(x: -145, y: -130, width: edge + 145, height: 150)
+                        : CGRect(x: -edge, y: -130, width: edge + 145, height: 150)
+                    c.addRect(outside)
+                }
+                c.clip()
+            }
+            drawDog(sprites, breed: breed, in: c, rect: CGRect(x: x - 60, y: y - 87, width: 120, height: 98),
+                    stage: stage, pose: walk == nil ? .sleep : .walk, facing: toward, time: time, phase: 0,
+                    visitor: false, inBed: false, bedDecoration: decoration, wardrobe: wardrobe,
+                    showsBowl: false, tugShift: 0, tugStep: nil, bite: 0, diningDip: 0, dreamTwitch: 0,
+                    rest: posture, walkStep: walk, holdsLetter: false, showsGround: exterior >= 1)
+            c.restoreGState()
+        }
+
+        let insideEnd = house.doorBounds.width / 2 + 55
+        switch motion {
+        case .entering(let elapsed, let offset):
+            cabin(opacity: 1)
+            cabin(opacity: 1, front: true)
+            if elapsed < 1.02 {
+                let step = DogHouse.smooth(elapsed / 1.02)
+                let duck = DogHouse.smooth((elapsed - 0.12) / 0.47)
+                let depth = DogHouse.smooth((elapsed - 0.19) / 0.53)
+                let reach = offset * (1 - step) + facing * insideEnd * step
+                let wag = Int((2 + 2 * sin(elapsed * 26)).rounded())
+                let frame: DogSprites.Frame = elapsed < 0.27 ? .idle : DogSprites.Frame.wag[wag]
+                puppy(DogRest.Motion(frame: frame, width: 1 - 0.17 * depth, height: 1 - 0.31 * duck),
+                      x: reach, y: -5 * depth, toward: facing, walk: frame == .idle ? elapsed * 3.2 : nil,
+                      exterior: 1 - depth)
+            } else {
+                let turn = DogHouse.smooth((elapsed - 1.05) / 0.61)
+                puppy(DogRest.Motion(sleepPose: sleep, width: 0.90 + 0.07 * turn, height: 0.87 + 0.07 * turn),
+                      x: facing * insideEnd * (1 - turn), y: -7 - 2 * (1 - turn), toward: -facing)
+            }
+            if elapsed > 0.43 { cabin(opacity: DogHouse.smooth((elapsed - 0.43) / 0.3), front: true) }
+        case .settled(let elapsed, let peekTime):
+            let peek = peekTime.map {
+                min(DogHouse.smooth($0 / 0.35), DogHouse.smooth((DogHouse.peekDuration - $0) / 0.45))
+            } ?? 0
+            let breath = time == 1 ? 0 : CGFloat(1 - cos(elapsed * 2.2)) * 0.008
+            cabin(opacity: 1)
+            let awake = peek > 0.35
+            let posture = DogRest.Motion(frame: awake ? .bowRest : .sleep, sleepPose: awake ? nil : sleep,
+                                         width: 0.97 - 0.07 * peek, height: (awake ? 0.76 : 0.94) + breath)
+            puppy(posture, x: -facing * 8 * peek, y: -7 + 3 * peek, toward: -facing)
+            cabin(opacity: 1, front: true)
+        case .leaving(let elapsed):
+            let outside = DogHouse.smooth((elapsed - 0.20) / 0.65)
+            let stand = DogHouse.smooth((elapsed - 0.27) / 0.24)
+            let cabinOpacity = 1 - DogHouse.smooth((elapsed - 0.60) / 0.31)
+            cabin(opacity: cabinOpacity)
+            cabin(opacity: cabinOpacity, front: true)
+            let waking: DogRest.Motion
+            if elapsed < 0.1 {
+                waking = DogRest.Motion(sleepPose: sleep, width: 0.97, height: 0.94)
+            } else if elapsed < 0.40 {
+                waking = DogRest.Motion(frame: .bowRest, width: 0.90, height: 0.76)
+            } else {
+                waking = DogRest.Motion(frame: .idle, width: 0.90 + 0.10 * stand, height: 0.76 + 0.24 * stand)
+            }
+            puppy(waking, x: -facing * house.approach * outside, y: -7 * (1 - outside),
+                  toward: -facing, walk: elapsed >= 0.40 ? elapsed * 2.6 : nil, exterior: outside)
+        }
+        c.restoreGState()
+    }
+
+    static func drawBed(in c: CGContext, rect: CGRect, decoration: BedDecoration, breed: Breed, stage: Int) {
         let scale = min(rect.width / 120, rect.height / 98)
         c.saveGState()
         c.translateBy(x: rect.midX, y: rect.maxY - 11 * scale)
         c.scaleBy(x: scale, y: scale)
-        bed(c, decoration: decoration, front: false)
-        bed(c, decoration: decoration, front: true)
+        if decoration.style == .house, breed != .cat {
+            let house = DogHouse(breed: breed, stage: stage)
+            house.draw(c, color: decoration.color)
+            house.threshold(c, color: decoration.color)
+        } else {
+            bed(c, decoration: decoration, front: false)
+            bed(c, decoration: decoration, front: true)
+        }
         c.restoreGState()
     }
 
@@ -1129,6 +1237,7 @@ final class PuppyCanvas: NSView {
     var onSharedCushion = false
     var bedNudge: CGFloat = 0
     var rest: DogRest.Motion?
+    var house: DogHouse.Motion?
     var showsBowl = true
     var tugShift: CGFloat = 0
     var tugStep: Double?
@@ -1150,14 +1259,17 @@ final class PuppyCanvas: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let dream = DogDream(elapsed: sleepElapsed)
-        let sleepingDog = pose == .sleep && breed != .cat && (rest == nil || rest?.sleepPose != nil)
+        let asleepInHouse: Bool
+        if case .settled(_, let peek) = house { asleepInHouse = peek == nil } else { asleepInHouse = false }
+        let sleepingDog = pose == .sleep && breed != .cat
+            && (inBed && bedDecoration.style == .house ? asleepInHouse : rest == nil || rest?.sleepPose != nil)
         PuppyArt.draw(in: context, rect: artBounds, coat: coat, stage: stage, pose: pose,
                       facing: facing, time: time, phase: phase, visitor: visitor,
                       breed: breed, inBed: inBed, bedDecoration: bedDecoration, wardrobe: wardrobe,
                       showsBowl: showsBowl, tugShift: tugShift, tugStep: tugStep, bite: bite, diningDip: diningDip,
                       dreamTwitch: sleepingDog && time != 1 ? dream.twitch : 0, rest: rest,
                       walkStep: walkStep, holdsLetter: holdsLetter, dogLook: dogLook,
-                      onSharedCushion: onSharedCushion, bedNudge: bedNudge)
+                      onSharedCushion: onSharedCushion, bedNudge: bedNudge, house: house)
         if sleepingDog && caption.isEmpty {
             context.saveGState()
             context.translateBy(x: 0, y: artBounds.minY)

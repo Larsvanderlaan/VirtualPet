@@ -43,13 +43,20 @@ enum DogSleepPose: Int, CaseIterable {
         }
         return .looseCurl
     }
+
+    static func forHouse(_ breed: Breed, stage: Int) -> Self {
+        let options = available(for: breed, stage: stage).map(\.pose)
+        return [.tightCurl, .chinOnPaws, .looseCurl, .side].first { options.contains($0) } ?? .looseCurl
+    }
 }
 
 struct DogRest {
     let pose: DogSleepPose
+    var style = BedStyle.classic
     let breathPeriod = Double.random(in: 2.7...3.7)
 
     var settleDuration: Double {
+        if style == .house { return DogHouse.entryDuration }
         switch pose {
         case .looseCurl, .tightCurl: return 1.65
         case .bellyUp: return 1.85
