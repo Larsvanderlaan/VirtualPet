@@ -18,6 +18,8 @@ final class DogSprites {
     private let gait: DogGait
     private let isPuppy: Bool
     private let face: DogFace
+    private let lookArt: DogLookArt?
+    private let styledFrames = NSCache<NSNumber, CGImage>()
     private let pantingBoxer: CGImage?
     private let restURL: URL?
     private let motionURL: URL?
@@ -40,20 +42,23 @@ final class DogSprites {
         return cache
     }()
 
-    private init?(_ breed: Breed, puppy: Bool) {
+    private init?(_ breed: Breed, puppy: Bool, look: DogLook) {
         let name = breed.rawValue + (puppy ? "-puppy" : "")
         guard let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "PetSprites"),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let atlas = CGImageSourceCreateImageAtIndex(source, 0, nil),
               atlas.width == 5 * Self.tile, atlas.height == 4 * Self.tile,
               let face = DogFace(breed: breed, puppy: puppy) else { return nil }
-        self.name = name
+        self.name = name + ":" + look.rawValue
         self.gait = breed.gait
         self.isPuppy = puppy
         self.face = face
+        let styling = DogLookArt(breed: breed, puppy: puppy, look: look)
+        lookArt = styling
         // The last tile holds the Boxer's gently opened, lowered jaw.
-        pantingBoxer = breed == .boxer ? atlas.cropping(to: CGRect(
+        let pantFrame = breed == .boxer ? atlas.cropping(to: CGRect(
             x: 4 * Self.tile, y: 3 * Self.tile, width: Self.tile, height: Self.tile)) : nil
+        pantingBoxer = pantFrame.map { styling?.apply(to: $0, frame: .mouthOpen) ?? $0 }
         restURL = Bundle.main.url(forResource: name + "-rest", withExtension: "png", subdirectory: "PetSprites")
         motionURL = Bundle.main.url(forResource: name + "-motion", withExtension: "png", subdirectory: "PetSprites")
         var sourceFrames = (0...Frame.mouthOpen.rawValue).compactMap { index in
@@ -68,21 +73,29 @@ final class DogSprites {
         frames = sourceFrames + [DogFace.restingBow(bow) ?? bow]
     }
 
-    static func forPet(_ breed: Breed, stage: Int) -> DogSprites? {
+    static func forPet(_ breed: Breed, stage: Int, look: DogLook = .classic) -> DogSprites? {
         guard breed != .cat else { return nil }
-        if breed != .yorkie, stage <= 0, let puppy = sprites(for: breed, puppy: true) { return puppy }
-        return sprites(for: breed, puppy: false)
+        if breed != .yorkie, stage <= 0, let puppy = sprites(for: breed, puppy: true, look: look) { return puppy }
+        return sprites(for: breed, puppy: false, look: look)
     }
 
-    private static func sprites(for breed: Breed, puppy: Bool) -> DogSprites? {
-        let key = (breed.rawValue + (puppy ? "-puppy" : "")) as NSString
+    private static func sprites(for breed: Breed, puppy: Bool, look: DogLook) -> DogSprites? {
+        let key = (breed.rawValue + (puppy ? "-puppy" : "") + ":" + look.rawValue) as NSString
         if let cached = atlases.object(forKey: key) { return cached }
-        guard let sprites = DogSprites(breed, puppy: puppy) else { return nil }
+        guard let sprites = DogSprites(breed, puppy: puppy, look: look) else { return nil }
         atlases.setObject(sprites, forKey: key)
         return sprites
     }
 
-    subscript(_ frame: Frame) -> CGImage { frames[frame.rawValue] }
+    subscript(_ frame: Frame) -> CGImage {
+        let original = frames[frame.rawValue]
+        guard let lookArt else { return original }
+        let key = NSNumber(value: frame.rawValue)
+        if let cached = styledFrames.object(forKey: key) { return cached }
+        let image = lookArt.apply(to: original, frame: frame)
+        styledFrames.setObject(image, forKey: key)
+        return image
+    }
 
     final class SleepArt {
         let pose: DogSleepPose
@@ -120,7 +133,7 @@ final class DogSprites {
         }
         let rect = CGRect(x: pose.rawValue * Self.tile, y: 0, width: Self.tile, height: Self.tile)
         guard let image = atlas.cropping(to: rect) else { return nil }
-        let art = SleepArt(pose: pose, image: image)
+        let art = SleepArt(pose: pose, image: lookArt?.apply(to: image) ?? image)
         restFrames.setObject(art, forKey: key)
         return art
     }
@@ -152,7 +165,9 @@ final class DogSprites {
             let blink: Frame = sin(time * 4) > 0.25 ? .blinkStarting : .blinkClosed
             let key = "\(name):petting:\(frame.rawValue):\(blink.rawValue)" as NSString
             if let image = Self.expressiveFrames.object(forKey: key) { return image }
-            guard let image = face.addingBlink(from: self[blink], to: self[frame]) else { return self[frame] }
+            guard let blinkArt = face.addingBlink(from: frames[blink.rawValue], to: frames[frame.rawValue])
+            else { return self[frame] }
+            let image = lookArt?.apply(to: blinkArt, frame: frame) ?? blinkArt
             Self.expressiveFrames.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
             return image
         case .idle, .shy:
@@ -182,8 +197,9 @@ final class DogSprites {
         }
         let key = "\(name):\(frame.rawValue):\(expression.rawValue):\(opened)" as NSString
         if let image = Self.expressiveFrames.object(forKey: key) { return image }
-        guard let image = face.draw(self[frame], expression: expression,
-                                    headDown: pose == .eat, opened: opened) else { return self[frame] }
+        guard let expressionArt = face.draw(frames[frame.rawValue], expression: expression,
+                                            headDown: pose == .eat, opened: opened) else { return self[frame] }
+        let image = lookArt?.apply(to: expressionArt, frame: frame) ?? expressionArt
         Self.expressiveFrames.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
         return image
     }
@@ -208,13 +224,16 @@ final class DogSprites {
             motionAtlas.setObject(image, forKey: "atlas")
         }
         let cell = CGRect(x: index % 4 * size, y: index / 4 * size, width: size, height: size)
-        guard let image = atlas.cropping(to: cell) else { return nil }
+        guard let original = atlas.cropping(to: cell) else { return nil }
+        let image = lookArt?.apply(to: original, frame: frame) ?? original
         motionFrames.setObject(image, forKey: key)
         return image
     }
 
     func footwork(_ frame: Frame, cycle: Double, fixedHeadFrom: CGFloat? = nil) -> CGImage? {
-        if let motion = motionArt(frame, cycle: cycle) { return motion }
+        if let motion = motionArt(frame, cycle: cycle) {
+            return motion
+        }
         let step = Int(floor(cycle * 8)) & 7
         let key = NSNumber(value: frame.rawValue * 8 + step)
         if let cached = walkingFrames.object(forKey: key) { return cached }

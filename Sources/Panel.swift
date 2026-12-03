@@ -198,6 +198,7 @@ struct CarePanel: View {
                     .labelsHidden()
                     .fixedSize()
                 }
+                appearanceChoices
                 HStack {
                     Text("Bond with you")
                     Spacer()
@@ -262,7 +263,7 @@ struct CarePanel: View {
                 } else {
                     let learned = Habit.allCases.filter { app.pet.habitRewards($0) > 0 }
                     if learned.isEmpty {
-                        Text("Reward something your puppy does on their own to see it more often.")
+                        Text("Reward something your puppy does on \(app.pet.possessivePronoun) own to see it more often.")
                             .font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
                     } else {
                         ForEach(learned) { habit in
@@ -275,6 +276,39 @@ struct CarePanel: View {
             if app.saveProblem == nil && !app.note.isEmpty {
                 Text(app.note).font(.system(size: 11)).foregroundStyle(forest)
             }
+        }
+    }
+
+    private var appearanceChoices: some View {
+        HStack(spacing: 10) {
+            VStack(spacing: 5) {
+                HStack {
+                    Text("Gender")
+                    Spacer(minLength: 5)
+                    Picker("Gender", selection: Binding(get: { app.pet.dogGender }, set: { app.chooseDogGender($0) })) {
+                        Text("Unspecified").tag(nil as DogGender?)
+                        ForEach(DogGender.allCases, id: \.self) { gender in
+                            Text(gender.label).tag(Optional(gender))
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                HStack {
+                    Text("Look")
+                    Spacer(minLength: 5)
+                    Picker("Look", selection: Binding(get: { app.pet.chosenDogLook }, set: { app.chooseDogLook($0) })) {
+                        Text("Automatic").tag(nil as DogLook?)
+                        ForEach(DogLook.allCases, id: \.self) { look in
+                            Text(look.label).tag(Optional(look))
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+            }
+            .font(.system(size: 11, weight: .medium))
+            decorPreview(.idle)
         }
     }
 
@@ -341,7 +375,7 @@ struct CarePanel: View {
                 PuppyArt.draw(in: context, rect: CGRect(origin: .zero, size: size), coat: pet.coat,
                               stage: pet.stage, pose: pose, facing: 1, time: 1, phase: 0.5, visitor: false,
                               breed: pet.appearance, inBed: pose == .sleep,
-                              bedDecoration: pet.bedroom, wardrobe: pet.wardrobe, rest: rest)
+                              bedDecoration: pet.bedroom, wardrobe: pet.wardrobe, rest: rest, dogLook: pet.dogLook)
             }
         }
         .frame(width: 91, height: pose == .sleep ? 65 : 74)
@@ -355,7 +389,8 @@ struct CarePanel: View {
                 switch game {
                 case .fetch: Text("\(app.pet.name) is fetching the ball.")
                 case .cursor: Text("Move your pointer and \(app.pet.name) will chase it.")
-                case .tug: Text("Swing the rope near your dog. Give them slack and they'll pull it tight.")
+                case .tug:
+                    Text("Swing the rope near your dog. Give \(app.pet.objectPronoun) slack and \(app.pet.subjectPronoun) will pull it tight.")
                 case .bone: Text("\(app.pet.name) is enjoying a bone.")
                 }
             } else if app.aimingFetch {
@@ -384,7 +419,7 @@ struct CarePanel: View {
                     button("Tug-of-war", icon: "hand.draw") { app.playTug() }
                     button("Give bone", icon: nil) { app.giveBone() }
                 }
-                Text("Move your mouse back and forth over your dog to pet them.")
+                Text("Move your mouse back and forth over your dog to pet \(app.pet.objectPronoun).")
                     .foregroundStyle(forest)
             }
         }
@@ -677,7 +712,7 @@ struct CarePanel: View {
                     Text("Friendship \(friend.bond) of 12")
                     if let details = friend.details, details.breed != Breed.cat.rawValue {
                         Text(details.temperament.joined(separator: " · "))
-                        Text(details.mastered.isEmpty ? "Practicing their first trick" :
+                        Text(details.mastered.isEmpty ? "Practicing \(details.gender?.possessive ?? "their") first trick" :
                             "Mastered " + details.mastered.map(\.label).joined(separator: ", "))
                     }
                     if let memory = friend.memory {
@@ -842,7 +877,7 @@ struct CarePanel: View {
             }
             Spacer()
             Menu {
-                Button("Make this their favorite spot") { app.favoriteHere() }
+                Button("Make this \(app.pet.possessivePronoun) favorite spot") { app.favoriteHere() }
                     .disabled(app.pet.quiet)
                 Button(app.pet.exploresWindows ? "Turn off window perches" : "Turn on window perches") {
                     app.toggleWindowPerches()

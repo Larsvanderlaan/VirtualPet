@@ -29,6 +29,12 @@ try {
     if (!sqlite.prepare("SELECT 1 FROM sqlite_master WHERE name = 'deliveries'").get()) {
         sqlite.exec(readFileSync(new URL("drizzle/0003_deliveries.sql", import.meta.url), "utf8"));
     }
+    if (!sqlite.prepare("SELECT 1 FROM pragma_table_info('visits') WHERE name = 'dog_look'").get()) {
+        sqlite.exec(readFileSync(new URL("drizzle/0004_dog_looks.sql", import.meta.url), "utf8"));
+    }
+    if (!sqlite.prepare("SELECT 1 FROM pragma_table_info('deliveries') WHERE name = 'dog_look'").get()) {
+        sqlite.exec(readFileSync(new URL("drizzle/0005_delivery_dog_looks.sql", import.meta.url), "utf8"));
+    }
     sqlite.exec("COMMIT");
 } catch (error) {
     sqlite.exec("ROLLBACK");

@@ -72,6 +72,22 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
     }
 }
 
+enum DogGender: String, Codable, CaseIterable {
+    case boy, girl
+
+    var label: String { rawValue.capitalized }
+    var suggestedLook: DogLook { self == .boy ? .boy : .girl }
+    var subject: String { self == .boy ? "he" : "she" }
+    var object: String { self == .boy ? "him" : "her" }
+    var possessive: String { self == .boy ? "his" : "her" }
+}
+
+enum DogLook: String, Codable, CaseIterable {
+    case classic, boy, girl
+
+    var label: String { rawValue.capitalized }
+}
+
 enum Trick: String, CaseIterable, Codable, Identifiable {
     case come, spin
     case bow
@@ -202,6 +218,8 @@ struct Pet: Codable {
     var habits: [String: Int]?
     var windowPerches: Bool?
     var chosenBreed: String? = Breed.yorkie.rawValue
+    var dogGender: DogGender?
+    var chosenDogLook: DogLook?
     var hideBedtimePet: Bool?
     var specialtyTrick: String?
     var collectedTricks: Set<String>?
@@ -235,6 +253,10 @@ struct Pet: Codable {
         return choice == .cat ? .mixed : choice
     }
     var appearance: Breed { kind == .cat ? .cat : breed }
+    var dogLook: DogLook { chosenDogLook ?? dogGender?.suggestedLook ?? .classic }
+    var subjectPronoun: String { dogGender?.subject ?? "they" }
+    var objectPronoun: String { dogGender?.object ?? "them" }
+    var possessivePronoun: String { dogGender?.possessive ?? "their" }
     var ownerBond: Double { trustByKind?[kind.rawValue] ?? (kind == .cat ? 0.18 : 0.42) }
     var canWander: Bool { kind == .cat && allowCatOutings == true }
     var chasesCursorAutomatically: Bool { spontaneousCursorChase != false }

@@ -59,7 +59,7 @@ function score(body, key) {
 function appearance(body) {
     return [score(body, "social"), score(body, "playful"),
         choice(body, "coat", [0, 1, 2, 3]), choice(body, "stage", [0, 1, 2]),
-        choice(body, "breed", [null, ...breeds])];
+        choice(body, "breed", [null, ...breeds]), choice(body, "dogLook", [null, "boy", "girl"])];
 }
 function dogDetails(value) {
     if (value == null) return null;
@@ -69,7 +69,8 @@ function dogDetails(value) {
         !Array.isArray(tricks) || tricks.length > 5 || !tricks.every(trick => [...starterTricks, ...specialtyTricks].includes(trick))) {
         throw new Problem(400, "Invalid dog profile.");
     }
-    return JSON.stringify({breed, stage, temperament, tricks: [...new Set(tricks)]});
+    const gender = choice(value, "gender", [null, "boy", "girl"]);
+    return JSON.stringify({breed, stage, temperament, tricks: [...new Set(tricks)], gender});
 }
 function sql(db, query, ...parameters) { return db.prepare(query).bind(...parameters); }
 async function rows(db, query, ...parameters) { return (await sql(db, query, ...parameters).all()).results; }
@@ -115,7 +116,7 @@ async function inbox(db, identity, now, addedFriend = null) {
         deliveries: deliveries.map(d => ({
             id: d.id, note: d.note, opened: d.opened != null,
             canArrive: d.arrived == null && d.opened == null && d.created > now - deliveryWindow,
-            dog: {name: d.name, social: d.social, playful: d.playful, coat: d.coat, stage: d.stage, breed: d.breed}
+            dog: {name: d.name, social: d.social, playful: d.playful, coat: d.coat, stage: d.stage, breed: d.breed, dogLook: d.dog_look}
         })),
         friendRequests: requests.map(request => ({...request, incoming: request.incoming === 1})),
         friends: friends.map(({id, name, ownerName, bond, details}) => ({
@@ -124,7 +125,7 @@ async function inbox(db, identity, now, addedFriend = null) {
         visits: visits.map(v => ({
             id: v.id, senderID: v.sender, recipientID: v.recipient,
             senderName: v.senderName, recipientName: v.recipientName, social: v.social, playful: v.playful,
-            coat: v.coat, stage: v.stage, breed: v.breed, hostBreed: v.hostBreed, status: v.status,
+            coat: v.coat, stage: v.stage, breed: v.breed, hostBreed: v.hostBreed, dogLook: v.dog_look, status: v.status,
             trick: starterTricks.includes(v.trick) ? v.trick : null,
             collectibleTrick: specialtyTricks.includes(v.trick) ? v.trick : null,
             activity: v.activity === "fetch" ? "play" : v.activity, playedFetch: v.activity === "fetch", sticker: v.sticker,
@@ -141,8 +142,8 @@ async function sendDelivery(db, sender, body, now) {
     const paired = await sql(db, "SELECT 1 FROM friendship WHERE low = ? AND high = ?", ...[sender, friend].sort()).first();
     if (!paired) throw new Problem(403, "Add that dog as a friend first.");
     const note = deliveryNote(body.note);
-    await sql(db, "INSERT INTO deliveries (id,sender,recipient,note,social,playful,coat,stage,breed,created) "
-        + "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (? IS NOT NULL OR NOT EXISTS ("
+    await sql(db, "INSERT INTO deliveries (id,sender,recipient,note,social,playful,coat,stage,breed,dog_look,created) "
+        + "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (? IS NOT NULL OR NOT EXISTS ("
         + "SELECT 1 FROM deliveries WHERE sender = ? AND recipient = ? AND note IS NULL AND created > ?)) "
         + "ON CONFLICT(id) DO NOTHING", id, sender, friend, note, ...appearance(body), now,
         note, sender, friend, now - pokeCooldown).run();
@@ -217,10 +218,11 @@ async function joinedRoom(db, visit, me, action, body, now) {
     if (action === "join" && live) {
         if (host) {
             const snapshot = appearance(body);
-            await sql(db, "INSERT INTO rooms (visit_id, host_seen, host_social, host_playful, host_coat, host_stage, host_breed, turn) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(visit_id) DO UPDATE SET "
+            await sql(db, "INSERT INTO rooms (visit_id, host_seen, host_social, host_playful, host_coat, host_stage, host_breed, host_dog_look, turn) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(visit_id) DO UPDATE SET "
                 + "host_seen=excluded.host_seen, host_social=excluded.host_social, host_playful=excluded.host_playful, "
-                + "host_coat=excluded.host_coat, host_stage=excluded.host_stage, host_breed=excluded.host_breed",
+                + "host_coat=excluded.host_coat, host_stage=excluded.host_stage, host_breed=excluded.host_breed, "
+                + "host_dog_look=excluded.host_dog_look",
                 visit.id, now, ...snapshot, visit.recipient).run();
         } else {
             if (!room) throw new Problem(409, "The host hasn't opened the live playdate yet.");
@@ -253,9 +255,9 @@ async function joinedRoom(db, visit, me, action, body, now) {
         status: room.status, turnID: room.turn, otherOnline: room[other] >= now - liveFor && room[other] > 0,
         sequence: room.sequence, events: JSON.parse(room.events).sort((a, b) => a.sequence - b.sequence),
         partner: host ? {name: room.senderName, social: visit.social, playful: visit.playful, coat: visit.coat,
-            stage: visit.stage, breed: visit.breed} :
+            stage: visit.stage, breed: visit.breed, dogLook: visit.dog_look} :
             {name: room.recipientName, social: room.host_social, playful: room.host_playful, coat: room.host_coat,
-                stage: room.host_stage, breed: room.host_breed}
+                stage: room.host_stage, breed: room.host_breed, dogLook: room.host_dog_look}
     };
 }
 
@@ -369,8 +371,8 @@ async function route(request, db) {
         const paired = await sql(db, "SELECT 1 FROM friendship WHERE low = ? AND high = ?", ...[identity, friend].sort()).first();
         if (!paired) throw new Problem(403, "Add that dog as a friend first.");
         await expirePending(db, identity, now);
-        await sql(db, "INSERT INTO visits (id,sender,recipient,social,playful,coat,stage,breed,trick,created,updated) "
-            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        await sql(db, "INSERT INTO visits (id,sender,recipient,social,playful,coat,stage,breed,dog_look,trick,created,updated) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             + "ON CONFLICT(sender,recipient) WHERE status IN ('pending','accepted') DO NOTHING",
             randomCode(16), identity, friend, ...appearance(body),
             choice(body, "trick", [null, ...starterTricks, ...specialtyTricks]), now, now).run();
