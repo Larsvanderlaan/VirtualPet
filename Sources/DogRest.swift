@@ -19,9 +19,17 @@ enum DogSleepPose: Int, CaseIterable {
         }
     }
 
+    private static func available(for breed: Breed, stage: Int) -> [(pose: Self, weight: Int)] {
+        let hasAtlas = DogSprites.forPet(breed, stage: stage)?.hasSleepAtlas == true
+        return weights(for: breed).filter { $0.pose == .looseCurl || hasAtlas }
+    }
+
+    static func preview(for breed: Breed, stage: Int) -> Self {
+        available(for: breed, stage: stage).max { $0.weight < $1.weight }?.pose ?? .looseCurl
+    }
+
     static func choose(for breed: Breed, stage: Int) -> Self {
-        let sprites = DogSprites.forPet(breed, stage: stage)
-        let options = weights(for: breed).filter { $0.pose == .looseCurl || sprites?.sleepArt($0.pose) != nil }
+        let options = available(for: breed, stage: stage)
         let total = options.reduce(0) { $0 + $1.weight }
         guard total > 0 else { return .looseCurl }
         var ticket = Int.random(in: 0..<total)
@@ -53,6 +61,8 @@ struct DogRest {
         var angle: CGFloat = 0
         var rise: CGFloat = 0
         var shift: CGFloat = 0
+        var fadingFrom: DogSprites.Frame?
+        var blend: CGFloat = 1
     }
 
     func motion(at elapsed: Double, breed: Breed, reduced: Bool) -> Motion {
@@ -66,29 +76,35 @@ struct DogRest {
             let lowering = smooth((progress - 0.23) / 0.32)
             if pose == .looseCurl || pose == .tightCurl {
                 let turn = sin(.pi * lowering)
-                let frame: DogSprites.Frame = lowering < 0.45 ? .sniff : .sleep
-                let height = lowering < 0.45 ? 0.90 - 0.33 * lowering : 1.05 - 0.08 * lowering
-                return Motion(frame: frame, width: 1 - 0.20 * turn, height: height,
-                              angle: 0.08 * turn, rise: 2 * (1 - lowering), shift: -3 * turn)
+                let blend = smooth(Double((lowering - 0.30) / 0.40))
+                return Motion(width: 1 - 0.20 * turn, height: 0.90 + 0.07 * lowering - 0.12 * turn,
+                              angle: 0.08 * turn, rise: 2 * (1 - lowering), shift: -2 * (1 - lowering) - 3 * turn,
+                              fadingFrom: blend < 1 ? .sniff : nil, blend: blend)
             }
-            return Motion(frame: .bowRest, width: 1 - 0.05 * lowering, height: 0.89 - 0.30 * lowering,
-                          angle: 0.05 * lowering, rise: 3 * (1 - lowering))
+            return Motion(frame: .bowRest, width: 1 - 0.05 * lowering, height: 0.90 - 0.20 * lowering,
+                          angle: 0.05 * lowering, rise: 2 * (1 - lowering), shift: -2 * (1 - lowering),
+                          fadingFrom: lowering < 0.30 ? .sniff : nil, blend: smooth(Double(lowering / 0.30)))
         }
         if pose == .bellyUp && progress < 0.73 {
             let roll = smooth((progress - 0.55) / 0.18)
-            return Motion(frame: .roll, width: 0.90 + 0.10 * roll, height: 0.79 + 0.10 * roll,
-                          angle: -0.30 + 0.26 * roll, rise: 2 * sin(.pi * roll), shift: -3 * (1 - roll))
+            return Motion(frame: .roll, width: 0.95 + 0.05 * roll, height: 0.70 + 0.19 * roll,
+                          angle: 0.05 - 0.09 * roll, rise: 2 * sin(.pi * roll), shift: -2 * sin(.pi * roll),
+                          fadingFrom: roll < 0.55 ? .bowRest : nil, blend: smooth(Double(roll / 0.55)))
         }
 
         let landing = pose == .bellyUp ? 0.73 : 0.55
         let settle = 1 - smooth((progress - landing) / (1 - landing))
+        let blend = smooth((progress - landing) / 0.10)
+        let curled = pose == .looseCurl || pose == .tightCurl
         let sleepTime = max(0, elapsed - settleDuration)
         let breath = CGFloat(1 - cos(sleepTime * 2 * .pi / breathPeriod)) / 2
         let depth: CGFloat = breed == .pug ? 0.026 : pose == .bellyUp ? 0.022 : 0.016
-        return Motion(sleepPose: pose, width: 1 + 0.015 * settle + 0.004 * breath,
-                      height: 1 - 0.045 * settle + depth * breath,
-                      angle: (pose == .bellyUp ? -0.06 : 0.045) * settle,
-                      rise: (pose == .bellyUp ? 0.5 : 1.7) * settle)
+        let previous: DogSprites.Frame = curled ? .sleep : pose == .bellyUp ? .roll : .bowRest
+        let initialHeight: CGFloat = curled ? 0.97 : pose == .bellyUp ? 0.89 : 0.70
+        return Motion(sleepPose: pose, width: 1 - (previous == .bowRest ? 0.05 : 0) * settle + 0.004 * breath,
+                      height: 1 - (1 - initialHeight) * settle + depth * breath,
+                      angle: (curled ? 0 : pose == .bellyUp ? -0.04 : 0.05) * settle,
+                      fadingFrom: blend < 1 && pose != .looseCurl ? previous : nil, blend: blend)
     }
 
     private func smooth(_ value: Double) -> CGFloat {

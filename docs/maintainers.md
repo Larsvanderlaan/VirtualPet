@@ -22,7 +22,7 @@ pets.example.com {
 
 The host opens **… → Friends Settings → Relay Address…**, enters that HTTPS address once, then chooses **Friends → Copy invite**. Friends can use the link to connect and add your pet. Keep the database in a persistent location to preserve friendships, memories, and postcards across restarts.
 
-Use the current relay for breeds on playdates, friends' dog stats, and collectible tricks. The local runner upgrades the existing database when it starts. For Cloudflare, apply the new migration before deploying the Worker.
+Use the current relay for playdates, dog stats, collectible tricks, owner names, and friend requests. The local runner upgrades the existing database when it starts. For Cloudflare, apply the migrations before deploying the Worker. Older app versions can keep using invites and visits.
 
 For a same-Mac test, connect to `http://127.0.0.1:8765`. Run this command in the folder containing the app to open a second instance with its own save directory.
 
@@ -47,7 +47,7 @@ Enter the HTTPS address from the deployment output under **… → Friends Setti
 
 With the Apple Command Line Tools installed, run `./build.sh` from the repository root. The app appears at `build/VirtualPet.app`. Pass a destination path followed by `--universal` to build for both Apple silicon and Intel.
 
-App data lives under `~/Library/Application Support/VirtualPet`. Feeding, training, and habits stay on the Mac. The relay stores display names, friendship history, visits, and live tosses. Window perches use window geometry on the Mac.
+App data lives under `~/Library/Application Support/VirtualPet`. Feeding, training, and habits stay on the Mac. The relay stores pet names, optional owner names, friend requests, friendship history, visits, and live tosses. Owner names appear only to direct friends. Window perches use window geometry on the Mac.
 
 ## Package a notarized release
 

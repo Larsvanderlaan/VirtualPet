@@ -166,7 +166,7 @@ struct Pet: Codable {
     var display: UInt32?
     var habits: [String: Int]?
     var windowPerches: Bool?
-    var chosenBreed: String?
+    var chosenBreed: String? = Breed.yorkie.rawValue
     var hideBedtimePet: Bool?
     var specialtyTrick: String?
     var collectedTricks: Set<String>?
@@ -182,8 +182,10 @@ struct Pet: Codable {
     var wearsHat: Bool?
     var chosenOutfitColor: String?
     var barkSounds: Bool?
+    var spontaneousCursorChase: Bool?
 
-    var kind: PetKind { selectedKind ?? .dog }
+    static let catsEnabled = false
+    var kind: PetKind { Self.catsEnabled ? selectedKind ?? .dog : .dog }
     var stage: Int {
         let progress = kind == .cat ? catExperience ?? 0 : experience
         return progress >= 12 ? 2 : progress >= 5 ? 1 : 0
@@ -200,6 +202,7 @@ struct Pet: Codable {
     var appearance: Breed { kind == .cat ? .cat : breed }
     var ownerBond: Double { trustByKind?[kind.rawValue] ?? (kind == .cat ? 0.18 : 0.42) }
     var canWander: Bool { kind == .cat && allowCatOutings == true }
+    var chasesCursorAutomatically: Bool { spontaneousCursorChase != false }
     var bedroom: BedDecoration {
         BedDecoration(style: chosenBed.flatMap(BedStyle.init(rawValue:)) ?? .classic,
                       color: chosenBedColor.flatMap(DecorColor.init(rawValue:)) ?? .sage)
@@ -211,6 +214,7 @@ struct Pet: Codable {
     }
 
     mutating func chooseKind(_ kind: PetKind, at date: Date = Date()) {
+        guard kind == .dog || Self.catsEnabled else { return }
         selectedKind = kind
         if kind == .cat, catLastMeal == nil { catLastMeal = date.addingTimeInterval(-3 * 3600) }
     }
@@ -284,14 +288,14 @@ struct Pet: Codable {
         traits.learn(trick)
     }
 
-    mutating func remember(_ id: String, _ activity: Activity, receptive: Bool) {
+    mutating func remember(_ id: String, _ activity: Activity, receptive: Bool, as species: PetKind) {
         guard processed.insert(id).inserted else { return }
-        grow()
+        grow(species)
         traits.meet(activity, receptive: receptive)
     }
 
-    private mutating func grow() {
-        if kind == .cat { catExperience = (catExperience ?? 0) + 1 } else { experience += 1 }
+    private mutating func grow(_ species: PetKind? = nil) {
+        if (species ?? kind) == .cat { catExperience = (catExperience ?? 0) + 1 } else { experience += 1 }
     }
 
     private mutating func buildTrust(_ amount: Double) {

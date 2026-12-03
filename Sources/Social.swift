@@ -6,6 +6,7 @@ struct Friend: Codable, Identifiable {
     let bond: Int
     let memory: FriendshipMemory?
     let details: DogDetails?
+    var ownerName: String? = nil
     var nickname: String {
         switch bond {
         case 0: return "Just met"
@@ -14,6 +15,21 @@ struct Friend: Codable, Identifiable {
         default: return "Best buds"
         }
     }
+}
+
+struct FriendConnection: Decodable, Identifiable {
+    let id: String
+    let name: String
+}
+
+struct FriendRequest: Decodable, Identifiable {
+    let id: String
+    let name: String
+    let incoming: Bool
+}
+
+enum FriendRequestAction: String {
+    case send, accept, decline, cancel
 }
 
 struct DogDetails: Codable, Equatable {
@@ -70,7 +86,9 @@ struct Visit: Codable, Identifiable {
     let playedFetch: Bool?
     let breed: String?
     let collectibleTrick: String?
+    var hostBreed: String? = nil
     var showcase: Trick? { collectibleTrick.flatMap(Trick.init(rawValue:)) ?? trick }
+    var isLegacyCatVisit: Bool { breed == Breed.cat.rawValue || hostBreed == Breed.cat.rawValue }
 }
 
 struct Playmate: Codable {
@@ -114,6 +132,25 @@ struct Account: Codable {
 struct SocialSettings: Codable {
     var selected: String?
     var accounts: [String: Account] = [:]
+    var ownerName: String?
+
+    mutating func normalizeRelayAddresses() {
+        if let selected, let canonical = Relay.canonical(selected), canonical != selected {
+            // Keep the account the user was using. An older build could have
+            // registered distinct accounts for both spellings.
+            if let current = accounts[selected] {
+                let other = accounts.updateValue(current, forKey: canonical)
+                accounts[selected] = other?.id == current.id ? nil : other
+            }
+            self.selected = canonical
+        }
+        for address in accounts.keys.sorted() {
+            guard let canonical = Relay.canonical(address), canonical != address,
+                  let account = accounts[address] else { continue }
+            if accounts[canonical] == nil { accounts[canonical] = account }
+            if accounts[canonical]?.id == account.id { accounts.removeValue(forKey: address) }
+        }
+    }
 }
 
 struct Inbox: Decodable {
@@ -125,6 +162,8 @@ struct Inbox: Decodable {
     let catsSupported: Bool?
     var visitCancellation: Bool? = nil
     var expandedBreedsSupported: Bool? = nil
+    var friendRequestsSupported: Bool? = nil
+    var friendRequests: [FriendRequest]? = nil
     static let empty = Inbox(friends: [], visits: [], liveSupported: nil, addedFriend: nil,
                              collectibleTricks: nil, catsSupported: nil)
 }
@@ -174,7 +213,15 @@ struct Invite {
 
 struct RelayFailure: LocalizedError, Decodable {
     let error: String
+    let status: Int?
+    let rejectedRelay: String?
     var errorDescription: String? { error }
+
+    init(error: String, status: Int? = nil, rejectedRelay: String? = nil) {
+        self.error = error
+        self.status = status
+        self.rejectedRelay = rejectedRelay
+    }
 }
 
 private final class NoRedirect: NSObject, URLSessionTaskDelegate {
@@ -199,6 +246,9 @@ struct Relay {
         else { return nil }
         value.host = host
         value.scheme = scheme
+        if (scheme == "https" && value.port == 443) || (scheme == "http" && value.port == 80) {
+            value.port = nil
+        }
         value.path = ""
         return value.string
     }
@@ -220,8 +270,10 @@ struct Relay {
         let decoder = JSONDecoder()
         guard let response = response as? HTTPURLResponse else { throw RelayFailure(error: "No relay response.") }
         guard (200..<300).contains(response.statusCode) else {
-            throw (try? decoder.decode(RelayFailure.self, from: bytes)) ??
-                RelayFailure(error: "Relay unavailable (HTTP \(response.statusCode)).")
+            let message = (try? decoder.decode(RelayFailure.self, from: bytes))?.error
+                ?? "Relay unavailable (HTTP \(response.statusCode))."
+            throw RelayFailure(error: message, status: response.statusCode,
+                               rejectedRelay: response.statusCode == 401 && account != nil ? server : nil)
         }
         return try decoder.decode(T.self, from: bytes)
     }

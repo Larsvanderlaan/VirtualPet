@@ -10,8 +10,7 @@ struct TugRound {
     private var pendingTime = 0.0
     private var mayBiteAt = 0.45
     private var overpull = 0.0
-    private var takesSlack = false
-    private var mouthConnection: CGPoint?
+    private var previousPointer: CGPoint?
     private var hand = CGPoint.zero
     private var motion = RopeMotion()
 
@@ -20,6 +19,7 @@ struct TugRound {
     private(set) var gripping = false
     private(set) var velocity: CGFloat = 0
     private(set) var brace: CGFloat = 0
+    private(set) var tension: CGFloat = 0
 
     var points: [CGPoint] { motion.points }
 
@@ -46,28 +46,33 @@ struct TugRound {
             motion.seed(tip: tip, grip: RopeMotion.limited(target, from: tip), floor: floor)
         }
 
-        pendingTime += min(0.075, max(0, delta))
+        let frameTime = min(0.075, max(0, delta))
+        let previous = previousPointer ?? target
+        previousPointer = target
+        pendingTime += frameTime
         while pendingTime >= Self.step {
             pendingTime -= Self.step
             elapsed += Self.step
-            update(target: target, floor: floor, limits: playable, muzzle: muzzle, reducedMotion: reducedMotion)
+            let progress = CGFloat(max(0, 1 - pendingTime / frameTime))
+            let sampled = CGPoint(x: previous.x + (target.x - previous.x) * progress,
+                                  y: previous.y + (target.y - previous.y) * progress)
+            update(target: sampled, floor: floor, limits: playable, muzzle: muzzle, reducedMotion: reducedMotion)
         }
     }
 
     private mutating func update(target: CGPoint, floor: CGFloat, limits: ClosedRange<CGFloat>,
                                  muzzle: CGPoint, reducedMotion: Bool) {
         let dt = CGFloat(Self.step)
-        hand = eased(hand, toward: target, rate: 17, dt: dt)
-        guard let tip = motion.points.first, let grip = motion.points.last else { return }
+        let priorHand = hand
+        hand = eased(hand, toward: target, rate: 37, dt: dt)
+        guard let tip = motion.points.first else { return }
 
         if !gripping {
             let side = tip.x - x
             if abs(side) > 16 { facing = side.sign == .minus ? -1 : 1 }
             let jaw = mouth(at: floor, offset: muzzle)
-            if elapsed >= mayBiteAt && hypot(tip.x - jaw.x, (tip.y - jaw.y) * 0.67) <= 18 {
+            if elapsed >= mayBiteAt && hypot(tip.x - jaw.x, (tip.y - jaw.y) * 0.48) <= 15 {
                 gripping = true
-                takesSlack = true
-                mouthConnection = tip
             }
         }
 
@@ -78,29 +83,29 @@ struct TugRound {
             let jaw = mouth(at: floor, offset: muzzle)
             // A dog keeps its footing and facing while its teeth are on the rope.
             if (handle.x - jaw.x) * facing < 7 { handle.x = jaw.x + facing * 7 }
-            let span = hypot(grip.x - jaw.x, grip.y - jaw.y)
-            let handDistance = hypot(handle.x - jaw.x, handle.y - jaw.y)
-            let load = max(0, handDistance - RopeMotion.reach)
-            if span < RopeMotion.reach - 11 { takesSlack = true }
-            if span >= RopeMotion.reach - 2 { takesSlack = false }
+            let dx = handle.x - jaw.x, dy = handle.y - jaw.y
+            let span = max(1, hypot(dx, dy))
+            let taut = RopeMotion.reach - 3
+            let stretch = max(0, span - taut)
+            let tautness = bounded((span - (taut - 17)) / 19, 0...1)
+            let outward = ((hand.x - priorHand.x) * dx + (hand.y - priorHand.y) * dy) / (dt * span)
+            let yank = bounded(outward * 0.10, 0...34) * tautness
+            tension += (stretch + yank - tension) * (1 - exp(-21 * dt))
 
-            let taut = RopeMotion.reach - 1.5
-            let heightDifference = grip.y - jaw.y
+            let heightDifference = handle.y - jaw.y
             let horizontalReach = sqrt(max(0, taut * taut - heightDifference * heightDifference))
-            let slack = horizontalReach - (grip.x - jaw.x) * facing
-            let retreat = takesSlack && load < 4 ? min(110, max(0, slack) * 11) : 0
-            let drag = min(49, max(0, load - 5) * 1.9) * abs(handle.x - jaw.x) / max(1, handDistance)
-            let pullRhythm: CGFloat = reducedMotion ? 1 : 0.82 + 0.18 * cos(elapsed * 12)
-            speed = facing * (drag - retreat * pullRhythm)
-            effort = reducedMotion ? 0 : min(3.3, retreat * 0.032 + load * 0.045) * pullRhythm
+            let slack = horizontalReach - dx * facing
+            let retreat = min(105, max(0, slack - 4) * 6) * (1 - tautness)
+            let drag = min(112, max(0, tension - 6) * 1.8) * abs(dx) / span
+            let rhythm: CGFloat = reducedMotion ? 1 : 0.90 + 0.10 * cos(elapsed * 10)
+            speed = facing * (drag - retreat * rhythm)
+            effort = reducedMotion ? 0 : min(4.4, retreat * 0.027 + tension * 0.038)
 
-            // Reaching a taut rope from slack is a successful pull. Release only
-            // when the player keeps asking for more reach than the dog can hold.
-            overpull = load > 32 ? overpull + Self.step : max(0, overpull - 3 * Self.step)
-            if overpull >= 0.75 {
+            let strain = Double(bounded((tension - 47) / 25, 0...2.2))
+            overpull = strain > 0 ? overpull + strain * Self.step : max(0, overpull - 2.5 * Self.step)
+            if overpull >= 0.70 {
                 gripping = false
-                takesSlack = false
-                mouthConnection = nil
+                tension = 0
                 overpull = 0
                 mayBiteAt = elapsed + 0.85
                 speed = 0
@@ -109,7 +114,7 @@ struct TugRound {
             }
         } else {
             let gap = tip.x - x - muzzle.x * facing
-            speed = abs(gap) <= 4 ? 0 : bounded(gap * 11, -173...173)
+            speed = abs(gap) <= 4 ? 0 : bounded(gap * 9, -173...173)
         }
 
         velocity += (speed - velocity) * (1 - exp(-16 * dt))
@@ -118,15 +123,20 @@ struct TugRound {
         if x != proposed { velocity = 0 }
         brace += (effort - brace) * (1 - exp(-15 * dt))
 
-        if let connection = mouthConnection {
-            mouthConnection = eased(connection, toward: mouth(at: floor, offset: muzzle), rate: 28, dt: dt)
-        }
-        motion.step(anchor: mouthConnection, grip: handle, floor: floor + 4,
+        let anchor = gripping ? mouth(at: floor, offset: muzzle) : nil
+        motion.step(anchor: anchor, grip: handle, floor: floor + 4,
                     ceiling: floor + Self.playHeight + 13, dt: dt)
     }
 
     private func mouth(at floor: CGFloat, offset: CGPoint) -> CGPoint {
         CGPoint(x: x + facing * (offset.x - brace), y: floor + offset.y)
+    }
+
+    func drawingBounds(in visible: CGRect, floor: CGFloat) -> CGRect {
+        let radius = 240 + RopeMotion.reach + 16
+        let left = max(visible.minX, center - radius)
+        let right = min(visible.maxX, center + radius)
+        return CGRect(x: left, y: floor, width: max(1, right - left), height: Self.playHeight + 29).integral
     }
 }
 
@@ -198,7 +208,21 @@ private struct RopeMotion {
             }
         }
 
-        if anchor == nil {
+        if let anchor {
+            let chord = points[last]
+            let span = hypot(chord.x - anchor.x, chord.y - anchor.y)
+            let straightening = bounded((span - (Self.reach - 10)) / 10, 0...1) * 0.65
+            for index in 1..<last {
+                let fraction = CGFloat(index) / CGFloat(last)
+                let goal = CGPoint(x: anchor.x + (chord.x - anchor.x) * fraction,
+                                   y: anchor.y + (chord.y - anchor.y) * fraction)
+                let before = points[index]
+                points[index].x += (goal.x - before.x) * straightening
+                points[index].y += (goal.y - before.y) * straightening
+                previous[index].x += points[index].x - before.x
+                previous[index].y += points[index].y - before.y
+            }
+        } else {
             let tip = points[0]
             let limit = Self.limited(tip, from: points[last])
             // A fast cursor move can stretch the line before the short constraints converge.
@@ -233,10 +257,11 @@ final class TugRope {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenNone, .ignoresCycle]
     }
 
-    func draw(_ points: [CGPoint], in frame: CGRect) {
+    func draw(_ points: [CGPoint], in frame: CGRect, heldByDogs: Bool = false) {
         guard !points.isEmpty else { return }
         if window.frame != frame { window.setFrame(frame, display: false) }
         canvas.points = points.map { CGPoint(x: $0.x - frame.minX, y: $0.y - frame.minY) }
+        canvas.heldByDogs = heldByDogs
         canvas.needsDisplay = true
         if !window.isVisible { window.orderFrontRegardless() }
     }
@@ -249,6 +274,7 @@ final class TugRope {
 
 private final class RopeCanvas: NSView {
     var points: [CGPoint] = []
+    var heldByDogs = false
 
     override func draw(_ dirtyRect: NSRect) {
         guard let mouth = points.first, let grip = points.last else { return }
@@ -276,6 +302,10 @@ private final class RopeCanvas: NSView {
         let knot = NSBezierPath(ovalIn: CGRect(x: mouth.x - 3, y: mouth.y - 3, width: 6, height: 6))
         edge.setFill()
         knot.fill()
+        if heldByDogs {
+            NSBezierPath(ovalIn: CGRect(x: grip.x - 3, y: grip.y - 3, width: 6, height: 6)).fill()
+            return
+        }
         let handle = NSBezierPath(ovalIn: CGRect(x: grip.x - 7, y: grip.y - 7, width: 14, height: 14))
         NSColor(srgbRed: 0.40, green: 0.65, blue: 0.49, alpha: 1).setFill()
         handle.fill()

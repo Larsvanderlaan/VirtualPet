@@ -23,6 +23,9 @@ try {
     if (!sqlite.prepare("SELECT 1 FROM pragma_table_info('dogs') WHERE name = 'details'").get()) {
         sqlite.exec(readFileSync(new URL("drizzle/0001_dog_details.sql", import.meta.url), "utf8"));
     }
+    if (!sqlite.prepare("SELECT 1 FROM sqlite_master WHERE name = 'friend_requests'").get()) {
+        sqlite.exec(readFileSync(new URL("drizzle/0002_friend_requests.sql", import.meta.url), "utf8"));
+    }
     sqlite.exec("COMMIT");
 } catch (error) {
     sqlite.exec("ROLLBACK");

@@ -133,6 +133,22 @@ struct DogFace {
         return canvas.makeImage()
     }
 
+    func addingBlink(from blink: CGImage, to image: CGImage) -> CGImage? {
+        guard let canvas = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                     bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        canvas.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        for eye in eyes {
+            let bounds = CGRect(x: eye.x - eye.width, y: eye.y - eye.height,
+                                width: eye.width * 2, height: eye.height * 2).integral
+            if let patch = blink.cropping(to: bounds) {
+                canvas.draw(patch, in: CGRect(x: bounds.minX, y: CGFloat(image.height) - bounds.maxY,
+                                               width: bounds.width, height: bounds.height))
+            }
+        }
+        return canvas.makeImage()
+    }
+
     private func reshape(_ feature: Feature, in canvas: CGContext, source: UnsafeBufferPointer<UInt8>,
                          target: UnsafeMutablePointer<UInt8>, power: CGFloat, lift: CGFloat) {
         let stride = canvas.bytesPerRow

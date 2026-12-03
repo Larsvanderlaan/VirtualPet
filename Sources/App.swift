@@ -42,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.contentViewController = NSHostingController(rootView: panel)
         controller.badge = { [weak self] count in
             self?.status.button?.title = count > 0 ? " \(count)" : ""
-            self?.status.button?.setAccessibilityLabel(count > 0 ? "VirtualPet, \(count) visits" : "VirtualPet")
+            self?.status.button?.setAccessibilityLabel(count > 0 ? "VirtualPet, \(count) Friends notifications" : "VirtualPet")
         }
         controller.launch { [weak self] in self?.show() }
         if controller.showingFriends || controller.recoveryRequired { show() }
@@ -128,7 +128,7 @@ enum VirtualPet {
         c.setFillColor(CGColor(red: 0.99, green: 0.96, blue: 0.88, alpha: 1))
         c.fillPath()
         PuppyArt.draw(in: c, rect: CGRect(x: 60, y: 55, width: 390, height: 330), coat: 0, stage: 1,
-                      pose: .idle, facing: 1, time: 1, phase: 0, visitor: false)
+                      pose: .idle, facing: 1, time: 1, phase: 0, visitor: false, breed: .yorkie)
         guard let image = c.makeImage(),
               let writer = CGImageDestinationCreateWithURL(URL(fileURLWithPath: location) as CFURL,
                                                           UTType.png.identifier as CFString, 1, nil) else { return false }
