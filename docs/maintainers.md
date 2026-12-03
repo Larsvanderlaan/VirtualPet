@@ -20,7 +20,7 @@ pets.example.com {
 }
 ```
 
-The host opens **Settings → Friends Settings → Relay Address…**, enters that HTTPS address once, then chooses **Friends → Add a friend → Copy invite**. Friends can use the link to connect and add your pet. Keep the database in a persistent location to preserve friendships, memories, and postcards across restarts.
+The host opens **Settings → Friends Settings → Relay Address…**, enters that HTTPS address once, then chooses **Friends → Add a friend → Copy invite**. Friends can use the link to connect and add your pet. Once connected, they can share their own invites and visit friends who join the same relay. Keep the database in a persistent location to preserve friendships, memories, and postcards across restarts.
 
 Use the current relay for playdates, dog stats, collectible tricks, owner names, friend requests, and deliveries. The local runner upgrades the existing database when it starts. For Cloudflare, apply the migrations before deploying the Worker. Older app versions can keep using invites and visits.
 

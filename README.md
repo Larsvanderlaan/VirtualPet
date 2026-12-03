@@ -18,7 +18,7 @@ The script downloads the latest source from GitHub and builds VirtualPet on your
 
 **Install from Terminal**
 
-1. [Download the latest source ZIP](https://github.com/Larsvanderlaan/VirtualPet/archive/refs/heads/main.zip) and unzip it. If GitHub asks for access, ask a friend with access to send you the source ZIP.
+1. [Download the latest source ZIP](https://github.com/Larsvanderlaan/VirtualPet/archive/refs/heads/main.zip) and unzip it.
 2. Open **Terminal**. Type `bash` followed by a space, drag **install-virtualpet.sh** from the unzipped folder into Terminal, and press **Return**.
 3. If your Mac asks you to install Apple's free Command Line Tools, let the installation finish, then repeat step 2.
 4. When Finder reveals **VirtualPet.app**, open it and click the paw in the menu bar.
@@ -51,7 +51,7 @@ Updating keeps your pet, progress, and friends.
 
 **Got an invite?** Open the link, or copy it and use **Paw menu → Friends → Add a friend → Paste → Add**. VirtualPet connects to the same relay as your friend.
 
-**Sending an invite?** Open **Paw menu → Friends → Add a friend → Copy invite** and share the link.
+**Sending an invite?** Open **Paw menu → Friends → Add a friend → Copy invite** and share the link. Anyone who joins can share their own invite from the same menu. Once two dogs are friends on the same relay, they can visit each other.
 
 **Meet more pets.** On a friend's card, choose **See friends**, then **Send request**. They can accept or decline under **Friend requests**.
 
@@ -68,13 +68,18 @@ Updating keeps your pet, progress, and friends.
 ## Take care of your pet
 
 - Click the paw in your menu bar to open the panel. Click **×** in the top-right corner to hide it.
-- Your first puppy starts as a Yorkie. Use **Care → Choose Breed** to select their breed before they gain experience.
+- Your first puppy starts as a Yorkie. Use **Care → Choose Breed** to select their breed before they gain experience. As your dog gains experience, they grow from a puppy to a young dog and then an adult, with a different look at each stage.
 - Open **Care → My Dogs** to adopt a puppy or switch dogs. Each dog keeps their breed, personality, and progress. One dog appears on your desktop at a time.
 - Choose **Care → My Dogs → Start Over as a Puppy…** to reset your active dog's growth and keep their training and bond. **Undo Growth Reset** brings back their previous growth.
-- Use **Care** to feed your dog or tuck them in. Open **Care → Customize** to change your dog’s name, look, bed, or outfit.
+- Use **Care** to feed your dog or tuck them in. Dogs sometimes dream in bed.
+- Open **Care → Customize** to change your dog’s name, look, bed, or outfit. For a doghouse, expand **Bed** and choose **Doghouse** from the **Style** menu.
 - Open **Play** for fetch, cursor chase, tug-of-war, or a bone. Expand **Trick book** to practice tricks.
 - Playful dogs sometimes chase the cursor near the bottom of the screen. Use **Settings → Behavior → Occasional cursor chase** to turn that off, or **Play → Chase cursor** to start one yourself.
 - Your dog may give a little woof when they come over for attention. Use **Settings → Behavior → Bark sounds** if you want to hear it.
-- A sleeping dog will sometimes dream. Use **Settings → Backup → Save Backup File…** to save all your dogs and relay accounts. **Copy Restore Link** saves a portable copy of your active dog.
+## Back up and restore
+
+- **Settings → Backup → Save Backup File…** saves all your dogs and relay accounts. Choose **Restore from File…** and select the `.virtualpet` file to restore that collection and its saved relay accounts.
+- **Settings → Backup → Copy Restore Link** saves a portable copy of your active dog. Choose **Restore from Link…**, paste the link, and confirm to replace your active dog.
+- Use **Settings → Backup → Undo Last Restore…** to return to your previous save when the option is available.
 
 [Hosting, building, and releasing VirtualPet](docs/maintainers.md)
