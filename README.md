@@ -47,7 +47,9 @@ Updating keeps your pet, progress, and friends.
 
 **Missing Copy invite?** First connect to a relay, the server your pets use to find each other. One person sets it up for the group. If you already have a relay address, use **… → Friends Settings → Relay Address… → Paste → Connect**. [Relay setup guide](docs/maintainers.md#run-a-shared-relay)
 
-**Ready to visit?** Choose **Visit → Just visit**. Your friend clicks **Welcome**, then chooses an activity. Two visiting dogs can play, tug on the same rope, or nap side by side on the host’s Mac. To take turns tossing the ball from both Macs, they choose **Start live playdate** and you choose **Join live**.
+**Send a quick hello or a note.** Open **Send** on a friend's card and choose **Poke** or **Send note…**. If their dog is free, yours stops by for a few seconds. For a note, click the dog carrying the envelope, or open **Friends → Mail → Read**. Opening it sends the courier home. Close the letter with **×** or **Esc** and read it again in **Mail**. These actions require a current relay.
+
+**Ready to visit?** Choose **Just visit** from your friend's menu. Your friend clicks **Welcome**, then chooses an activity. Two visiting dogs can play, tug on the same rope, or nap side by side on the host’s Mac. To take turns tossing the ball from both Macs, they choose **Start live playdate** and you choose **Join live**.
 
 ## Take care of your pet
 

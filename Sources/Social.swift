@@ -109,6 +109,34 @@ struct Playmate: Codable {
     }
 }
 
+struct DogDelivery: Decodable, Identifiable {
+    let id: String
+    let note: String?
+    let opened: Bool
+    let canArrive: Bool
+    let dog: Playmate
+
+    static let noteLimit = 240
+    static func newID() -> String { UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "") }
+
+    static func cleaned(_ input: String) -> String {
+        input.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func valid(_ text: String) -> Bool {
+        !text.isEmpty && text.unicodeScalars.count <= noteLimit
+            && text.split(separator: "\n", omittingEmptySubsequences: false).count <= 10
+            && text.unicodeScalars.allSatisfy { scalar in
+                scalar == "\n" || (scalar.properties.generalCategory != .control
+                    && scalar != "\u{2028}" && scalar != "\u{2029}")
+            }
+    }
+}
+
+struct DeliveryClaim: Decodable { let claimed: Bool }
+
 struct Toss: Decodable {
     let sequence: Int
     let who: String
@@ -164,6 +192,8 @@ struct Inbox: Decodable {
     var expandedBreedsSupported: Bool? = nil
     var friendRequestsSupported: Bool? = nil
     var friendRequests: [FriendRequest]? = nil
+    var deliveriesSupported: Bool? = nil
+    var deliveries: [DogDelivery]? = nil
     static let empty = Inbox(friends: [], visits: [], liveSupported: nil, addedFriend: nil,
                              collectibleTricks: nil, catsSupported: nil)
 }

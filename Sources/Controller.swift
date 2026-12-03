@@ -7,6 +7,7 @@ final class Controller: ObservableObject {
     @Published private(set) var pet: Pet
     @Published private(set) var social: SocialSettings
     @Published private(set) var inbox = Inbox.empty
+    @Published private(set) var readingLetter: DogDelivery?
     @Published private(set) var friendConnections: [String: [FriendConnection]] = [:]
     @Published private(set) var pendingTrick: Trick?
     @Published private(set) var pendingHabit: Habit?
@@ -56,7 +57,10 @@ final class Controller: ObservableObject {
     var offersLive: Bool { inbox.liveSupported == true }
     var ownerName: String { social.ownerName ?? "" }
     var friendRequests: [FriendRequest] { inbox.friendRequests ?? [] }
-    var friendsBadgeCount: Int { incoming.count + friendRequests.filter(\.incoming).count }
+    var deliveries: [DogDelivery] { inbox.deliveries ?? [] }
+    var friendsBadgeCount: Int {
+        incoming.count + friendRequests.filter(\.incoming).count + deliveries.filter { !$0.opened }.count
+    }
     var dogFriends: [Friend] { inbox.friends.filter { $0.details?.breed != Breed.cat.rawValue } }
     private var relayDetails: DogDetails {
         DogDetails(pet: pet, supportsCats: inbox.catsSupported == true,
@@ -399,6 +403,69 @@ final class Controller: ObservableObject {
                 self.apply(latest)
             }
             if self.network.isEmpty || self.network.hasPrefix("Could") { self.network = "Connected." }
+            await self.presentDelivery(on: relay)
+        }
+    }
+
+    func sendDelivery(to friend: Friend, id: String, note: String? = nil) async -> Bool {
+        guard inbox.deliveriesSupported == true, !busy, !recoveryRequired, let relay = client else { return false }
+        let message = note.map(DogDelivery.cleaned)
+        guard message.map(DogDelivery.valid) ?? true else { return false }
+        var sent = false
+        await run {
+            var values: [String: Any] = [
+                "id": id, "friend": friend.id, "social": self.pet.traits.social, "playful": self.pet.traits.playful,
+                "coat": self.pet.coat, "stage": self.pet.stage, "breed": self.relayAppearance
+            ]
+            if let message { values["note"] = message }
+            let updated: Inbox = try await relay.request("deliveries", values)
+            self.apply(updated)
+            self.network = message == nil ? "Poked \(friend.name)." : "Letter sent to \(friend.name)."
+            sent = true
+        }
+        return sent
+    }
+
+    func openDelivery(_ delivery: DogDelivery, fromDesktop: Bool = false) {
+        guard deliveries.contains(where: { $0.id == delivery.id }) else { return }
+        if delivery.note != nil {
+            readingLetter = delivery
+            showingFriends = true
+            if fromDesktop { clickAction?() }
+        }
+        desktop.sendCourierHome(delivery.id)
+        if !delivery.opened { Task { await markDeliveryOpened(delivery.id) } }
+    }
+
+    func closeLetter() { readingLetter = nil }
+
+    private func markDeliveryOpened(_ id: String) async {
+        guard let relay = client else { return }
+        for _ in 0..<50 {
+            guard client?.account?.id == relay.account?.id else { return }
+            if !busy { break }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+        await run {
+            let updated: Inbox = try await relay.request("deliveries/\(id)/open", [:])
+            self.apply(updated)
+        }
+    }
+
+    private func presentDelivery(on relay: Relay) async {
+        guard readingLetter == nil, pendingTrick == nil, pendingHabit == nil, playing == nil,
+              liveVisit == nil, desktop.canShowDelivery,
+              let next = deliveries.last(where: { $0.canArrive && $0.dog.breed != Breed.cat.rawValue }) else { return }
+        do {
+            let response: DeliveryClaim = try await relay.request("deliveries/\(next.id)/arrive", [:])
+            if response.claimed {
+                desktop.deliver(next, onArrival: { [weak self] in
+                    guard next.note == nil else { return }
+                    Task { await self?.markDeliveryOpened(next.id) }
+                }, open: { [weak self] in self?.openDelivery(next, fromDesktop: true) })
+            }
+        } catch {
+            if (error as? RelayFailure)?.rejectedRelay != nil { reportRelayError(error) }
         }
     }
 
@@ -612,6 +679,8 @@ final class Controller: ObservableObject {
             leavePlaydate()
             newFriendID = nil
             friendConnections = [:]
+            readingLetter = nil
+            desktop.clearCourier()
             playing = nil
             selectedActivity = nil
             desktop.clearVisit()
@@ -845,6 +914,7 @@ extension Controller {
         leavePlaydate()
         desktop.comeHome()
         desktop.clearVisit()
+        desktop.clearCourier()
         clearReward()
         pet = restored
         social = configuration
@@ -858,6 +928,7 @@ extension Controller {
         selectedActivity = nil
         newFriendID = nil
         inbox = .empty
+        readingLetter = nil
         friendConnections = [:]
         network = ""
         inviteText = ""
