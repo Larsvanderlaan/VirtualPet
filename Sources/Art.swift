@@ -247,8 +247,9 @@ struct PuppyArt {
         let mouth = bowMouth(breed: breed, stage: stage)
         let scale = min(rect.width / 120, rect.height / 98)
         let growth = spriteGrowth(for: breed, stage: stage)
+        let height = spriteHeightGrowth(for: breed, stage: stage)
         return CGPoint(x: (mouth.x / 2 - 48) * growth * scale,
-                       y: (TugStance.pawLine + (89 - mouth.y / 2) * growth) * scale)
+                       y: (TugStance.pawLine + (89 - mouth.y / 2) * height) * scale)
     }
 
     static func tugDog(breed: Breed, stage: Int, in rect: CGRect) -> TugRound.Dog {
@@ -269,6 +270,10 @@ struct PuppyArt {
         return growth * breed.gait.size
     }
 
+    static func spriteHeightGrowth(for breed: Breed, stage: Int) -> CGFloat {
+        spriteGrowth(for: breed, stage: stage) * DogGrowthArt.heightRatio(for: breed, stage: stage)
+    }
+
     static func diningMuzzle(breed: Breed, stage: Int, in rect: CGRect) -> CGFloat {
         guard let sprites = DogSprites.forPet(breed, stage: stage) else { return 34 }
         let scale = min(rect.width / 120, rect.height / 98)
@@ -278,7 +283,8 @@ struct PuppyArt {
     static func carriedBallOffset(breed: Breed, stage: Int) -> CGPoint {
         let center = DogSprites.forPet(breed, stage: stage)?.carriedBallCenter ?? CGPoint(x: 156, y: 140)
         let growth = spriteGrowth(for: breed, stage: stage)
-        return CGPoint(x: (center.x / 2 - 48) * growth, y: 7 + (89 - center.y / 2) * growth)
+        let height = spriteHeightGrowth(for: breed, stage: stage)
+        return CGPoint(x: (center.x / 2 - 48) * growth, y: TugStance.pawLine + (89 - center.y / 2) * height)
     }
 
     private static func drawDog(_ sprites: DogSprites, breed: Breed, in c: CGContext, rect: CGRect, stage: Int,
@@ -294,6 +300,7 @@ struct PuppyArt {
         let sleepArt = rest?.sleepPose.flatMap(sprites.sleepArt)
         let scale = min(rect.width / 120, rect.height / 98)
         let growth = spriteGrowth(for: breed, stage: stage)
+        let heightGrowth = spriteHeightGrowth(for: breed, stage: stage)
         c.saveGState()
         c.translateBy(x: rect.midX, y: rect.maxY - 11 * scale)
         c.scaleBy(x: scale, y: scale)
@@ -324,7 +331,7 @@ struct PuppyArt {
                       y: (inBed ? -5 : 4) - bounce + nibble - (rest?.rise ?? 0) + bedNudge * 0.52
                           - (tugStance?.lift ?? 0) / scale)
         c.scaleBy(x: direction * growth * max(0.55, abs(spin)) * (rest?.width ?? 1),
-                  y: (growth + breath + dreamTwitch * 0.009) * (rest?.height ?? 1))
+                  y: (heightGrowth + breath + dreamTwitch * 0.009) * (rest?.height ?? 1))
         if pose == .bellyRub { c.rotate(by: CGFloat(sin(time * 6)) * 0.065) }
         else if frame == .roll && rest == nil { c.rotate(by: CGFloat(phase - 0.5) * 0.5) }
         if let rest { c.rotate(by: rest.angle) }

@@ -22,6 +22,7 @@ final class DogSprites {
     private let yorkieJaw: YorkieJaw?
     private let boxerPant: CGImage?
     private let lookArt: DogLookArt?
+    private let growthArt: DogGrowthArt?
     private let redraw: DogRedraw?
     private let styledFrames = NSCache<NSNumber, CGImage>()
     private let restURL: URL?
@@ -48,21 +49,22 @@ final class DogSprites {
         return cache
     }()
 
-    private init?(_ breed: Breed, puppy: Bool, look: DogLook) {
+    private init?(_ breed: Breed, puppy: Bool, look: DogLook, cacheName: String, growthArt: DogGrowthArt?) {
         let name = breed.rawValue + (puppy ? "-puppy" : "")
         guard let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "PetSprites"),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let atlas = CGImageSourceCreateImageAtIndex(source, 0, nil),
               atlas.width == 5 * Self.tile, atlas.height == 4 * Self.tile,
               let originalFace = DogFace(breed: breed, puppy: puppy) else { return nil }
-        self.name = name + ":" + look.rawValue
+        self.name = cacheName
         self.breed = breed
         self.gait = breed.gait
         self.isLargeDog = breed.largeDogGait != nil
         yorkieJaw = breed == .yorkie ? YorkieJaw() : nil
         let styling = DogLookArt(breed: breed, puppy: puppy, look: look)
         lookArt = styling
-        let redraw = DogRedraw(name: name, look: styling)
+        self.growthArt = growthArt
+        let redraw = DogRedraw(name: name, look: styling, growthArt: growthArt)
         self.redraw = redraw
         face = redraw.map { DogFace(landmarks: $0.landmarks, puppy: puppy) } ?? originalFace
         restURL = Bundle.main.url(forResource: name + "-rest", withExtension: "png", subdirectory: "PetSprites")
@@ -90,26 +92,36 @@ final class DogSprites {
 
     static func forPet(_ breed: Breed, stage: Int, look: DogLook = .classic) -> DogSprites? {
         guard breed != .cat else { return nil }
-        if breed != .yorkie, stage <= 0, let puppy = sprites(for: breed, puppy: true, look: look) { return puppy }
-        return sprites(for: breed, puppy: false, look: look)
+        if breed != .yorkie, stage <= 0,
+           let puppy = sprites(for: breed, puppy: true, stage: stage, look: look) { return puppy }
+        return sprites(for: breed, puppy: false, stage: stage, look: look)
     }
 
-    private static func sprites(for breed: Breed, puppy: Bool, look: DogLook) -> DogSprites? {
-        let key = (breed.rawValue + (puppy ? "-puppy" : "") + ":" + look.rawValue) as NSString
+    private static func sprites(for breed: Breed, puppy: Bool, stage: Int, look: DogLook) -> DogSprites? {
+        let growth = DogGrowthArt(breed: breed, stage: stage)
+        let age = growth == nil ? "" : ":age\(max(0, stage))"
+        let cacheName = breed.rawValue + (puppy ? "-puppy" : "") + ":" + look.rawValue + age
+        let key = cacheName as NSString
         if let cached = atlases.object(forKey: key) { return cached }
-        guard let sprites = DogSprites(breed, puppy: puppy, look: look) else { return nil }
+        guard let sprites = DogSprites(breed, puppy: puppy, look: look, cacheName: cacheName,
+                                       growthArt: growth) else { return nil }
         atlases.setObject(sprites, forKey: key)
         return sprites
     }
 
     subscript(_ frame: Frame) -> CGImage {
         let original = frames[frame.rawValue]
-        guard let lookArt else { return original }
+        guard lookArt != nil || growthArt != nil else { return original }
         let key = NSNumber(value: frame.rawValue)
         if let cached = styledFrames.object(forKey: key) { return cached }
-        let image = lookArt.apply(to: original, frame: redraw == nil ? frame : nil)
+        let image = styled(original, frame: frame)
         styledFrames.setObject(image, forKey: key)
         return image
+    }
+
+    private func styled(_ image: CGImage, frame: Frame? = nil) -> CGImage {
+        let decorated = lookArt?.apply(to: image, frame: redraw == nil ? frame : nil) ?? image
+        return growthArt?.apply(to: decorated) ?? decorated
     }
 
     final class SleepArt {
@@ -148,7 +160,7 @@ final class DogSprites {
         }
         let rect = CGRect(x: pose.rawValue * Self.tile, y: 0, width: Self.tile, height: Self.tile)
         guard let image = atlas.cropping(to: rect) else { return nil }
-        let art = SleepArt(pose: pose, image: lookArt?.apply(to: image) ?? image)
+        let art = SleepArt(pose: pose, image: styled(image))
         restFrames.setObject(art, forKey: key)
         return art
     }
@@ -183,7 +195,7 @@ final class DogSprites {
             if let image = Self.expressiveFrames.object(forKey: key) { return image }
             guard let blinkArt = face.addingBlink(from: frames[blink.rawValue], to: frames[frame.rawValue])
             else { return self[frame] }
-            let image = lookArt?.apply(to: blinkArt, frame: redraw == nil ? frame : nil) ?? blinkArt
+            let image = styled(blinkArt, frame: frame)
             Self.expressiveFrames.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
             return image
         case .idle:
@@ -242,7 +254,7 @@ final class DogSprites {
         } else {
             expressionArt = shaped
         }
-        let image = lookArt?.apply(to: expressionArt, frame: redraw == nil ? frame : nil) ?? expressionArt
+        let image = styled(expressionArt, frame: frame)
         Self.expressiveFrames.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
         return image
     }
@@ -310,7 +322,7 @@ final class DogSprites {
         }
         let cell = CGRect(x: index % 4 * size, y: index / 4 * size, width: size, height: size)
         guard let original = atlas.cropping(to: cell) else { return nil }
-        let image = lookArt?.apply(to: original, frame: redraw == nil ? frame : nil) ?? original
+        let image = styled(original, frame: frame)
         motionFrames.setObject(image, forKey: key)
         return image
     }
@@ -336,7 +348,7 @@ final class DogSprites {
         }
         let cell = CGRect(x: index % 4 * size, y: index / 4 * size, width: size, height: size)
         guard let original = atlas.cropping(to: cell) else { return nil }
-        let image = lookArt?.apply(to: original, frame: redraw == nil ? .idle : nil) ?? original
+        let image = styled(original, frame: .idle)
         walkFrames.setObject(image, forKey: key)
         return image
     }
