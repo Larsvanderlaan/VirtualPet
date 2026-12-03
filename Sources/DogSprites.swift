@@ -19,9 +19,9 @@ final class DogSprites {
     private let gait: DogGait
     private let isLargeDog: Bool
     private let face: DogFace
+    private let yorkieJaw: YorkieJaw?
     private let lookArt: DogLookArt?
     private let styledFrames = NSCache<NSNumber, CGImage>()
-    private let pantingBoxer: CGImage?
     private let restURL: URL?
     private let motionURL: URL?
     private let walkURL: URL?
@@ -58,12 +58,9 @@ final class DogSprites {
         self.gait = breed.gait
         self.isLargeDog = breed.largeDogGait != nil
         self.face = face
+        yorkieJaw = breed == .yorkie ? YorkieJaw() : nil
         let styling = DogLookArt(breed: breed, puppy: puppy, look: look)
         lookArt = styling
-        // The last tile holds the Boxer's gently opened, lowered jaw.
-        let pantFrame = breed == .boxer ? atlas.cropping(to: CGRect(
-            x: 4 * Self.tile, y: 3 * Self.tile, width: Self.tile, height: Self.tile)) : nil
-        pantingBoxer = pantFrame.map { styling?.apply(to: $0, frame: .mouthOpen) ?? $0 }
         restURL = Bundle.main.url(forResource: name + "-rest", withExtension: "png", subdirectory: "PetSprites")
         motionURL = Bundle.main.url(forResource: name + "-motion", withExtension: "png", subdirectory: "PetSprites")
         walkURL = Bundle.main.url(forResource: name + "-walk", withExtension: "png", subdirectory: "PetSprites")
@@ -166,9 +163,7 @@ final class DogSprites {
         return frame
     }
 
-    func art(for frame: Frame, pose: Pose, time: Double, bite: CGFloat) -> CGImage {
-        let expression: DogExpression
-        let opened: Bool
+    func art(for frame: Frame, pose: Pose, time: Double, bite: CGFloat, phase: Double = 0.5) -> CGImage {
         switch pose {
         case .petting where time != 1:
             let blink: Frame = sin(time * 4) > 0.25 ? .blinkStarting : .blinkClosed
@@ -180,38 +175,56 @@ final class DogSprites {
             Self.expressiveFrames.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
             return image
         case .idle, .shy:
-            if pantingBoxer != nil || breed == .dachshund || isLargeDog { return self[frame] }
-            expression = .neutral
-            opened = false
-        case .happy where name.hasPrefix(Breed.italianGreyhound.rawValue):
-            guard frame != .blinkStarting && frame != .blinkClosed else { return self[frame] }
-            expression = .happy
-            opened = false
+            if breed == .boxer || breed == .dachshund || isLargeDog { return self[frame] }
+            return expressionArt(for: frame, expression: .neutral, jawStep: 0)
+        case .happy:
+            let amount = time == 1 ? 0 : Self.expressionPulse(at: phase, opening: (0.06, 0.36), closing: (0.64, 0.94))
+            return expressionArt(for: frame, expression: .happy, jawStep: Int((6 * amount).rounded()))
         case .pant:
-            opened = time != 1 && sin(time * 9) > 0
-            if let pantingBoxer { return opened ? pantingBoxer : self[frame] }
-            if isLargeDog { return opened ? self[.mouthOpen] : self[frame] }
-            expression = .panting
+            let envelope = Self.expressionPulse(at: phase, opening: (0, 0.10), closing: (0.86, 1))
+            let amount = time == 1 ? 6 : (6.5 + 1.5 * sin(time * 9)) * envelope
+            return expressionArt(for: frame, expression: .panting, jawStep: Int(amount.rounded()))
+        case .curious:
+            return expressionArt(for: frame, expression: .curious, jawStep: 0)
+        case .sleepy:
+            return expressionArt(for: frame, expression: .sleepy, jawStep: 0)
+        case .yawn:
+            let amount = time == 1 ? 1 : Self.expressionPulse(at: phase, opening: (0.08, 0.40), closing: (0.55, 0.90))
+            return expressionArt(for: frame, expression: .yawn, jawStep: Int((8 * amount).rounded()))
         case .lonely:
-            expression = .lonely
-            opened = false
+            return expressionArt(for: frame, expression: .lonely, jawStep: 0)
         case .sneeze where frame == .earFlick:
-            expression = .startled
-            opened = false
+            return expressionArt(for: frame, expression: .startled, jawStep: 0)
         case .eat, .chew:
-            expression = .chewing
-            opened = bite > 0.44
+            let opened = bite > 0.44
             if pose == .eat && !opened { return self[frame] }
+            return expressionArt(for: frame, expression: .chewing, jawStep: opened ? 8 : 0, headDown: pose == .eat)
         default:
             return self[frame]
         }
-        let key = "\(name):\(frame.rawValue):\(expression.rawValue):\(opened)" as NSString
+    }
+
+    private func expressionArt(for frame: Frame, expression: DogExpression, jawStep: Int,
+                               headDown: Bool = false) -> CGImage {
+        let key = "\(name):\(frame.rawValue):\(expression.rawValue):\(jawStep):\(headDown)" as NSString
         if let image = Self.expressiveFrames.object(forKey: key) { return image }
-        guard let expressionArt = face.draw(frames[frame.rawValue], expression: expression,
-                                            headDown: pose == .eat, opened: opened) else { return self[frame] }
+        let blinking = frame == .blinkStarting || frame == .blinkClosed
+        let original = frames[frame.rawValue]
+        let authored = expression == .happy || expression == .panting
+            ? yorkieJaw?.open(original, step: jawStep) : nil
+        guard let expressionArt = authored ?? face.draw(original, expression: expression,
+                                            jawStep: jawStep, headDown: headDown,
+                                            blinking: blinking) else { return self[frame] }
         let image = lookArt?.apply(to: expressionArt, frame: frame) ?? expressionArt
         Self.expressiveFrames.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
         return image
+    }
+
+    private static func expressionPulse(at phase: Double, opening: (Double, Double),
+                                        closing: (Double, Double)) -> Double {
+        let progress = max(0, min(1, (phase - opening.0) / (opening.1 - opening.0),
+                                  (closing.1 - phase) / (closing.1 - closing.0)))
+        return progress * progress * (3 - 2 * progress)
     }
 
     private func motionStep(_ cycle: Double, count: Int) -> Int {
@@ -411,6 +424,9 @@ final class DogSprites {
         switch pose {
         case .idle, .shy, .happy: return idle(at: time, visitor: visitor)
         case .pant, .lonely, .chew: return .idle
+        case .curious: return time == 1 || acting ? .earFlick : .idle
+        case .sleepy: return time == 1 || acting ? .blinkStarting : .idle
+        case .yawn: return .idle
         case .spin: return .idle
         case .run, .play, .carryRun, .boneRun, .tailChase:
             return sin(time * 22) >= 0 ? .runReach : .runGather
@@ -472,7 +488,7 @@ final class DogSprites {
         let centers: (reach: (CGFloat, CGFloat), gather: (CGFloat, CGFloat))
         switch breed {
         case .mixed: centers = puppy ? ((129, 139), (125, 136)) : ((140, 128), (133, 121))
-        case .yorkie: centers = ((151, 115), (141, 108))
+        case .yorkie: centers = ((162, 124), (144, 102))
         case .goldenRetriever: centers = puppy ? ((137, 126), (135, 121)) : ((151, 107), (156, 104))
         case .italianGreyhound: centers = puppy ? ((151, 131), (146, 127)) : ((158, 111), (157, 102))
         case .lab: centers = puppy ? ((137, 129), (132, 127)) : ((153, 116), (144, 110))

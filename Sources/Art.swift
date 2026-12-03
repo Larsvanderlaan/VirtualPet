@@ -3,7 +3,7 @@ import AppKit
 enum Pose {
     case idle, run, walk, sleep, eat, spin, shy, play, sniff, carry, carryRun, stretch, bow
     case paw, roll, loaf, pounce, tug, bark, petting, bellyRub, happy, pant, lonely, chew
-    case sneeze, tailChase, boneRun, chewBone, mealDip
+    case sneeze, tailChase, boneRun, chewBone, mealDip, curious, sleepy, yawn
 }
 
 struct PuppyArt {
@@ -226,7 +226,7 @@ struct PuppyArt {
         let puppy = stage <= 0
         switch breed {
         case .mixed: return puppy ? CGPoint(x: 131, y: 142) : CGPoint(x: 134, y: 136)
-        case .yorkie: return CGPoint(x: 145, y: 130)
+        case .yorkie: return CGPoint(x: 151, y: 147)
         case .goldenRetriever: return puppy ? CGPoint(x: 131, y: 139) : CGPoint(x: 141, y: 123)
         case .italianGreyhound: return puppy ? CGPoint(x: 132, y: 139) : CGPoint(x: 147, y: 123)
         case .lab: return puppy ? CGPoint(x: 128, y: 136) : CGPoint(x: 143, y: 123)
@@ -361,7 +361,8 @@ struct PuppyArt {
                 motionArt = tugArt
             }
             let tuck = rest?.curlStep.flatMap(sprites.curlArt)
-            let image = art?.image ?? tuck ?? motionArt ?? sprites.art(for: frame, pose: pose, time: time, bite: time == 1 ? 0 : bite)
+            let image = art?.image ?? tuck ?? motionArt ?? sprites.art(for: frame, pose: pose, time: time,
+                                                                    bite: time == 1 ? 0 : bite, phase: phase)
             c.draw(image, in: CGRect(x: -48, y: 0, width: 96, height: 96))
             if wardrobe.sweater || wardrobe.hat {
                 c.translateBy(x: -48, y: 96)

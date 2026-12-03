@@ -68,7 +68,7 @@ enum DogClothes {
         case .idle, .wagDown, .wagHalfDown, .wagCenter, .wagHalfUp, .wagUp,
              .blinkStarting, .blinkClosed, .earFlick, .mouthOpen, .carry:
             if hound { return Fit(0.43, 0.46, 0.47, 0.26, 0.04, 0.75, 0.13) }
-            if breed == .yorkie { return Fit(0.37, 0.73, 0.51, 0.27, 0.03, 0.58, 0.27) }
+            if breed == .yorkie { return Fit(0.36, 0.64, 0.49, 0.36, 0.03, 0.58, 0.24) }
             return Fit(0.39, tallEars ? 0.73 : 0.65, 0.47, 0.32, 0.02, 0.65, tallEars ? 0.29 : 0.20)
         case .runReach, .runGather:
             if hound { return Fit(0.45, 0.58, 0.45, 0.32, 0.17, 0.71, 0.18) }
@@ -168,7 +168,7 @@ enum DogClothes {
             case .sheepdog: return puppy ? CGPoint(x: 117, y: 72) : CGPoint(x: 128, y: 42)
             case .corgi: return puppy ? CGPoint(x: 111, y: 94) : CGPoint(x: 121, y: 77)
             case .pug: return puppy ? CGPoint(x: 105, y: 86) : CGPoint(x: 118, y: 63)
-            case .yorkie: return CGPoint(x: 104, y: 70)
+            case .yorkie: return CGPoint(x: 105, y: 61)
             case .boxer: return puppy ? CGPoint(x: 129, y: 72) : CGPoint(x: 139, y: 39)
             case .dachshund: return puppy ? CGPoint(x: 133, y: 99) : CGPoint(x: 140, y: 85)
             case .mastiff: return puppy ? CGPoint(x: 131, y: 66) : CGPoint(x: 144, y: 39)
