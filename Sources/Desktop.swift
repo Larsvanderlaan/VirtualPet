@@ -18,6 +18,7 @@ final class DogWindow {
     var captionUntil = 0.0
     private(set) var rest: DogRest?
     private var startsSettled = false
+    private var boxerWalkCycle = 0.0
     private var showsGuestBed = false
     private var approachBed: NSPanel?
 
@@ -52,6 +53,7 @@ final class DogWindow {
               traveling: Pose = .run) {
         rest = nil
         showsGuestBed = false
+        if target == nil && traveling == .walk { boxerWalkCycle = 0 }
         target = x
         self.speed = speed
         arrival = pose
@@ -68,7 +70,12 @@ final class DogWindow {
             x = bedX
             act(.sleep, for: duration, now: now)
         } else {
-            let pace: CGFloat = [.yorkie, .corgi, .pug].contains(canvas.breed) ? 76 : 88
+            let pace: CGFloat
+            switch canvas.breed {
+            case .boxer: pace = 48
+            case .yorkie, .corgi, .pug: pace = 76
+            default: pace = 88
+            }
             move(to: bedX, speed: max(pace, abs(bedX - x) / 6.5), then: .sleep, seconds: duration, traveling: .walk)
         }
         rest = nextRest
@@ -125,7 +132,8 @@ final class DogWindow {
         let distance = (position - x) * canvas.facing
         x = position
         if moving && abs(distance) > 0.10 {
-            tugStride = (tugStride + distance / 32).truncatingRemainder(dividingBy: 1)
+            let stride: CGFloat = canvas.breed == .boxer ? 18 : 32
+            tugStride = (tugStride + Double(distance / stride)).truncatingRemainder(dividingBy: 1)
             canvas.tugStep = tugStride
         } else {
             canvas.tugStep = nil
@@ -147,6 +155,17 @@ final class DogWindow {
                 canvas.facing = difference < 0 ? -1 : 1
                 x += difference < 0 ? -stride : stride
                 current = travelPose
+                if canvas.breed == .boxer && travelPose == .walk {
+                    if pace > 65 {
+                        current = .run
+                    } else {
+                        // Travel per cycle matches the ground-contact portion of the illustrated gait.
+                        let stage = min(2, max(0, canvas.stage))
+                        let travelPerCycle = [14.4, 16.2, 18.2][stage]
+                        boxerWalkCycle = (boxerWalkCycle + Double(stride) / travelPerCycle)
+                            .truncatingRemainder(dividingBy: 1)
+                    }
+                }
             }
         } else if now >= until {
             current = .idle
@@ -174,6 +193,7 @@ final class DogWindow {
         } else { canvas.rest = nil }
         canvas.phase = reduced && (current == .stretch || current == .bow)
             ? 0.5 : min(1, max(0, (now - until + duration) / duration))
+        if current == .walk && canvas.breed == .boxer { canvas.phase = boxerWalkCycle }
         let settleTime = startsSettled || reduced ? 0 : rest?.settleDuration ?? 0
         canvas.sleepElapsed = current == .sleep ? max(0, now - until + duration - settleTime) : 0
         if now >= captionUntil { canvas.caption = "" }

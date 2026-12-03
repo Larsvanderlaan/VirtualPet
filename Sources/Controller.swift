@@ -60,7 +60,8 @@ final class Controller: ObservableObject {
     var dogFriends: [Friend] { inbox.friends.filter { $0.details?.breed != Breed.cat.rawValue } }
     private var relayDetails: DogDetails {
         DogDetails(pet: pet, supportsCats: inbox.catsSupported == true,
-                   supportsExpandedBreeds: inbox.expandedBreedsSupported == true)
+                   supportsExpandedBreeds: inbox.expandedBreedsSupported == true,
+                   supportsBoxer: inbox.boxerSupported == true)
     }
     private var relayAppearance: String { relayDetails.breed }
     var tricksToShow: [Trick] {
@@ -601,10 +602,11 @@ final class Controller: ObservableObject {
         if let inviteCode {
             latest = try await relay.request("friends", ["code": inviteCode])
         } else {
-            if pet.breed.requiresExpandedRelay {
+            if pet.breed.requiresExpandedRelay || pet.breed == .boxer {
                 let capabilities: Inbox = try await relay.request("inbox")
                 details = DogDetails(pet: pet, supportsCats: capabilities.catsSupported == true,
-                                     supportsExpandedBreeds: capabilities.expandedBreedsSupported == true)
+                                     supportsExpandedBreeds: capabilities.expandedBreedsSupported == true,
+                                      supportsBoxer: capabilities.boxerSupported == true)
             }
             latest = try await updateProfile(on: relay, name: name, ownerName: ownerName, details: details)
         }

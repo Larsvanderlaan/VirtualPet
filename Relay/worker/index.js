@@ -1,7 +1,7 @@
 const codePattern = /^[a-f0-9]{32}$/;
 const liveFor = 12;
 const pendingFor = 7 * 86400;
-const breeds = ["mixed", "yorkie", "golden-retriever", "italian-greyhound", "lab", "australian-shepherd", "sheepdog", "corgi", "pug", "cat"];
+const breeds = ["mixed", "yorkie", "golden-retriever", "italian-greyhound", "lab", "australian-shepherd", "sheepdog", "corgi", "pug", "boxer", "cat"];
 const starterTricks = ["come", "spin"];
 const specialtyTricks = ["bow", "high-five", "roll-over"];
 const temperamentLabels = new Set(["Shy", "Outgoing", "Gentle", "Curious", "Observant", "Playful", "Easygoing"]);
@@ -96,7 +96,7 @@ async function inbox(db, identity, now, addedFriend = null) {
     }
     return {
         liveSupported: true, collectibleTricks: true, catsSupported: true, visitCancellation: true,
-        expandedBreedsSupported: true, friendRequestsSupported: true, addedFriend,
+        expandedBreedsSupported: true, boxerSupported: true, friendRequestsSupported: true, addedFriend,
         friendRequests: requests.map(request => ({...request, incoming: request.incoming === 1})),
         friends: friends.map(({id, name, ownerName, bond, details}) => ({
             id, name, ownerName, bond, details: details == null ? null : JSON.parse(details), memory: memories.get(id) ?? null
