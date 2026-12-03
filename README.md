@@ -68,10 +68,12 @@ Updating keeps your pet, progress, and friends.
 ## Take care of your pet
 
 - Click the paw in your menu bar to open the panel. Click **×** in the top-right corner to hide it.
-- New pets start as Yorkies. Open **Care** to choose a breed, feed your dog, and practice tricks.
+- Your first puppy starts as a Yorkie. Use **Care → Choose Breed** to select their breed before they gain experience.
+- Open **Care → My Dogs** to adopt a puppy or switch dogs. Each dog keeps their breed, personality, and progress. One dog appears on your desktop at a time.
+- Choose **Care → My Dogs → Start Over as a Puppy…** to reset your active dog's growth and keep their training and bond. **Undo Growth Reset** brings back their previous growth.
 - Choose **Customize** to pick a bed and outfit, or **Play** for fetch, cursor chase, tug-of-war, and **Give bone**.
 - Playful dogs sometimes chase the cursor near the bottom of the screen. Use **… → Occasional cursor chase** to turn that off, or **Play → Chase cursor** to start one yourself.
 - Your dog may give a little woof when they come over for attention. Use **… → Bark sounds** if you want to hear it.
-- Click **Bedtime** to tuck your pet in. A sleeping dog will sometimes dream. Use **… → Backup** to save or restore a copy of your pet's progress.
+- Click **Bedtime** to tuck your pet in. A sleeping dog will sometimes dream. Use **… → Backup → Save Backup File…** to save all your dogs and relay accounts. **Copy Restore Link** saves a portable copy of your active dog.
 
 [Hosting, building, and releasing VirtualPet](docs/maintainers.md)

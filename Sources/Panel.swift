@@ -188,15 +188,19 @@ struct CarePanel: View {
         Group {
             card {
                 HStack {
-                    section("Breed")
-                    Spacer(minLength: 5)
-                    Picker("Breed", selection: Binding(get: { app.pet.breed }, set: { app.chooseBreed($0) })) {
-                        ForEach(Breed.allCases.filter { $0 != .cat }) { breed in
-                            Text(breed.name).tag(breed)
+                    if app.pet.canChooseStartingBreed {
+                        Menu("Choose Breed") {
+                            ForEach(Breed.allCases.filter { $0 != .cat }) { breed in
+                                Button(breed.name) { app.chooseStartingBreed(breed) }
+                            }
                         }
+                        .fixedSize()
+                        .disabled(!app.canManageDogs)
+                    } else {
+                        section(app.pet.breed.name)
                     }
-                    .labelsHidden()
-                    .fixedSize()
+                    Spacer(minLength: 5)
+                    myDogs
                 }
                 appearanceChoices
                 HStack {
@@ -277,6 +281,27 @@ struct CarePanel: View {
                 Text(app.note).font(.system(size: 11)).foregroundStyle(forest)
             }
         }
+    }
+
+    private var myDogs: some View {
+        Menu {
+            Text("\(app.pet.name) · \(app.pet.breed.name) (Active)")
+            ForEach(app.roster.otherDogs) { dog in
+                Button("\(dog.pet.name) · \(dog.pet.breed.name)") { app.switchDog(to: dog.id) }
+            }
+            Divider()
+            Button("Adopt a Puppy…") { app.chooseNewPuppy() }
+            if app.pet.experience > 0 {
+                Button("Start Over as a Puppy…") { app.restartDogGrowth() }
+            }
+            if app.pet.experienceBeforeReset != nil {
+                Button("Undo Growth Reset") { app.undoDogGrowthReset() }
+            }
+        } label: {
+            Label("My Dogs", systemImage: "pawprint")
+        }
+        .fixedSize()
+        .disabled(!app.canManageDogs)
     }
 
     private var appearanceChoices: some View {

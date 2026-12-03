@@ -12,12 +12,65 @@ struct DogSave: Codable {
     static let fileName = "state.json"
     let pet: Pet
     let social: SocialSettings
+    var roster: DogRoster? = nil
+}
+
+struct SavedDog: Codable, Identifiable {
+    let id: UUID
+    var pet: Pet
+}
+
+struct DogRoster: Codable {
+    var activeID = UUID()
+    var otherDogs: [SavedDog] = []
+    // Outgoing visits can finish after the dog that left has been swapped out.
+    var visitDogs: [String: UUID] = [:]
+
+    mutating func activate(_ dog: SavedDog, replacing pet: Pet) {
+        let previous = SavedDog(id: activeID, pet: pet)
+        if let index = otherDogs.firstIndex(where: { $0.id == dog.id }) {
+            otherDogs[index] = previous
+        } else {
+            otherDogs.append(previous)
+        }
+        activeID = dog.id
+    }
+
+    mutating func applyVisits(_ visits: [Visit], accountID: String?, pet: inout Pet) -> Bool {
+        var changed = false
+        var processed = pet.processed
+        for dog in otherDogs { processed.formUnion(dog.pet.processed) }
+        for visit in visits {
+            if visit.senderID == accountID, visit.status == "pending" || visit.status == "accepted" {
+                if visitDogs[visit.id] == nil {
+                    visitDogs[visit.id] = activeID
+                    changed = true
+                }
+                continue
+            }
+            guard visit.status != "pending", visit.status != "accepted" else { continue }
+            let dogID = visitDogs.removeValue(forKey: visit.id)
+            changed = changed || dogID != nil
+            guard visit.status == "completed", let activity = visit.activity,
+                  processed.insert(visit.id).inserted else { continue }
+            let breed = visit.senderID == accountID ? visit.breed : visit.hostBreed
+            let species: PetKind = breed == Breed.cat.rawValue ? .cat : .dog
+            let played = visit.playedFetch == true ? .fetch : activity
+            if let dogID, let index = otherDogs.firstIndex(where: { $0.id == dogID }) {
+                otherDogs[index].pet.remember(visit.id, played, receptive: visit.receptive ?? false, as: species)
+            } else {
+                pet.remember(visit.id, played, receptive: visit.receptive ?? false, as: species)
+            }
+            changed = true
+        }
+        return changed
+    }
 }
 
 extension Disk {
     func readDogSave() throws -> DogSave {
         if let current = try read(DogSave.self, DogSave.fileName) { return current }
-        return DogSave(pet: try read(Pet.self, "pet.json") ?? Pet(),
+        return DogSave(pet: try read(Pet.self, "pet.json") ?? Pet(needsBreedChoice: true),
                        social: try read(SocialSettings.self, "social.json") ?? SocialSettings())
     }
 
@@ -59,12 +112,14 @@ struct DogBackup: Codable {
     let savedAt: Date
     let pet: Pet
     let social: SocialSettings?
+    let roster: DogRoster?
 
-    init(pet: Pet, social: SocialSettings? = nil) {
-        version = 1
+    init(pet: Pet, social: SocialSettings? = nil, roster: DogRoster? = nil) {
+        version = roster == nil ? 1 : 2
         savedAt = Date()
         self.pet = pet
         self.social = social
+        self.roster = roster
     }
 
     func write(to url: URL) throws {
@@ -127,7 +182,7 @@ struct DogBackup: Codable {
         let raw = try flag == 1 ? decompress(body) : body
         guard expected.elementsEqual(SHA256.hash(data: raw)) else { throw BackupError.invalid }
         let backup = try decode(raw)
-        guard backup.social == nil else { throw BackupError.invalid }
+        guard backup.social == nil, backup.roster == nil else { throw BackupError.invalid }
         return backup
     }
 
@@ -149,16 +204,17 @@ struct DogBackup: Codable {
     private static func decode(_ data: Data) throws -> Self {
         guard data.count <= fileLimit,
               let archive = try? JSONDecoder().decode(Self.self, from: data) else { throw BackupError.invalid }
-        guard archive.version == 1 else { throw BackupError.version }
-        let dog = archive.pet
-        let values = [dog.traits.social, dog.traits.curious, dog.traits.playful, dog.perch]
-        guard !dog.name.isEmpty, dog.name.unicodeScalars.count <= 28,
-              values.allSatisfy({ (0...1).contains($0) }),
-              (0...3).contains(dog.coat), dog.experience >= 0, dog.experience <= Int.max / 2,
-              (0...Int.max / 2).contains(dog.catExperience ?? 0),
-              dog.trustByKind?.values.allSatisfy({ (0...1).contains($0) }) ?? true,
-              dog.practice.values.allSatisfy({ (0...3).contains($0) }),
-              dog.habits?.values.allSatisfy({ (0...12).contains($0) }) ?? true else { throw BackupError.invalid }
+        guard archive.version == 1 || archive.version == 2 else { throw BackupError.version }
+        guard (archive.version == 2) == (archive.roster != nil) else { throw BackupError.invalid }
+        try validate(archive.pet)
+        if let roster = archive.roster {
+            var ids: Set<UUID> = [roster.activeID]
+            for dog in roster.otherDogs {
+                guard ids.insert(dog.id).inserted else { throw BackupError.invalid }
+                try validate(dog.pet)
+            }
+            guard roster.visitDogs.values.allSatisfy(ids.contains) else { throw BackupError.invalid }
+        }
         if let social = archive.social {
             for (address, account) in social.accounts {
                 guard Relay.canonical(address) == address, hex(account.id, size: 32),
@@ -167,6 +223,18 @@ struct DogBackup: Codable {
             if let address = social.selected, social.accounts[address] == nil { throw BackupError.invalid }
         }
         return archive
+    }
+
+    private static func validate(_ dog: Pet) throws {
+        let values = [dog.traits.social, dog.traits.curious, dog.traits.playful, dog.perch]
+        guard !dog.name.isEmpty, dog.name.unicodeScalars.count <= 28,
+              values.allSatisfy({ (0...1).contains($0) }),
+              (0...3).contains(dog.coat), dog.experience >= 0, dog.experience <= Int.max / 2,
+              (0...Int.max / 2).contains(dog.experienceBeforeReset ?? 0),
+              (0...Int.max / 2).contains(dog.catExperience ?? 0),
+              dog.trustByKind?.values.allSatisfy({ (0...1).contains($0) }) ?? true,
+              dog.practice.values.allSatisfy({ (0...3).contains($0) }),
+              dog.habits?.values.allSatisfy({ (0...12).contains($0) }) ?? true else { throw BackupError.invalid }
     }
 
     private static func hex(_ text: String, size: Int) -> Bool {

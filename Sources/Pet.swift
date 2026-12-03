@@ -245,6 +245,7 @@ struct Pet: Codable {
     var startingTraits: Temperament?
     var coat = Int.random(in: 0..<4)
     var experience = 0
+    var experienceBeforeReset: Int?
     var practice: [String: Int] = [:]
     var processed: Set<String> = []
     var quiet = false
@@ -253,6 +254,7 @@ struct Pet: Codable {
     var habits: [String: Int]?
     var windowPerches: Bool?
     var chosenBreed: String? = Breed.yorkie.rawValue
+    var needsBreedChoice: Bool?
     var dogGender: DogGender?
     var chosenDogLook: DogLook?
     var hideBedtimePet: Bool?
@@ -274,6 +276,7 @@ struct Pet: Codable {
 
     static let catsEnabled = false
     var kind: PetKind { Self.catsEnabled ? selectedKind ?? .dog : .dog }
+    var canChooseStartingBreed: Bool { needsBreedChoice == true && experience == 0 }
     var stage: Int {
         let progress = kind == .cat ? catExperience ?? 0 : experience
         return progress >= 12 ? 2 : progress >= 5 ? 1 : 0
@@ -282,6 +285,18 @@ struct Pet: Codable {
     static func ageLabel(_ stage: Int, kind: PetKind = .dog) -> String {
         let labels = kind == .cat ? ["Kitten", "Young cat", "Adult cat"] : ["Puppy", "Young dog", "Adult dog"]
         return labels[min(2, max(0, stage))]
+    }
+
+    mutating func restartGrowth() {
+        experienceBeforeReset = max(experienceBeforeReset ?? 0, experience)
+        experience = 0
+        needsBreedChoice = false
+    }
+
+    mutating func undoGrowthReset() {
+        guard let previous = experienceBeforeReset else { return }
+        experience = max(experience, previous)
+        experienceBeforeReset = nil
     }
     var breed: Breed {
         let choice = chosenBreed.flatMap(Breed.init(rawValue:)) ?? .mixed

@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 final class Controller: ObservableObject {
     @Published private(set) var pet: Pet
     @Published private(set) var social: SocialSettings
+    @Published private(set) var roster = DogRoster()
     @Published private(set) var inbox = Inbox.empty
     @Published private(set) var readingLetter: DogDelivery?
     @Published private(set) var friendConnections: [String: [FriendConnection]] = [:]
@@ -105,6 +106,7 @@ final class Controller: ObservableObject {
             let current = try disk.readDogSave()
             pet = current.pet
             social = current.social
+            if let savedRoster = current.roster { roster = savedRoster }
             social.normalizeRelayAddresses()
         } catch {
             pet = Pet()
@@ -143,15 +145,19 @@ final class Controller: ObservableObject {
     }
 
     func rename(_ value: String) {
-        let cleaned = String(String.UnicodeScalarView(value.trimmingCharacters(in: .whitespacesAndNewlines)
-            .filter { !$0.isNewline && !$0.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) }
-            .unicodeScalars.prefix(28)))
+        let cleaned = Self.cleanedPetName(value)
         guard !cleaned.isEmpty else { note = "Choose a name for your dog."; return }
         guard cleaned != pet.name else { return }
         pet.name = cleaned
         save()
         note = "Meet \(pet.name)!"
         Task { await refresh() }
+    }
+
+    private static func cleanedPetName(_ value: String) -> String {
+        String(String.UnicodeScalarView(value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .filter { !$0.isNewline && !$0.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) }
+            .unicodeScalars.prefix(28)))
     }
 
     func editOwnerName() {
@@ -262,12 +268,6 @@ final class Controller: ObservableObject {
             clearReward()
             leavePlaydate()
         }
-        save()
-    }
-
-    func chooseBreed(_ breed: Breed) {
-        guard breed != .cat, breed != pet.breed else { return }
-        pet.chosenBreed = breed.rawValue
         save()
     }
 
@@ -690,7 +690,7 @@ final class Controller: ObservableObject {
                 .request("profiles", ["name": pet.name])
             if !replaceAccount {
                 configuration.ownerName = social.ownerName
-                try disk.save(DogSave(pet: pet, social: configuration), DogSave.fileName)
+                try disk.save(DogSave(pet: pet, social: configuration, roster: roster), DogSave.fileName)
                 social = configuration
             }
         }
@@ -725,7 +725,7 @@ final class Controller: ObservableObject {
         }
         configuration.selected = address
         configuration.ownerName = social.ownerName
-        try disk.save(DogSave(pet: pet, social: configuration), DogSave.fileName)
+        try disk.save(DogSave(pet: pet, social: configuration, roster: roster), DogSave.fileName)
         social = configuration
         relayNeedsReconnect = nil
         saveProblem = nil
@@ -747,20 +747,14 @@ final class Controller: ObservableObject {
             selectedActivity = nil
             desktop.clearVisit()
         }
-        let hasNewVisits = snapshot.visits.contains { $0.status == "completed" && !pet.processed.contains($0.id) }
-        if hasNewVisits {
-            var updated = pet
-            for visit in snapshot.visits where visit.status == "completed" {
-                if let activity = visit.activity {
-                    let breed = visit.senderID == account?.id ? visit.breed : visit.hostBreed
-                    updated.remember(visit.id, visit.playedFetch == true ? .fetch : activity,
-                                     receptive: visit.receptive ?? false,
-                                     as: breed == Breed.cat.rawValue ? .cat : .dog)
-                }
-            }
+        var updated = pet
+        var updatedRoster = roster
+        let visitsChanged = updatedRoster.applyVisits(snapshot.visits, accountID: account?.id, pet: &updated)
+        if visitsChanged {
+            roster = updatedRoster
             pet = updated
         }
-        if hasNewVisits || persist { save() }
+        if visitsChanged || persist { save() }
         badge?(friendsBadgeCount)
     }
 
@@ -788,7 +782,7 @@ final class Controller: ObservableObject {
     private func save() {
         guard !recoveryRequired else { return }
         do {
-            try disk.save(DogSave(pet: pet, social: social), DogSave.fileName)
+            try disk.save(DogSave(pet: pet, social: social, roster: roster), DogSave.fileName)
             saveProblem = nil
         } catch {
             saveProblem = "Could not save your pet. \(error.localizedDescription)"
@@ -830,6 +824,105 @@ final class Controller: ObservableObject {
 }
 
 extension Controller {
+    var canManageDogs: Bool { !recoveryRequired && !busy && !tossBusy && playing == nil && liveVisit == nil }
+
+    func chooseStartingBreed(_ breed: Breed) {
+        guard canManageDogs, pet.canChooseStartingBreed, breed != .cat else { return }
+        var puppy = pet
+        puppy.chosenBreed = breed.rawValue
+        puppy.needsBreedChoice = false
+        saveAndShowDog(puppy, roster: roster, message: "Meet \(puppy.name)!")
+    }
+
+    func chooseNewPuppy() {
+        guard canManageDogs else { return }
+        let alert = NSAlert()
+        alert.messageText = "Adopt a puppy"
+        alert.informativeText = "Choose a breed and name. Your other dogs will be ready to come back anytime from My Dogs."
+        alert.addButton(withTitle: "Adopt")
+        alert.addButton(withTitle: "Cancel")
+
+        let breeds = Breed.allCases.filter { $0 != .cat }
+        let breed = NSPopUpButton(frame: .zero, pullsDown: false)
+        breed.addItems(withTitles: breeds.map(\.name))
+        breed.selectItem(withTitle: pet.breed.name)
+        breed.setAccessibilityLabel("Breed")
+        let name = NSTextField()
+        name.placeholderString = "Puppy \(roster.otherDogs.count + 2)"
+        name.setAccessibilityLabel("Puppy name")
+        name.widthAnchor.constraint(greaterThanOrEqualToConstant: 185).isActive = true
+        alert.accessoryView = NSGridView(views: [
+            [NSTextField(labelWithString: "Breed"), breed],
+            [NSTextField(labelWithString: "Name"), name]
+        ])
+        alert.window.initialFirstResponder = name
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn,
+              breeds.indices.contains(breed.indexOfSelectedItem) else { return }
+        adoptPuppy(breed: breeds[breed.indexOfSelectedItem], name: name.stringValue)
+    }
+
+    func adoptPuppy(breed: Breed, name: String) {
+        guard canManageDogs, breed != .cat else { return }
+        let cleaned = Self.cleanedPetName(name)
+        var puppy = Pet(name: cleaned.isEmpty ? "Puppy \(roster.otherDogs.count + 2)" : cleaned,
+                        chosenBreed: breed.rawValue)
+        puppy.startingTraits = puppy.traits
+        puppy.assignSpecialtyIfNeeded()
+        var updatedRoster = roster
+        updatedRoster.activate(SavedDog(id: UUID(), pet: puppy), replacing: pet)
+        saveAndShowDog(puppy, roster: updatedRoster, message: "Meet \(puppy.name)!")
+    }
+
+    func switchDog(to id: UUID) {
+        guard canManageDogs, let dog = roster.otherDogs.first(where: { $0.id == id }) else { return }
+        var updatedRoster = roster
+        updatedRoster.activate(dog, replacing: pet)
+        saveAndShowDog(dog.pet, roster: updatedRoster, message: "Welcome back, \(dog.pet.name)!")
+    }
+
+    func restartDogGrowth() {
+        guard canManageDogs, pet.experience > 0 else { return }
+        let dogID = roster.activeID
+        let alert = NSAlert()
+        alert.messageText = "Start over as a puppy?"
+        alert.informativeText = "\(pet.name) will go back to the puppy stage and grow up again. Their tricks, bond, and personality are kept. You can undo this from My Dogs."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Start Over")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertSecondButtonReturn, canManageDogs, roster.activeID == dogID else { return }
+        var puppy = pet
+        puppy.restartGrowth()
+        saveAndShowDog(puppy, roster: roster, message: "\(puppy.name) is a puppy again.")
+    }
+
+    func undoDogGrowthReset() {
+        guard canManageDogs, pet.experienceBeforeReset != nil else { return }
+        var restored = pet
+        restored.undoGrowthReset()
+        saveAndShowDog(restored, roster: roster, message: "\(restored.name)’s growth was restored.")
+    }
+
+    private func saveAndShowDog(_ dog: Pet, roster updatedRoster: DogRoster, message: String) {
+        do {
+            try disk.save(DogSave(pet: dog, social: social, roster: updatedRoster), DogSave.fileName)
+        } catch {
+            reportBackupError(error)
+            return
+        }
+        pet = dog
+        roster = updatedRoster
+        saveProblem = nil
+        clearReward()
+        desktop.clearVisit()
+        desktop.update(with: pet, moveToPerch: true)
+        showingFriends = false
+        note = message
+        Task { await refresh() }
+    }
+}
+
+extension Controller {
     private var previousBackup: URL { disk.root.appendingPathComponent("before-restore.virtualpet") }
     var canUndoRestore: Bool { FileManager.default.fileExists(atPath: previousBackup.path) }
 
@@ -837,13 +930,14 @@ extension Controller {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.virtualPetBackup]
         let name = pet.name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-        panel.nameFieldStringValue = "VirtualPet-\(name).\(DogBackup.fileExtension)"
-        panel.message = "This private backup includes your pet and relay accounts."
+        let fileName = roster.otherDogs.isEmpty ? name : "All-Dogs"
+        panel.nameFieldStringValue = "VirtualPet-\(fileName).\(DogBackup.fileExtension)"
+        panel.message = "This private backup includes all your dogs and relay accounts."
         NSApp.activate(ignoringOtherApps: true)
         panel.begin { [weak self] response in
             guard response == .OK, let self, let url = panel.url else { return }
             do {
-                try DogBackup(pet: self.pet, social: self.social).write(to: url)
+                try DogBackup(pet: self.pet, social: self.social, roster: self.roster).write(to: url)
                 self.showingFriends = false
                 self.note = "Backup saved."
             } catch {
@@ -856,7 +950,7 @@ extension Controller {
         do {
             let link = try DogBackup(pet: pet).restoreLink()
             showingFriends = false
-            note = PetClipboard.copy(link.absoluteString) ? "Restore link copied. It includes your pet and progress."
+            note = PetClipboard.copy(link.absoluteString) ? "Restore link copied. It includes \(pet.name) and their progress."
                 : "Couldn't copy the restore link. Try again."
         } catch {
             reportBackupError(error)
@@ -903,7 +997,7 @@ extension Controller {
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         do {
-            try installRestoredSave(DogBackup(pet: Pet()))
+            try installRestoredSave(DogBackup(pet: Pet(needsBreedChoice: true)))
             note = "Meet \(pet.name)!"
         } catch {
             reportBackupError(error)
@@ -922,12 +1016,13 @@ extension Controller {
 
     private func confirmDogRestore(_ backup: DogBackup) throws {
         let alert = NSAlert()
-        alert.messageText = "Restore \(backup.pet.name)?"
+        alert.messageText = backup.roster == nil ? "Restore \(backup.pet.name)?" : "Restore your dogs?"
         let date = backup.savedAt.formatted(date: .abbreviated, time: .shortened)
         let local = recoveryRequired ? "Your old save will stay in the VirtualPet data folder." :
-            "Your current pet will be saved under Undo Last Restore."
+            "Your current dogs will be saved under Undo Last Restore."
+        let scope = backup.roster == nil ? "This replaces your active dog." : "This replaces your list of dogs."
         let accounts = backup.social == nil ? "" : " This file also restores the saved relay accounts."
-        alert.informativeText = "Use the save from \(date). \(local)\(accounts)"
+        alert.informativeText = "Use the save from \(date). \(scope) \(local)\(accounts)"
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Restore")
         NSApp.activate(ignoringOtherApps: true)
@@ -940,14 +1035,16 @@ extension Controller {
             throw RelayFailure(error: "A playdate or relay change is syncing. Try restoring again in a moment.")
         }
         var restored = backup.pet
+        if restored.startingTraits == nil { restored.startingTraits = restored.traits }
         restored.assignSpecialtyIfNeeded()
         var configuration = backup.social ?? social
         configuration.normalizeRelayAddresses()
-        let state = DogSave(pet: restored, social: configuration)
+        let restoredRoster = backup.roster ?? roster
+        let state = DogSave(pet: restored, social: configuration, roster: restoredRoster)
         if recoveryRequired {
             try disk.recoverDogSave(state)
         } else {
-            try disk.save(DogBackup(pet: pet, social: social), previousBackup.lastPathComponent)
+            try disk.save(DogBackup(pet: pet, social: social, roster: roster), previousBackup.lastPathComponent)
             try disk.save(state, DogSave.fileName)
         }
         leavePlaydate()
@@ -956,6 +1053,7 @@ extension Controller {
         desktop.clearCourier()
         clearReward()
         pet = restored
+        roster = restoredRoster
         social = configuration
         recoveryRequired = false
         relayNeedsReconnect = nil
