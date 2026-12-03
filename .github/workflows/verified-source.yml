@@ -15,7 +15,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 25
     outputs:
-      archive-sha256: ${{ steps.package.outputs.sha256 }}
+      archive_sha256: ${{ steps.package.outputs.sha256 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -68,10 +68,19 @@ jobs:
       - name: Check the archive against the macOS job
         shell: bash
         env:
-          ARCHIVE_SHA256: ${{ needs.build.outputs.archive-sha256 }}
+          ARCHIVE_SHA256: ${{ needs.build.outputs.archive_sha256 }}
         run: printf '%s  %s\n' "$ARCHIVE_SHA256" download/VirtualPet-source.zip | sha256sum --check
 
       - name: Attest the source ZIP
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: download/VirtualPet-source.zip
+
+      - name: Verify the published attestation
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify download/VirtualPet-source.zip --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/verified-source.yml" \
+            --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
