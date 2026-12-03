@@ -21,7 +21,8 @@ struct DogHouse {
             ?? CGRect(x: 27, y: 43, width: 138, height: 137)
         let growth = PuppyArt.spriteGrowth(for: breed, stage: stage)
         width = max(83, min(126, standing.width * growth / 2 + 31))
-        height = max(62, min(80, standing.height * growth / 2 + 5))
+        let heightGrowth = PuppyArt.spriteHeightGrowth(for: breed, stage: stage)
+        height = max(62, min(80, standing.height * heightGrowth / 2 + 5))
         let widestSide = max(96 - standing.minX, standing.maxX - 96) * growth / 2
         approach = max(12, min(27, 66 - widestSide))
     }

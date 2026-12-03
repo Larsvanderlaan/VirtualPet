@@ -43,16 +43,18 @@ final class DogRedraw {
     let landmarks: Landmarks
     private let name: String
     private let look: DogLookArt?
+    private let growthArt: DogGrowthArt?
     private let atlases = NSCache<NSString, CGImage>()
     private let cells = NSCache<NSNumber, CGImage>()
     private static let steps = 6
     private static let runSteps = 12
 
-    init?(name: String, look: DogLookArt?) {
+    init?(name: String, look: DogLookArt?, growthArt: DogGrowthArt?) {
         guard let landmarks = Self.catalog[name] else { return nil }
         self.landmarks = landmarks
         self.name = name
         self.look = look
+        self.growthArt = growthArt
         cells.countLimit = 60
     }
 
@@ -105,7 +107,8 @@ final class DogRedraw {
         }
         let bounds = CGRect(x: index % columns * size, y: index / columns * size, width: size, height: size)
         guard let original = atlas.cropping(to: bounds) else { return nil }
-        let result = look?.apply(to: original) ?? original
+        let decorated = look?.apply(to: original) ?? original
+        let result = growthArt?.apply(to: decorated) ?? decorated
         cells.setObject(result, forKey: cacheKey)
         return result
     }
