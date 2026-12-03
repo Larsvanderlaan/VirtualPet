@@ -1,7 +1,7 @@
 const codePattern = /^[a-f0-9]{32}$/;
 const liveFor = 12;
 const pendingFor = 7 * 86400;
-const breeds = ["mixed", "yorkie", "golden-retriever", "italian-greyhound", "lab", "australian-shepherd", "sheepdog", "cat"];
+const breeds = ["mixed", "yorkie", "golden-retriever", "italian-greyhound", "lab", "australian-shepherd", "sheepdog", "corgi", "pug", "cat"];
 const starterTricks = ["come", "spin"];
 const specialtyTricks = ["bow", "high-five", "roll-over"];
 const temperamentLabels = new Set(["Shy", "Outgoing", "Gentle", "Curious", "Observant", "Playful", "Easygoing"]);
@@ -83,7 +83,8 @@ async function inbox(db, identity, now, addedFriend = null) {
         memories.get(event.friend).visits += event.count;
     }
     return {
-        liveSupported: true, collectibleTricks: true, catsSupported: true, visitCancellation: true, addedFriend,
+        liveSupported: true, collectibleTricks: true, catsSupported: true, visitCancellation: true,
+        expandedBreedsSupported: true, addedFriend,
         friends: friends.map(({id, name, bond, details}) => ({
             id, name, bond, details: details == null ? null : JSON.parse(details), memory: memories.get(id) ?? null
         })),

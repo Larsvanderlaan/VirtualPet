@@ -23,6 +23,7 @@ final class Controller: ObservableObject {
     @Published var inviteText = ""
     @Published private(set) var outingStatus: String?
     @Published private(set) var recoveryRequired = false
+    @Published private(set) var soloPlay: SoloPlay?
 
     let desktop = Desktop()
     private let disk = Disk()
@@ -49,13 +50,20 @@ final class Controller: ObservableObject {
         return inbox.liveSupported == true ? invite.webLink : invite.link
     }
     var offersLive: Bool { inbox.liveSupported == true }
-    private var relayAppearance: String { DogDetails(pet: pet, supportsCats: inbox.catsSupported == true).breed }
+    private var relayDetails: DogDetails {
+        DogDetails(pet: pet, supportsCats: inbox.catsSupported == true,
+                   supportsExpandedBreeds: inbox.expandedBreedsSupported == true)
+    }
+    private var relayAppearance: String { relayDetails.breed }
     var tricksToShow: [Trick] {
         pet.masteredTricks.filter { !$0.isCollectible || inbox.collectibleTricks == true }
     }
     var canToss: Bool {
         guard let playdate, playdate.status == "accepted" else { return false }
         return playdate.otherOnline && playdate.turnID == account?.id && !tossBusy
+    }
+    var canPlaySolo: Bool {
+        pet.kind == .dog && !pet.quiet && liveVisit == nil && playing == nil && soloPlay == nil
     }
     var incoming: [Visit] {
         inbox.visits.filter { $0.recipientID == account?.id && ["pending", "accepted"].contains($0.status) }
@@ -87,6 +95,7 @@ final class Controller: ObservableObject {
         desktop.home.canvas.contextClick = openMenu
         desktop.onHabit = { [weak self] habit in self?.notice(habit) }
         desktop.onOuting = { [weak self] status in self?.outingStatus = status }
+        desktop.onSoloPlay = { [weak self] game in self?.soloPlay = game }
         save()
         poll = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
@@ -143,6 +152,30 @@ final class Controller: ObservableObject {
             startRewardWindow(45)
         }
     }
+
+    func aimFetch(at landing: Double) {
+        guard canPlaySolo else { return }
+        desktop.aimFetch(at: landing)
+    }
+
+    func clearFetchAim() { desktop.clearFetchAim() }
+
+    func throwBall(at landing: Double) {
+        guard canPlaySolo else { return }
+        desktop.throwBall(at: landing)
+    }
+
+    func chaseCursor() {
+        guard canPlaySolo else { return }
+        desktop.chaseCursor()
+    }
+
+    func playTug() {
+        guard canPlaySolo else { return }
+        desktop.playTug()
+    }
+
+    func endSoloPlay() { desktop.endSoloPlay() }
 
     func reward() {
         guard let deadline, Date() <= deadline else { clearReward(); return }
@@ -289,7 +322,7 @@ final class Controller: ObservableObject {
                 let capabilities: Inbox = try await relay.request("inbox")
                 self.apply(capabilities)
             }
-            let details = DogDetails(pet: self.pet, supportsCats: self.inbox.catsSupported == true)
+            let details = self.relayDetails
             if name != self.lastRemoteName || details != self.lastRemoteDetails {
                 let updated: Inbox = try await relay.request("profile", ["name": name, "details": details.values])
                 self.lastRemoteName = name
@@ -433,9 +466,10 @@ final class Controller: ObservableObject {
         if let inviteCode {
             latest = try await relay.request("friends", ["code": inviteCode])
         } else {
-            if pet.kind == .cat {
+            if pet.kind == .cat || pet.breed.requiresExpandedRelay {
                 let capabilities: Inbox = try await relay.request("inbox")
-                details = DogDetails(pet: pet, supportsCats: capabilities.catsSupported == true)
+                details = DogDetails(pet: pet, supportsCats: capabilities.catsSupported == true,
+                                     supportsExpandedBreeds: capabilities.expandedBreedsSupported == true)
             }
             latest = try await relay.request("profile", ["name": name, "details": details.values])
         }

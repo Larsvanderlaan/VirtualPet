@@ -14,6 +14,8 @@ struct CarePanel: View {
     let checkForUpdates: (() -> Void)?
     @State private var name = ""
     @State private var renaming = false
+    @State private var aimingFetch = false
+    @State private var landing = 0.65
 
     var body: some View {
         Group {
@@ -194,6 +196,7 @@ struct CarePanel: View {
                 }
                 button("Feed", icon: "fork.knife", primary: true) { app.feed() }
             }
+            if app.pet.kind == .dog { soloPlay }
             card {
                 section("Trick book")
                 ForEach(app.pet.availableTricks) { trick in
@@ -242,6 +245,56 @@ struct CarePanel: View {
                 Text(app.note).font(.system(size: 11)).foregroundStyle(forest)
             }
         }
+    }
+
+    private var soloPlay: some View {
+        card {
+            section("Play")
+            if let game = app.soloPlay {
+                switch game {
+                case .fetch: Text("\(app.pet.name) is fetching the ball.")
+                case .cursor: Text("Move your pointer and \(app.pet.name) will chase it.")
+                case .tug: Text("Move your pointer to pull and swing the rope.")
+                }
+                button("End play", icon: "stop.circle") { app.endSoloPlay() }
+            } else if aimingFetch {
+                Slider(value: $landing) {
+                    Text("Landing spot")
+                } minimumValueLabel: {
+                    Image(systemName: "arrow.left")
+                } maximumValueLabel: {
+                    Image(systemName: "arrow.right")
+                }
+                .onChange(of: landing) { app.aimFetch(at: $0) }
+                HStack {
+                    button("Throw", icon: "tennisball", primary: true) {
+                        aimingFetch = false
+                        app.throwBall(at: landing)
+                    }
+                    button("Cancel", icon: nil) { cancelFetchAim() }
+                }
+            } else {
+                HStack {
+                    button("Throw ball", icon: "tennisball") {
+                        aimingFetch = true
+                        app.aimFetch(at: landing)
+                    }
+                    button("Chase cursor", icon: "cursorarrow") { app.chaseCursor() }
+                }
+                button("Tug-of-war", icon: "hand.draw") { app.playTug() }
+                Text("Move your mouse back and forth over your dog to pet them.")
+                    .foregroundStyle(forest)
+            }
+        }
+        .font(.system(size: 11))
+        .disabled(!app.canPlaySolo && app.soloPlay == nil)
+        .onChange(of: app.canPlaySolo) { if !$0 { cancelFetchAim() } }
+        .onDisappear { cancelFetchAim() }
+    }
+
+    private func cancelFetchAim() {
+        aimingFetch = false
+        app.clearFetchAim()
     }
 
     private var friends: some View {

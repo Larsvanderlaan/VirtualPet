@@ -14,9 +14,12 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
     case lab
     case australianShepherd = "australian-shepherd"
     case sheepdog
+    case corgi
+    case pug
     case cat
 
     var id: String { rawValue }
+    var requiresExpandedRelay: Bool { self == .corgi || self == .pug }
 
     var name: String {
         switch self {
@@ -27,6 +30,8 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
         case .lab: return "Labrador Retriever"
         case .australianShepherd: return "Australian Shepherd"
         case .sheepdog: return "Old English Sheepdog"
+        case .corgi: return "Pembroke Welsh Corgi"
+        case .pug: return "Pug"
         case .cat: return "Cat"
         }
     }

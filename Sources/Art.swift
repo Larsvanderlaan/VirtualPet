@@ -1,27 +1,10 @@
 import AppKit
-import ImageIO
 
-enum Pose { case idle, run, sleep, eat, spin, shy, play, sniff, carry, stretch, bow, paw, roll, loaf, pounce }
+enum Pose { case idle, run, sleep, eat, spin, shy, play, sniff, carry, stretch, bow, paw, roll, loaf, pounce, tug, petting, bellyRub }
 
 struct PuppyArt {
     private static let ink: UInt32 = 0x483433
     private static let eyeInk: UInt32 = 0x34252A
-
-    private enum YorkieFrame: Int, CaseIterable {
-        case idle, runReach, runGather, carry, stretch, bow, paw, sleep, sniff, roll
-    }
-
-    private static let yorkieSprites: [CGImage] = {
-        guard let url = Bundle.main.url(forResource: "YorkieSprites", withExtension: "png"),
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let sheet = CGImageSourceCreateImageAtIndex(source, 0, nil),
-              sheet.width == 960, sheet.height == 384 else { return [] }
-        let sprites = YorkieFrame.allCases.compactMap { frame in
-            sheet.cropping(to: CGRect(x: frame.rawValue % 5 * 192, y: frame.rawValue / 5 * 192,
-                                      width: 192, height: 192))
-        }
-        return sprites.count == YorkieFrame.allCases.count ? sprites : []
-    }()
 
     private struct Look {
         var fur: UInt32
@@ -37,7 +20,7 @@ struct PuppyArt {
 
         static func style(_ breed: Breed, coat: Int) -> Look {
             switch breed {
-            case .mixed:
+            case .mixed, .corgi, .pug:
                 let colors: [(UInt32, UInt32, UInt32)] = [
                     (0xC7804A, 0x8E4C35, 0xFFE5BD), (0x777184, 0x494354, 0xF2E9EB),
                     (0xB7806B, 0x774334, 0xFDE0CB), (0xD6A75B, 0x9F713F, 0xFFF1CB)
@@ -82,9 +65,9 @@ struct PuppyArt {
     static func draw(in context: CGContext, rect: CGRect, coat: Int, stage: Int, pose: Pose,
                      facing: CGFloat, time: Double, phase: Double, visitor: Bool,
                      breed: Breed = .mixed, inBed: Bool = false) {
-        if breed == .yorkie && !yorkieSprites.isEmpty {
-            drawYorkie(in: context, rect: rect, stage: stage, pose: pose, facing: facing, time: time,
-                       phase: phase, visitor: visitor, inBed: inBed)
+        if let sprites = DogSprites.forPet(breed, stage: stage) {
+            drawDog(sprites, breed: breed, in: context, rect: rect, stage: stage, pose: pose,
+                    facing: facing, time: time, phase: phase, visitor: visitor, inBed: inBed)
             return
         }
         let look = Look.style(breed, coat: coat)
@@ -107,7 +90,8 @@ struct PuppyArt {
         let side = spin < 0 ? -facing : facing
         let breath = sleeping ? CGFloat(sin(time * 2)) * 0.018 : 0
         let restingHeight: CGFloat = sleeping ? 0.68 : tucked ? 0.70 : pose == .pounce ? 0.82 : 1
-        let stretch: CGFloat = pose == .stretch || pose == .bow ? CGFloat(sin(.pi * phase)) : 0
+        let stretch: CGFloat = pose == .tug ? 0.8
+            : pose == .stretch || pose == .bow ? CGFloat(sin(.pi * phase)) : 0
         let shoulderDrop = stretch * (4 + adultLegs * 0.61)
         let torsoSlope = shoulderDrop / (2 * half)
         let yawn: CGFloat = pose == .stretch ? max(0, (stretch - 0.74) / 0.26) : 0
@@ -129,12 +113,12 @@ struct PuppyArt {
         let bob = lively ? abs(step) * 3 : sleeping ? 0 : CGFloat(sin(time * 3)) * 0.7
         context.translateBy(x: 0, y: -(hop + bob) + (inBed ? -8 : 0))
         let isNamedDogBreed = breed != .mixed && breed != .cat
-        if pose == .roll {
+        if pose == .roll || pose == .bellyRub {
             let pivot: CGFloat = isNamedDogBreed ? 36 : 29
             let curl: CGFloat = isNamedDogBreed ? 0.62 : 0.78
             context.translateBy(x: 0, y: -pivot)
             context.scaleBy(x: curl, y: curl)
-            context.rotate(by: CGFloat(phase) * .pi * 2)
+            context.rotate(by: pose == .bellyRub ? .pi : CGFloat(phase) * .pi * 2)
             context.translateBy(x: 0, y: pivot)
         }
         let bounce = look.neck > 0 ? abs(step) : 0
@@ -196,7 +180,7 @@ struct PuppyArt {
         context.translateBy(x: headX, y: headY)
         context.rotate(by: tilt)
         context.scaleBy(x: head, y: head)
-        face(context, breed: breed, look: look, age: age, eyesClosed: sleeping || yawn > 0.14,
+        face(context, breed: breed, look: look, age: age, eyesClosed: sleeping || pose == .petting || yawn > 0.14,
              pose: pose, time: time, yawn: yawn)
         context.restoreGState()
 
@@ -204,25 +188,12 @@ struct PuppyArt {
         context.restoreGState()
     }
 
-    private static func drawYorkie(in c: CGContext, rect: CGRect, stage: Int, pose: Pose,
-                                  facing: CGFloat, time: Double, phase: Double, visitor: Bool, inBed: Bool) {
-        let frame: YorkieFrame
-        let acting = (0.16...0.86).contains(phase)
-        switch pose {
-        case .idle, .spin, .shy: frame = .idle
-        case .run, .play: frame = sin(time * 16) >= 0 ? .runReach : .runGather
-        case .carry: frame = .carry
-        case .stretch: frame = acting ? .stretch : .idle
-        case .bow: frame = acting ? .bow : .idle
-        case .paw: frame = .paw
-        case .sleep, .loaf: frame = .sleep
-        case .eat, .sniff: frame = .sniff
-        case .roll: frame = acting ? .roll : .idle
-        case .pounce: frame = .runReach
-        }
-
+    private static func drawDog(_ sprites: DogSprites, breed: Breed, in c: CGContext, rect: CGRect, stage: Int,
+                                pose: Pose, facing: CGFloat, time: Double, phase: Double, visitor: Bool, inBed: Bool) {
+        let frame = DogSprites.frame(for: pose, time: time, phase: phase, visitor: visitor)
         let scale = min(rect.width / 120, rect.height / 98)
-        let age: CGFloat = [0.82, 0.91, 1][min(2, max(0, stage))]
+        let age = min(2, max(0, stage))
+        let growth: CGFloat = breed == .yorkie ? [0.82, 0.91, 1][age] : [1, 0.89, 1][age]
         c.saveGState()
         c.translateBy(x: rect.midX, y: rect.maxY - 11 * scale)
         c.scaleBy(x: scale, y: scale)
@@ -231,26 +202,28 @@ struct PuppyArt {
         } else {
             c.saveGState()
             c.setAlpha(0.18)
-            oval(c, x: -30 * age, y: -2, w: 60 * age, h: 9, fill: visitor ? 0x6B62B1 : ink)
+            oval(c, x: -30 * growth, y: -2, w: 60 * growth, h: 9, fill: visitor ? 0x6B62B1 : ink)
             c.restoreGState()
         }
         if pose == .eat { bowl(c, facing: facing) }
 
-        let bounce: CGFloat = pose == .play || pose == .pounce ? CGFloat(sin(.pi * phase)) * 7
-            : pose == .run ? abs(CGFloat(sin(time * 16))) * 2 : 0
+        let bounce: CGFloat = pose == .play || pose == .pounce ? CGFloat(sin(.pi * phase)) * 6
+            : pose == .run ? abs(CGFloat(sin(time * 22))) * 2 : 0
         let spin = pose == .spin ? CGFloat(cos(phase * .pi * 4)) : 1
         let direction = spin < 0 ? -facing : facing
         let breath = frame == .sleep ? CGFloat(sin(time * 2)) * 0.014 : 0
         c.saveGState()
         c.translateBy(x: 0, y: (inBed ? -5 : 4) - bounce)
-        c.scaleBy(x: direction * age * max(0.24, abs(spin)), y: age + breath)
-        if frame == .roll { c.rotate(by: CGFloat(phase - 0.5) * 0.5) }
+        c.scaleBy(x: direction * growth * max(0.24, abs(spin)), y: growth + breath)
+        if pose == .bellyRub { c.rotate(by: CGFloat(sin(time * 6)) * 0.065) }
+        else if frame == .roll { c.rotate(by: CGFloat(phase - 0.5) * 0.5) }
+        if pose == .petting { c.rotate(by: -0.04) }
         if pose == .shy { c.rotate(by: 0.09) }
         // Each 192-pixel cell is anchored on the paw line at row 178.
         c.translateBy(x: 0, y: 7)
         c.scaleBy(x: 1, y: -1)
         c.interpolationQuality = .high
-        c.draw(yorkieSprites[frame.rawValue], in: CGRect(x: -48, y: 0, width: 96, height: 96))
+        c.draw(sprites[frame], in: CGRect(x: -48, y: 0, width: 96, height: 96))
         c.restoreGState()
 
         if inBed { bed(c, front: true) }
@@ -551,7 +524,7 @@ struct PuppyArt {
         case .sheepdog:
             sheepdogFace(c, look: look, closed: closed, eye: eye)
             nose = CGPoint(x: 19, y: 2)
-        case .mixed:
+        case .mixed, .corgi, .pug:
             oval(c, x: -22, y: -24, w: 45, h: 40, fill: look.fur, stroke: ink)
             path(c, fill: look.dark, stroke: ink) { p in
                 p.move(to: CGPoint(x: -9, y: -20))
