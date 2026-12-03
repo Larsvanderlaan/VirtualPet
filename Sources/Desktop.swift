@@ -548,7 +548,7 @@ final class Desktop {
         endSoloPlay()
         clearDish()
         comeHome()
-        home.act(pose == .play && pet.kind == .dog ? .happy : pose, for: seconds, now: now)
+        home.act(pose == .play && pet.kind == .dog ? .excited : pose, for: seconds, now: now)
         noticeAttention(at: now)
         home.say(words, for: seconds, now: now)
         nextWalk = now + seconds + 3
@@ -1263,6 +1263,9 @@ final class Desktop {
         if pet.kind == .dog && guest == nil { detectPetting(at: timestamp, floor: floor) }
         if home.target == nil, timestamp >= home.until, [.petting, .bellyRub].contains(home.pose) {
             home.act(.happy, for: 1.1, now: timestamp)
+        }
+        if home.target == nil, timestamp >= home.until, home.pose == .pant {
+            home.act(.sleepy, for: 1.35, now: timestamp)
         }
         if timestamp >= nextWalk && home.target == nil && guest == nil && outingEnds == nil
             && game == nil && refreshment == nil && !showingFetchAim {

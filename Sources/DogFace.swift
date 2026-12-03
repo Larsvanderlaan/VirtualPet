@@ -89,6 +89,15 @@ struct DogFace {
         diningMuzzle = CGPoint(x: muzzleX, y: muzzleY)
     }
 
+    init(landmarks: DogRedraw.Landmarks, puppy: Bool) {
+        let mouth = landmarks.idle.value
+        let muzzle = landmarks.sniff.value
+        let eyes = landmarks.eyes?.map { eye in
+            Feature(eye.value.x, eye.value.y, puppy ? 6 : 8, puppy ? 5 : 6)
+        } ?? []
+        self.init(Feature(mouth.x, mouth.y, puppy ? 9 : 11, puppy ? 6 : 8), eyes, muzzle.x, muzzle.y)
+    }
+
     // Let the hindquarters settle while the planted paws and the muzzle stay in place.
     static func restingBow(_ image: CGImage) -> CGImage? {
         let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
