@@ -16,6 +16,9 @@ final class DogWindow {
     var arrivalDuration = 1.0
     var travelPose = Pose.run
     var captionUntil = 0.0
+    private(set) var rest: DogRest?
+    private var startsSettled = false
+    private var approachBed: NSPanel?
 
     init(visitor: Bool = false) {
         window = NSPanel(contentRect: canvas.bounds, styleMask: [.borderless, .nonactivatingPanel],
@@ -38,10 +41,12 @@ final class DogWindow {
         until = now + seconds
         target = nil
         arrival = nil
+        if pose != .sleep { rest = nil }
     }
 
     func move(to x: CGFloat, speed: CGFloat, then pose: Pose = .idle, seconds: Double = 1,
               traveling: Pose = .run) {
+        rest = nil
         target = x
         self.speed = speed
         arrival = pose
@@ -49,17 +54,71 @@ final class DogWindow {
         travelPose = traveling
     }
 
+    func goToBed(at bedX: CGFloat, for seconds: Double, now: Double, alreadyTuckedIn: Bool = false) {
+        let nextRest = DogRest(pose: DogSleepPose.choose(for: canvas.breed, stage: canvas.stage))
+        startsSettled = alreadyTuckedIn || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let duration = seconds + (startsSettled ? 0 : nextRest.settleDuration)
+        if startsSettled || abs(bedX - x) < 2 {
+            x = bedX
+            act(.sleep, for: duration, now: now)
+        } else {
+            let pace: CGFloat = [.yorkie, .corgi, .pug].contains(canvas.breed) ? 76 : 88
+            move(to: bedX, speed: max(pace, abs(bedX - x) / 6.5), then: .sleep, seconds: duration, traveling: .walk)
+        }
+        rest = nextRest
+    }
+
+    func settling(at time: Double) -> Bool {
+        guard let rest, !startsSettled, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return false }
+        return target != nil || time - until + duration < rest.settleDuration
+    }
+
+    func extendRest(to seconds: Double) {
+        if target != nil {
+            arrivalDuration = max(arrivalDuration, seconds)
+        } else {
+            let extra = max(0, seconds - duration)
+            duration += extra
+            until += extra
+        }
+    }
+
+    func hideApproachBed() {
+        if approachBed?.isVisible == true { approachBed?.orderOut(nil) }
+    }
+
+    private func showApproachBed(at x: CGFloat, floor: CGFloat) {
+        if approachBed == nil {
+            let bed = NSPanel(contentRect: canvas.bounds, styleMask: [.borderless, .nonactivatingPanel],
+                              backing: .buffered, defer: false)
+            bed.isOpaque = false
+            bed.backgroundColor = .clear
+            bed.hasShadow = false
+            bed.hidesOnDeactivate = false
+            bed.level = window.level
+            bed.collectionBehavior = window.collectionBehavior
+            bed.ignoresMouseEvents = true
+            bed.contentView = ApproachingBedCanvas(frame: canvas.bounds)
+            approachBed = bed
+        }
+        guard let bed = approachBed, let art = bed.contentView as? ApproachingBedCanvas else { return }
+        art.decoration = canvas.bedDecoration
+        bed.setFrameOrigin(NSPoint(x: x - canvas.bounds.width / 2, y: floor))
+        if !bed.isVisible { bed.order(.below, relativeTo: window.windowNumber) }
+    }
+
     func say(_ words: String, for seconds: Double, now: Double) {
         canvas.caption = words
         captionUntil = now + seconds
     }
 
-    func draw(floor: CGFloat, now: Double, delta: Double) {
+    func draw(floor: CGFloat, now: Double, delta: Double, bedFloor: CGFloat? = nil) {
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         var current = pose
         if let target {
             let difference = target - x
-            let stride = speed * delta
+            let pace = travelPose == .walk ? min(speed, max(32, abs(difference) * 2.2)) : speed
+            let stride = pace * delta
             if abs(difference) <= stride || reduced {
                 x = target
                 act(arrival ?? .idle, for: arrivalDuration, now: now)
@@ -71,9 +130,12 @@ final class DogWindow {
             }
         } else if now >= until {
             current = .idle
+            rest = nil
         }
         let origin = NSPoint(x: x - canvas.bounds.width / 2, y: floor)
         if window.frame.origin != origin { window.setFrameOrigin(origin) }
+        if let target, rest != nil { showApproachBed(at: target, floor: bedFloor ?? floor) }
+        else { hideApproachBed() }
 
         let mouse = NSEvent.mouseLocation
         let inBed = !canvas.visitor && current == .sleep
@@ -84,13 +146,30 @@ final class DogWindow {
         if window.ignoresMouseEvents == interactive { window.ignoresMouseEvents = !interactive }
 
         canvas.time = reduced ? 1 : now
-        canvas.pose = reduced && [.run, .play, .spin, .roll, .pounce].contains(current) ? .idle : current
+        canvas.pose = reduced && [.run, .walk, .play, .spin, .roll, .pounce, .tailChase].contains(current) ? .idle : current
         canvas.inBed = inBed
+        if inBed, let rest {
+            let elapsed = max(0, now - until + duration) + (startsSettled ? rest.settleDuration : 0)
+            canvas.rest = rest.motion(at: elapsed, breed: canvas.breed, reduced: reduced)
+        } else { canvas.rest = nil }
         canvas.phase = reduced && (current == .stretch || current == .bow)
             ? 0.5 : min(1, max(0, (now - until + duration) / duration))
-        canvas.sleepElapsed = current == .sleep ? max(0, now - until + duration) : 0
+        let settleTime = startsSettled || reduced ? 0 : rest?.settleDuration ?? 0
+        canvas.sleepElapsed = current == .sleep ? max(0, now - until + duration - settleTime) : 0
         if now >= captionUntil { canvas.caption = "" }
         canvas.needsDisplay = true
+    }
+}
+
+private final class ApproachingBedCanvas: NSView {
+    override var isFlipped: Bool { true }
+    var decoration = BedDecoration() {
+        didSet { needsDisplay = true }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        PuppyArt.drawBed(in: context, rect: bounds, decoration: decoration)
     }
 }
 
@@ -114,6 +193,7 @@ final class Desktop {
     private var activeVisit: String?
     private var departing = false
     private var timer: Timer?
+    private var slowClock = false
     private var screen: NSScreen?
     private var ledge: WindowLedge?
     private var ledgeCheck = 0.0
@@ -158,13 +238,14 @@ final class Desktop {
         home.canvas.bedDecoration = pet.bedroom
         home.canvas.wardrobe = pet.wardrobe
         let desired = Self.findScreen(pet.display)
-        if screen != desired || moveToPerch {
+        let relocated = screen != desired || moveToPerch
+        if relocated {
             screen = desired
             ledge = nil
             homeFloor = nil
             if let desired {
                 home.x = point(pet.perch, on: desired)
-                home.target = nil
+                home.act(.idle, for: 1, now: now)
                 if let guest {
                     guest.x = clamp(home.x - 100, on: desired)
                     guest.target = nil
@@ -173,6 +254,8 @@ final class Desktop {
         }
         guard let screen else { return }
         if !pet.exploresWindows { ledge = nil }
+        let changedPet = pet.appearance != prior.appearance
+        if changedPet && !pet.quiet && home.rest != nil { home.act(.idle, for: 1, now: now) }
         if pet.kind != prior.kind || pet.quiet { comeHome() }
         if prior.quiet != pet.quiet {
             timer?.invalidate()
@@ -184,19 +267,35 @@ final class Desktop {
             tosses.removeAll()
             if !pet.showsBedtimePet {
                 home.window.orderOut(nil)
+                home.hideApproachBed()
+                home.act(.idle, for: 0, now: now)
                 home.window.ignoresMouseEvents = true
                 timer?.invalidate()
                 timer = nil
                 return
             }
             ledge = nil
-            homeFloor = nil
-            home.x = point(pet.perch, on: screen)
-            home.act(.sleep, for: 365 * 86_400, now: now)
-            home.say("", for: 0, now: now)
-            step()
+            let bedX = point(pet.perch, on: screen)
+            if pet.kind == .dog {
+                if home.rest == nil || changedPet || pet.perch != prior.perch {
+                    home.goToBed(at: bedX, for: 365 * 86_400, now: now,
+                                 alreadyTuckedIn: relocated || prior.quiet)
+                    home.say("", for: 0, now: now)
+                } else if !prior.quiet {
+                    home.extendRest(to: 365 * 86_400)
+                    home.say("", for: 0, now: now)
+                }
+            } else {
+                homeFloor = nil
+                home.x = bedX
+                home.act(.idle, for: 0, now: now)
+                home.act(.sleep, for: 365 * 86_400, now: now)
+                home.say("", for: 0, now: now)
+            }
             home.window.orderFrontRegardless()
-            if timer == nil { startClock(every: 1.0 / 8.0) }
+            step()
+            let slow = !home.settling(at: now)
+            if timer == nil || slowClock != slow { startClock(slow: slow) }
         } else if timer == nil {
             if prior.quiet { home.act(.idle, for: 1.2, now: now) }
             elapsed = now
@@ -210,12 +309,14 @@ final class Desktop {
             step()
             home.window.orderFrontRegardless()
             guest?.window.orderFrontRegardless()
-            startClock(every: 1.0 / 30.0)
+            startClock(slow: false)
         }
     }
 
-    private func startClock(every interval: TimeInterval) {
+    private func startClock(slow: Bool = false, framesPerSecond: Double = 30) {
         timer?.invalidate()
+        slowClock = slow
+        let interval = 1 / (slow ? 8 : framesPerSecond)
         let clock = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.step() }
         }
@@ -457,7 +558,7 @@ final class Desktop {
         guard canStartSoloPlay else { return }
         start(.tug(TugRound(center: home.x, startsAt: now)), kind: .tug)
         home.act(.idle, for: 0.3, now: now)
-        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { startClock(every: 1.0 / 60.0) }
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { startClock(framesPerSecond: 60) }
     }
 
     func giveBone() {
@@ -491,7 +592,7 @@ final class Desktop {
     }
 
     private func finishSoloPlay() {
-        if case .tug = game, !pet.quiet { startClock(every: 1.0 / 30.0) }
+        if case .tug = game, !pet.quiet { startClock() }
         game = nil
         playEffort = 0
         home.canvas.tugShift = 0
@@ -661,12 +762,15 @@ final class Desktop {
         guard let screen else { return }
         let timestamp = now
         let floor = screen.visibleFrame.minY + 3
-        if pet.quiet {
-            if pet.showsBedtimePet { home.draw(floor: floor, now: timestamp, delta: 0) }
-            return
-        }
         let delta = min(0.09, max(0, timestamp - elapsed))
         elapsed = timestamp
+        if pet.quiet {
+            if pet.showsBedtimePet {
+                drawHome(at: timestamp, delta: delta, floor: floor)
+                if timer != nil && !slowClock && !home.settling(at: timestamp) { startClock(slow: true) }
+            }
+            return
+        }
         if let until = outingEnds {
             if timestamp >= until {
                 comeHome()
@@ -718,7 +822,9 @@ final class Desktop {
                 start(.cursor(until: timestamp + 2.4), kind: .cursor)
             } else if Double.random(in: 0...1) < 0.23 || height >= 0.86 {
                 ledge = nil
-                home.move(to: point(pet.perch, on: screen), speed: 66, then: .sleep, seconds: 7)
+                let bedX = point(pet.perch, on: screen)
+                if pet.kind == .dog { home.goToBed(at: bedX, for: 7, now: timestamp) }
+                else { home.move(to: bedX, speed: 66, then: .sleep, seconds: 7) }
                 if height >= 0.86 { home.say("Dinner?", for: 3, now: timestamp) }
                 nextWalk = timestamp + 21
             } else {
@@ -737,6 +843,12 @@ final class Desktop {
                 nextWalk = timestamp + Double.random(in: 7...14)
             }
         }
+        drawHome(at: timestamp, delta: delta, floor: floor)
+        guest?.draw(floor: floor, now: timestamp, delta: delta)
+        if departing && guest?.target == nil { clearVisit() }
+    }
+
+    private func drawHome(at time: Double, delta: Double, floor: CGFloat) {
         let destination = ledge?.height ?? floor
         let oldFloor = homeFloor ?? floor
         let distance = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? abs(destination - oldFloor) : 450 * delta
@@ -744,16 +856,14 @@ final class Desktop {
         homeFloor = newFloor
         let wasBarking = home.canvas.pose == .bark
         let beforeSneeze = home.canvas.pose == .sneeze && home.canvas.phase < 0.43
-        home.draw(floor: newFloor, now: timestamp, delta: delta)
+        home.draw(floor: newFloor, now: time, delta: delta, bedFloor: floor)
         if !wasBarking && home.canvas.pose == .bark {
-            home.say("Woof!", for: 1.1, now: timestamp)
+            home.say("Woof!", for: 1.1, now: time)
             if pet.barkSounds == true { barkSound?.play() }
         }
         if beforeSneeze && home.canvas.pose == .sneeze && home.canvas.phase >= 0.43 {
-            home.say("Achoo!", for: 0.75, now: timestamp)
+            home.say("Achoo!", for: 0.75, now: time)
         }
-        guest?.draw(floor: floor, now: timestamp, delta: delta)
-        if departing && guest?.target == nil { clearVisit() }
     }
 
     private func point(_ value: Double, on screen: NSScreen) -> CGFloat {
