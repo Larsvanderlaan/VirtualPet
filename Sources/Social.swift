@@ -1,0 +1,197 @@
+import Foundation
+
+struct Friend: Codable, Identifiable {
+    let id: String
+    let name: String
+    let bond: Int
+    let memory: FriendshipMemory?
+    var nickname: String {
+        switch bond {
+        case 0: return "Just met"
+        case 1...3: return "Getting acquainted"
+        case 4...7: return "Playmates"
+        default: return "Best buds"
+        }
+    }
+}
+
+struct FriendshipMemory: Codable {
+    let visits: Int
+    let favorite: Activity?
+
+    var detail: String {
+        guard let favorite else { return visits == 1 ? "1 visit together" : "\(visits) visits together" }
+        switch favorite {
+        case .space: return "They like quiet time together"
+        case .sniff: return "They like sniffing together"
+        case .play: return "They like to romp"
+        case .fetch: return "They like to play fetch"
+        }
+    }
+}
+
+struct Visit: Codable, Identifiable {
+    let id: String
+    let senderID: String
+    let recipientID: String
+    let senderName: String
+    let recipientName: String
+    let social: Double
+    let playful: Double
+    let coat: Int
+    let stage: Int
+    let trick: Trick?
+    let status: String
+    let activity: Activity?
+    let sticker: Sticker?
+    let receptive: Bool?
+    let hasRoom: Bool?
+    let playedFetch: Bool?
+}
+
+struct Playmate: Codable {
+    let name: String
+    let social: Double
+    let playful: Double
+    let coat: Int
+    let stage: Int
+
+    init(visit: Visit) {
+        name = visit.senderName
+        social = visit.social
+        playful = visit.playful
+        coat = visit.coat
+        stage = visit.stage
+    }
+}
+
+struct Toss: Decodable {
+    let sequence: Int
+    let who: String
+}
+
+struct Playdate: Decodable {
+    let status: String
+    let turnID: String
+    let otherOnline: Bool
+    let sequence: Int
+    let events: [Toss]
+    let partner: Playmate
+}
+
+struct Account: Codable {
+    let id: String
+    let token: String
+    let code: String
+}
+
+struct SocialSettings: Codable {
+    var selected: String?
+    var accounts: [String: Account] = [:]
+}
+
+struct Inbox: Decodable {
+    let friends: [Friend]
+    let visits: [Visit]
+    let liveSupported: Bool?
+    let addedFriend: String?
+    static let empty = Inbox(friends: [], visits: [], liveSupported: nil, addedFriend: nil)
+}
+
+struct Invite {
+    let server: String
+    let code: String
+
+    var link: String {
+        var url = URLComponents()
+        url.scheme = "virtualpet"
+        url.host = "add"
+        url.queryItems = [.init(name: "relay", value: server), .init(name: "code", value: code)]
+        return url.string ?? ""
+    }
+
+    var webLink: String {
+        server + "/invite/" + code
+    }
+
+    init(server: String, code: String) { self.server = server; self.code = code }
+
+    init?(_ link: String) {
+        guard var url = URLComponents(string: link.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.user == nil, url.password == nil else { return nil }
+        let path = url.path.split(separator: "/")
+        if ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+           path.count == 2, path[0] == "invite", Self.valid(String(path[1])),
+           url.query == nil, url.fragment == nil {
+            url.path = ""
+            guard let address = url.string, let server = Relay.canonical(address) else { return nil }
+            self.init(server: server, code: String(path[1]))
+            return
+        }
+        guard url.scheme?.lowercased() == "virtualpet", url.host == "add",
+              let address = url.queryItems?.first(where: { $0.name == "relay" })?.value,
+              let server = Relay.canonical(address),
+              let code = url.queryItems?.first(where: { $0.name == "code" })?.value,
+              Self.valid(code) else { return nil }
+        self.init(server: server, code: code)
+    }
+
+    private static func valid(_ code: String) -> Bool {
+        code.range(of: "^[a-f0-9]{32}$", options: .regularExpression) != nil
+    }
+}
+
+struct RelayFailure: LocalizedError, Decodable {
+    let error: String
+    var errorDescription: String? { error }
+}
+
+private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+struct Relay {
+    let server: String
+    let account: Account?
+    private static let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
+
+    static func canonical(_ input: String) -> String? {
+        guard var value = URLComponents(string: input.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let host = value.host?.lowercased(), !host.isEmpty, let scheme = value.scheme?.lowercased(),
+              value.user == nil, value.password == nil, value.query == nil, value.fragment == nil,
+              ["", "/"].contains(value.path),
+              scheme == "https" || (scheme == "http" && ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host))
+        else { return nil }
+        value.host = host
+        value.scheme = scheme
+        value.path = ""
+        return value.string
+    }
+
+    func request<T: Decodable>(_ path: String, _ values: [String: Any]? = nil) async throws -> T {
+        guard let base = URL(string: server) else { throw RelayFailure(error: "Enter a relay address.") }
+        let url = path.split(separator: "/").reduce(base.appendingPathComponent("v1")) {
+            $0.appendingPathComponent(String($1))
+        }
+        var request = URLRequest(url: url, timeoutInterval: 9)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let account { request.setValue("Bearer \(account.token)", forHTTPHeaderField: "Authorization") }
+        if let values {
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: values)
+        }
+        let (bytes, response) = try await Self.session.data(for: request)
+        let decoder = JSONDecoder()
+        guard let response = response as? HTTPURLResponse else { throw RelayFailure(error: "No relay response.") }
+        guard (200..<300).contains(response.statusCode) else {
+            throw (try? decoder.decode(RelayFailure.self, from: bytes)) ??
+                RelayFailure(error: "Relay unavailable (HTTP \(response.statusCode)).")
+        }
+        return try decoder.decode(T.self, from: bytes)
+    }
+}

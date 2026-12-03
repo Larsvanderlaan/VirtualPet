@@ -1,0 +1,513 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class Controller: ObservableObject {
+    @Published private(set) var pet: Pet
+    @Published private(set) var social: SocialSettings
+    @Published private(set) var inbox = Inbox.empty
+    @Published private(set) var pendingTrick: Trick?
+    @Published private(set) var pendingHabit: Habit?
+    @Published private(set) var busy = false
+    @Published private(set) var note = ""
+    @Published private(set) var network = ""
+    @Published private(set) var playing: Visit?
+    @Published private(set) var selectedActivity: Activity?
+    @Published private(set) var newFriendID: String?
+    @Published private(set) var liveVisit: Visit?
+    @Published private(set) var playdate: Playdate?
+    @Published private(set) var tossBusy = false
+    @Published private(set) var liveMessage = ""
+    @Published var showingFriends = false
+    @Published var inviteText = ""
+
+    let desktop = Desktop()
+    private let disk = Disk()
+    private var lastRemoteName: String?
+    private var deadline: Date?
+    private var preview: Task<Void, Never>?
+    private var poll: Timer?
+    private var liveTimer: Task<Void, Never>?
+    private var tossNonce: String?
+    private var lastToss = 0
+    private var clickAction: (() -> Void)?
+    var badge: ((Int) -> Void)?
+
+    var server: String? { social.selected }
+    var account: Account? { server.flatMap { social.accounts[$0] } }
+    var invite: String? {
+        guard let server, let account else { return nil }
+        let invite = Invite(server: server, code: account.code)
+        return inbox.liveSupported == true ? invite.webLink : invite.link
+    }
+    var offersLive: Bool { inbox.liveSupported == true }
+    var canToss: Bool {
+        guard let playdate, playdate.status == "accepted" else { return false }
+        return playdate.otherOnline && playdate.turnID == account?.id && !tossBusy
+    }
+    var incoming: [Visit] {
+        inbox.visits.filter { $0.recipientID == account?.id && ["pending", "accepted"].contains($0.status) }
+    }
+    var outgoing: [Visit] {
+        inbox.visits.filter { $0.senderID == account?.id && $0.status != "completed" }
+    }
+    var postcards: [Visit] {
+        inbox.visits.filter { $0.senderID == account?.id && $0.status == "completed" && $0.sticker != nil }
+    }
+
+    init() {
+        pet = disk.load(Pet.self, "pet.json") ?? Pet()
+        social = disk.load(SocialSettings.self, "social.json") ?? SocialSettings()
+        if pet.startingTraits == nil { pet.startingTraits = pet.traits }
+    }
+
+    func launch(openMenu: @escaping () -> Void) {
+        clickAction = openMenu
+        desktop.home.canvas.click = { [weak self] in self?.clickDog() }
+        desktop.home.canvas.contextClick = openMenu
+        desktop.onHabit = { [weak self] habit in self?.notice(habit) }
+        save()
+        desktop.update(with: pet)
+        poll = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.refresh() }
+        }
+        Task { await refresh() }
+    }
+
+    func displayChanged() { desktop.update(with: pet, moveToPerch: true) }
+
+    func rename(_ value: String) {
+        let cleaned = String(String.UnicodeScalarView(value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .filter { !$0.isNewline && !$0.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) }
+            .unicodeScalars.prefix(28)))
+        guard !cleaned.isEmpty else { note = "Choose a name for your dog."; return }
+        guard cleaned != pet.name else { return }
+        pet.name = cleaned
+        save()
+        note = "Meet \(pet.name)!"
+        Task { await refresh() }
+    }
+
+    func feed() {
+        if pet.quiet { toggleQuiet() }
+        pet.feed()
+        save()
+        desktop.react(.eat, "Yum!")
+        note = "\(pet.name) finished dinner."
+    }
+
+    func cue(_ trick: Trick) {
+        if pet.quiet { toggleQuiet() }
+        clearReward()
+        let learned = pet.mastered(trick)
+        desktop.cue(trick, learned: learned)
+        if learned {
+            note = "\(pet.name) knows \(trick.label.lowercased())."
+        } else {
+            pendingTrick = trick
+            note = "Give a treat to reward the attempt."
+            startRewardWindow(45)
+        }
+    }
+
+    func reward() {
+        guard let deadline, Date() <= deadline else { clearReward(); return }
+        let trick = pendingTrick
+        let habit = pendingHabit
+        clearReward()
+        if let trick {
+            pet.reward(trick)
+            note = pet.mastered(trick) ? "\(pet.name) learned \(trick.label.lowercased())!" : "Good dog! One practice rewarded."
+        } else if let habit {
+            pet.reward(habit)
+            note = "Good dog! \(pet.name) is more likely to do that again."
+        } else {
+            return
+        }
+        save()
+        desktop.react(.play, "♥")
+    }
+
+    func toggleQuiet() {
+        pet.quiet.toggle()
+        if pet.quiet {
+            clearReward()
+            leavePlaydate()
+        }
+        save()
+    }
+
+    func toggleWindowPerches() {
+        pet.windowPerches = !pet.exploresWindows
+        save()
+    }
+
+    func favoriteHere() {
+        guard let (value, display) = desktop.currentPerch() else { return }
+        pet.perch = value
+        pet.display = display
+        save()
+        note = "\(pet.name) will nap here."
+    }
+
+    func openInvite(_ link: String) {
+        guard Invite(link) != nil else { return }
+        inviteText = link
+        showingFriends = true
+        clickAction?()
+        Task { [weak self] in
+            guard let self else { return }
+            for _ in 0..<40 {
+                guard self.inviteText == link else { return }
+                if !self.busy {
+                    await self.add(link)
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+        }
+    }
+
+    func connect(_ input: String) async {
+        guard let address = Relay.canonical(input) else {
+            network = "Use an HTTPS relay address, or http://127.0.0.1:8765 for a local test."
+            return
+        }
+        await run {
+            _ = try await self.select(address)
+            self.network = "Connected."
+        }
+    }
+
+    func add(_ text: String) async {
+        guard let invite = Invite(text) else { network = "Paste a VirtualPet invite link."; return }
+        await run {
+            let previous = self.server == invite.server ? Set(self.inbox.friends.map(\.id)) : []
+            let inbox = try await self.select(invite.server, inviteCode: invite.code)
+            self.newFriendID = inbox.addedFriend ?? inbox.friends.first { !previous.contains($0.id) }?.id
+            self.inviteText = ""
+            self.network = "Friend added. You can send your first visit."
+        }
+    }
+
+    func copyInvite() {
+        guard let invite else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(invite, forType: .string)
+        network = "Invite link copied."
+    }
+
+    func refresh() async {
+        guard let relay = client else { return }
+        await run {
+            let name = self.pet.name
+            if name != self.lastRemoteName {
+                let updated: Inbox = try await relay.request("profile", ["name": name])
+                self.lastRemoteName = name
+                self.apply(updated)
+            } else {
+                let latest: Inbox = try await relay.request("inbox")
+                self.apply(latest)
+            }
+            if self.network.isEmpty || self.network.hasPrefix("Could") { self.network = "Connected." }
+        }
+    }
+
+    func send(_ friend: Friend, trick: Trick?) async {
+        guard let relay = client else { return }
+        await run {
+            var values: [String: Any] = [
+                "friend": friend.id, "social": self.pet.traits.social, "playful": self.pet.traits.playful,
+                "coat": self.pet.coat, "stage": self.pet.stage
+            ]
+            if let trick, self.pet.mastered(trick) { values["trick"] = trick.rawValue }
+            let updated: Inbox = try await relay.request("visits", values)
+            self.apply(updated)
+            if self.newFriendID == friend.id { self.newFriendID = nil }
+            self.network = "Visit queued for \(friend.name)."
+        }
+    }
+
+    func host(_ visit: Visit) async {
+        guard let relay = client, liveVisit == nil, playing == nil || playing?.id == visit.id else { return }
+        await run {
+            if visit.status == "pending" {
+                let updated: Inbox = try await relay.request("visits/\(visit.id)/accept", [:])
+                self.apply(updated)
+            }
+            guard let active = self.incoming.first(where: { $0.id == visit.id && $0.status == "accepted" }) else {
+                return
+            }
+            if self.pet.quiet { self.toggleQuiet() }
+            self.playing = active
+            self.selectedActivity = nil
+            self.clearReward()
+            let friend = self.inbox.friends.first { $0.id == active.senderID }
+            self.desktop.greet(active, bond: friend?.bond ?? 0, favorite: friend?.memory?.favorite)
+            self.network = "\(active.senderName) is here!"
+        }
+    }
+
+    func decline(_ visit: Visit) async {
+        guard let relay = client else { return }
+        await run {
+            let updated: Inbox = try await relay.request("visits/\(visit.id)/decline", [:])
+            self.apply(updated)
+            self.network = "Visit declined."
+        }
+    }
+
+    func showTrick() {
+        if let trick = playing?.trick { desktop.showTrick(trick) }
+    }
+
+    func choose(_ activity: Activity) {
+        guard let visit = playing else { return }
+        if pet.quiet { toggleQuiet() }
+        selectedActivity = activity
+        let confidence = min(visit.social, pet.traits.social) + min(0.30, 0.045 * Double(bond(with: visit)))
+        let receptive = confidence >= 0.38 && min(pet.traits.playful, visit.playful) >= 0.38
+        desktop.activity(activity, receptive: receptive)
+        switch activity {
+        case .space: network = "The dogs settle down side by side."
+        case .sniff: network = "They take turns sniffing."
+        case .play: network = receptive ? "They're having a good romp." : "One pup hangs back. Try sniffing or giving them space."
+        case .fetch: network = "The dogs are playing fetch."
+        }
+    }
+
+    func finish(_ sticker: Sticker) async {
+        guard let relay = client, let visit = playing, let activity = selectedActivity else { return }
+        await run {
+            let updated: Inbox = try await relay.request("visits/\(visit.id)/finish", [
+                "activity": activity.rawValue, "sticker": sticker.rawValue, "social": self.pet.traits.social,
+                "playful": self.pet.traits.playful
+            ])
+            self.stopLive()
+            self.desktop.sendHome(sticker)
+            self.playing = nil
+            self.selectedActivity = nil
+            self.apply(updated)
+            self.network = "\(visit.senderName) is heading home with \(sticker.icon)"
+        }
+    }
+
+    func bond(with visit: Visit) -> Int { inbox.friends.first(where: { $0.id == visit.senderID })?.bond ?? 0 }
+
+    func greeting(_ visit: Visit) -> String {
+        let confidence = min(visit.social, pet.traits.social) + min(0.30, 0.045 * Double(bond(with: visit)))
+        if confidence < 0.43 { return "One pup is hanging back. A quiet hello might help." }
+        if bond(with: visit) >= 4, let memory = inbox.friends.first(where: { $0.id == visit.senderID })?.memory {
+            return memory.detail + "."
+        }
+        if bond(with: visit) >= 8 { return "They're already wagging at each other." }
+        return "They're getting acquainted."
+    }
+
+    private var client: Relay? {
+        guard let server, let account else { return nil }
+        return Relay(server: server, account: account)
+    }
+
+    private func select(_ address: String, inviteCode: String? = nil) async throws -> Inbox {
+        var configuration = social
+        if configuration.accounts[address] == nil {
+            configuration.accounts[address] = try await Relay(server: address, account: nil)
+                .request("profiles", ["name": pet.name])
+            try disk.save(configuration, "social.json")
+            social = configuration
+        }
+        let relay = Relay(server: address, account: configuration.accounts[address])
+        let name = pet.name
+        let latest: Inbox
+        if let inviteCode {
+            latest = try await relay.request("friends", ["code": inviteCode])
+        } else {
+            latest = try await relay.request("profile", ["name": name])
+        }
+        if social.selected != address {
+            leavePlaydate()
+            newFriendID = nil
+            playing = nil
+            selectedActivity = nil
+            desktop.clearVisit()
+        }
+        configuration.selected = address
+        try disk.save(configuration, "social.json")
+        social = configuration
+        lastRemoteName = inviteCode == nil ? name : nil
+        apply(latest)
+        return latest
+    }
+
+    private func apply(_ snapshot: Inbox) {
+        inbox = snapshot
+        if let liveVisit, !snapshot.visits.contains(where: { $0.id == liveVisit.id && $0.status == "accepted" }) {
+            if playing?.id != liveVisit.id { desktop.clearVisit() }
+            stopLive()
+        }
+        if let playing, !incoming.contains(where: { $0.id == playing.id && $0.status == "accepted" }) {
+            self.playing = nil
+            selectedActivity = nil
+            desktop.clearVisit()
+        }
+        if snapshot.visits.contains(where: { $0.status == "completed" && !pet.processed.contains($0.id) }) {
+            var updated = pet
+            for visit in snapshot.visits where visit.status == "completed" {
+                if let activity = visit.activity {
+                    updated.remember(visit.id, visit.playedFetch == true ? .fetch : activity,
+                                     receptive: visit.receptive ?? false)
+                }
+            }
+            pet = updated
+            save()
+        }
+        badge?(incoming.count)
+    }
+
+    private func run(_ action: () async throws -> Void) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do { try await action() }
+        catch { network = "Could not sync. \(error.localizedDescription)" }
+    }
+
+    private func save() {
+        do { try disk.save(pet, "pet.json") }
+        catch { note = "Could not save your dog. \(error.localizedDescription)" }
+        desktop.update(with: pet)
+    }
+
+    private func clearReward() {
+        preview?.cancel()
+        preview = nil
+        deadline = nil
+        pendingTrick = nil
+        pendingHabit = nil
+    }
+
+    private func notice(_ habit: Habit) {
+        guard pendingTrick == nil, playing == nil, liveVisit == nil else { return }
+        clearReward()
+        pendingHabit = habit
+        startRewardWindow(24)
+    }
+
+    private func startRewardWindow(_ seconds: UInt64) {
+        deadline = Date().addingTimeInterval(Double(seconds))
+        preview = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.clearReward()
+        }
+    }
+
+    private func clickDog() {
+        if playing != nil || liveVisit != nil || pendingHabit != nil {
+            clickAction?()
+        } else {
+            cue(.come)
+            clickAction?()
+        }
+    }
+}
+
+extension Controller {
+    func joinPlaydate(_ visit: Visit) async {
+        guard let relay = client, liveVisit == nil, playing == nil || playing?.id == visit.id else { return }
+        await run {
+            let room: Playdate = try await relay.request("visits/\(visit.id)/live/join", [
+                "social": self.pet.traits.social, "playful": self.pet.traits.playful,
+                "coat": self.pet.coat, "stage": self.pet.stage
+            ])
+            guard room.status == "accepted" else {
+                self.network = "That visit has ended."
+                return
+            }
+            if self.pet.quiet { self.toggleQuiet() }
+            self.clearReward()
+            self.liveVisit = visit
+            self.lastToss = room.sequence
+            self.apply(room, visitID: visit.id)
+            let otherID = visit.senderID == self.account?.id ? visit.recipientID : visit.senderID
+            let friend = self.inbox.friends.first { $0.id == otherID }
+            self.desktop.greet(room.partner, id: visit.id, bond: friend?.bond ?? 0, favorite: friend?.memory?.favorite)
+            self.network = ""
+            self.liveTimer = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 1_100_000_000)
+                    guard !Task.isCancelled else { return }
+                    await self?.pollPlaydate(visit.id, relay: relay)
+                }
+            }
+        }
+    }
+
+    func tossBall() async {
+        guard canToss, let visit = liveVisit, let relay = client else { return }
+        tossBusy = true
+        defer { tossBusy = false }
+        let nonce = tossNonce ?? UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+        tossNonce = nonce
+        do {
+            let room: Playdate = try await relay.request("visits/\(visit.id)/live/toss", ["nonce": nonce])
+            tossNonce = nil
+            apply(room, visitID: visit.id)
+        } catch {
+            if error is RelayFailure { tossNonce = nil }
+            liveMessage = "The toss could not sync. Try again on your turn."
+        }
+    }
+
+    func leavePlaydate() {
+        guard let visit = liveVisit else { return }
+        let relay = client
+        if playing?.id != visit.id { desktop.clearVisit() }
+        stopLive()
+        Task {
+            let _: Playdate? = try? await relay?.request("visits/\(visit.id)/live/leave", [:])
+        }
+    }
+
+    private func pollPlaydate(_ id: String, relay: Relay) async {
+        guard liveVisit?.id == id else { return }
+        do {
+            let room: Playdate = try await relay.request("visits/\(id)/live/poll", [:])
+            apply(room, visitID: id)
+        } catch {
+            if liveVisit?.id == id { liveMessage = "Reconnecting to the playdate…" }
+        }
+    }
+
+    private func apply(_ room: Playdate, visitID: String) {
+        guard let visit = liveVisit, visit.id == visitID, room.sequence >= lastToss else { return }
+        guard room.status == "accepted" else {
+            if playing?.id != visitID { desktop.clearVisit() }
+            stopLive()
+            Task { await refresh() }
+            return
+        }
+        playdate = room
+        for event in room.events where event.sequence > lastToss {
+            desktop.toss(fromHome: event.who == account?.id)
+            if event.who == account?.id { tossNonce = nil }
+        }
+        lastToss = room.sequence
+        if room.sequence > 0, playing?.id == visitID { selectedActivity = .fetch }
+        if room.otherOnline {
+            liveMessage = room.turnID == account?.id ? "Your turn to toss the ball." : "Waiting for your friend's toss."
+        } else {
+            liveMessage = "Waiting for your friend to join."
+        }
+    }
+
+    private func stopLive() {
+        liveTimer?.cancel()
+        liveTimer = nil
+        liveVisit = nil
+        playdate = nil
+        tossNonce = nil
+        liveMessage = ""
+    }
+}

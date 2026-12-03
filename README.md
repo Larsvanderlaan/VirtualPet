@@ -1,2 +1,45 @@
 # VirtualPet
-A Mac desktop puppy that learns habits, remembers friends, and goes on playdates.
+
+[Download VirtualPet for macOS](../../releases/latest).
+
+Open **VirtualPet.app** on macOS 13 or later. A puppy appears along the bottom of the screen and a paw appears in the menu bar. Click the paw or right-click the puppy to open its controls. When upgrading, replace the old app bundle to keep one copy registered for invite links. Your existing puppy and progress stay on your Mac.
+
+- **Care and tricks.** Feed your pup, practice Come here and Spin, and reward their attempts. Three rewarded practices teach a trick. Care, practice, and visits also shape their temperament as they grow.
+- **Habits.** A puppy may bring a ball to its favorite spot, stretch, or come over to check in. Open **Care** and give a treat while the behavior is offered. Rewarding it makes the habit more likely to recur.
+- **Window perches.** The puppy occasionally hops onto the top of a suitable open window. The footer menu lets you turn window perches off or save the current horizontal position as a nap spot. **Bedtime** hides the puppy until you wake it.
+- **Friends and memories.** Copy your invite from **Friends**. Your friend can open the invitation in the app or paste it once. After adding a friend, **Send first visit** sends their dog a visit request. As the dogs spend time together, they remember which activities they share most and greet familiar dogs differently.
+- **Queued and live visits.** The host can accept a visit later, cue a trick, choose an activity, and send the dog home with a sticker. To play together live, the host chooses **Start live playdate** after welcoming the puppy. The sender opens **Friends** and chooses **Join live**. Both Macs show the dogs and ball. Take turns with **Toss ball**, then the host can send the puppy home.
+
+## Run a shared relay
+
+One person hosts the relay. Friends use the link you send them, which already carries the relay address. The upgraded relay uses Node.js 22.13 or later and can open the SQLite database from the previous Python relay. Stop the older relay before pointing this version at the same database.
+
+From the folder containing this guide, run:
+
+```sh
+node Relay/local.mjs --bind 127.0.0.1 --port 8765 --database ./data/virtual-pet.sqlite3
+```
+
+For friends on different computers, run the relay on a shared host behind an HTTPS reverse proxy. For example, with Caddy and a DNS record for your own domain:
+
+```caddy
+pets.example.com {
+    reverse_proxy 127.0.0.1:8765
+}
+```
+
+The host opens **Friends**, enters that HTTPS address once, and chooses **Connect** and **Copy my invite**. Anyone you send the invite to can use that link to connect and add your dog. Keep the database in a persistent location to preserve friendships, memories, and postcards across restarts.
+
+For a same-Mac test, connect to `http://127.0.0.1:8765`. Open a second instance with its own save directory from the folder containing the app:
+
+```sh
+VIRTUALPET_HOME="$(mktemp -d)" ./VirtualPet.app/Contents/MacOS/VirtualPet
+```
+
+Copy an invite from one puppy and paste it in the other puppy's Friends panel. **Refresh** checks immediately for an invitation or an open playdate.
+
+## Build from source
+
+With the Apple Command Line Tools installed, run `./build.sh` from this folder. The app appears at `build/VirtualPet.app`. Pass a destination path followed by `--universal` to build for both Apple silicon and Intel.
+
+App data lives under `~/Library/Application Support/VirtualPet`. Feeding, training, and habits stay on the Mac. The relay stores display names, friendship history, visits, and live tosses. Window perches use window geometry on the Mac.

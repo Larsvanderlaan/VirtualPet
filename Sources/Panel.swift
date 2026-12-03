@@ -1,0 +1,443 @@
+import AppKit
+import SwiftUI
+
+private let ink = Color(red: 0.17, green: 0.25, blue: 0.22)
+private let forest = Color(red: 0.16, green: 0.34, blue: 0.28)
+private let clay = Color(red: 0.64, green: 0.34, blue: 0.22)
+private let cream = Color(red: 0.985, green: 0.965, blue: 0.92)
+private let paper = Color(red: 1, green: 0.99, blue: 0.965)
+private let rule = forest.opacity(0.17)
+
+@MainActor
+struct CarePanel: View {
+    @ObservedObject var app: Controller
+    @State private var name = ""
+    @State private var renaming = false
+    @State private var relayAddress = ""
+    @State private var changeRelay = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+                .padding(.horizontal, 19)
+                .padding(.top, 18)
+                .padding(.bottom, 13)
+            tabs
+                .padding(.horizontal, 19)
+                .padding(.bottom, 12)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if app.showingFriends { friends } else { care }
+                }
+                .padding(.horizontal, 19)
+                .padding(.vertical, 2)
+            }
+            footer
+        }
+        .frame(width: 344, height: 511)
+        .foregroundStyle(ink)
+        .background(cream)
+        .preferredColorScheme(.light)
+        .onAppear { relayAddress = app.server ?? "" }
+    }
+
+    private var header: some View {
+        HStack(spacing: 13) {
+            Image(systemName: app.pet.quiet ? "moon.stars.fill" : "pawprint.fill")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(paper)
+                .frame(width: 45, height: 45)
+                .background(forest, in: RoundedRectangle(cornerRadius: 14))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                if renaming {
+                    TextField("Pet name", text: $name)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(saveName)
+                } else {
+                    Text(app.pet.name)
+                        .font(.system(size: 27, weight: .regular, design: .serif))
+                        .lineLimit(1)
+                }
+                Text(app.pet.age + "  ·  " + app.pet.traits.labels.joined(separator: " · "))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(forest)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+            }
+            Spacer(minLength: 2)
+            Button {
+                if renaming { saveName() }
+                else { name = app.pet.name; renaming = true }
+            } label: {
+                Image(systemName: renaming ? "checkmark" : "pencil")
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.borderless)
+            .help(renaming ? "Save name" : "Rename your dog")
+            .accessibilityLabel(renaming ? "Save name" : "Rename your dog")
+        }
+    }
+
+    private var tabs: some View {
+        HStack(spacing: 6) {
+            tab("Care", icon: "heart", friends: false)
+            let count = app.incoming.count
+            tab(count > 0 ? "Friends (\(count))" : "Friends", icon: "pawprint", friends: true)
+        }
+        .padding(4)
+        .background(forest.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func tab(_ label: String, icon: String, friends: Bool) -> some View {
+        let selected = app.showingFriends == friends
+        return Button {
+            app.showingFriends = friends
+            if friends { Task { await app.refresh() } }
+        } label: {
+            Label(label, systemImage: icon)
+                .font(.system(size: 11, weight: .semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 7)
+                .background(selected ? paper : .clear, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var care: some View {
+        Group {
+            card {
+                TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                    let hunger = app.pet.hunger(at: timeline.date)
+                    HStack {
+                        section("Dinner")
+                        Spacer()
+                        Text(hunger >= 0.62 ? "Hungry" : hunger >= 0.24 ? "Ready for a snack" : "Fed")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(hunger >= 0.62 ? clay : forest)
+                    }
+                    ProgressView(value: 1 - hunger)
+                        .tint(hunger >= 0.62 ? clay : forest)
+                        .accessibilityLabel("Fullness")
+                }
+                button("Feed", icon: "fork.knife", primary: true) { app.feed() }
+            }
+            card {
+                section("Tricks")
+                ForEach(Trick.allCases) { trick in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(trick.label).font(.system(size: 12, weight: .semibold))
+                            Text(app.pet.mastered(trick) ? "Learned" : "\(app.pet.progress(trick)) of 3 practices")
+                                .font(.system(size: 10)).foregroundStyle(forest)
+                        }
+                        Spacer()
+                        button(app.pet.mastered(trick) ? "Cue" : "Practice",
+                               icon: trick == .come ? "hand.wave" : "arrow.clockwise") { app.cue(trick) }
+                    }
+                }
+                if app.pendingTrick != nil {
+                    button("Give a treat", icon: "gift", primary: true) { app.reward() }
+                }
+            }
+            card {
+                section("Habits")
+                if let habit = app.pendingHabit {
+                    HStack {
+                        Text(habit.name).font(.system(size: 11))
+                        Spacer()
+                        button("Give a treat", icon: "gift", primary: true) { app.reward() }
+                    }
+                } else {
+                    let learned = Habit.allCases.filter { app.pet.habitRewards($0) > 0 }
+                    if learned.isEmpty {
+                        Text("Reward something your puppy does on their own to see it more often.")
+                            .font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        ForEach(learned) { habit in
+                            Label(habit.name, systemImage: "heart")
+                                .foregroundStyle(forest).font(.system(size: 11))
+                        }
+                    }
+                }
+            }
+            if !app.note.isEmpty {
+                Text(app.note).font(.system(size: 11)).foregroundStyle(forest)
+            }
+        }
+    }
+
+    private var friends: some View {
+        Group {
+            if app.server != nil, !changeRelay, let server = app.server {
+                HStack {
+                    Text(URL(string: server)?.host ?? server)
+                        .font(.system(size: 10, weight: .medium)).lineLimit(1)
+                    Spacer()
+                    button("Relay", icon: "gearshape") {
+                        relayAddress = server
+                        changeRelay = true
+                    }
+                    button("Refresh", icon: "arrow.clockwise") { Task { await app.refresh() } }
+                }
+                .disabled(app.busy)
+            } else {
+                card {
+                    section("Friends relay")
+                    Text("Open an invite or paste its link below. If you're hosting, you can connect to your relay here.")
+                        .font(.system(size: 11))
+                        .fixedSize(horizontal: false, vertical: true)
+                    TextField("https://pets.example.com", text: $relayAddress)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(connect)
+                    HStack {
+                        button("Connect", icon: "link", primary: true, action: connect)
+                        if app.server != nil {
+                            button("Cancel", icon: nil) { changeRelay = false }
+                        }
+                    }
+                }
+                .disabled(app.busy)
+            }
+
+            if app.invite != nil || app.inbox.friends.isEmpty {
+                card {
+                    section("Add a friend")
+                    TextField("Paste a VirtualPet invite link", text: $app.inviteText)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(add)
+                    HStack {
+                        button("Add", icon: "plus", primary: true, action: add)
+                            .disabled(app.inviteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        if app.invite != nil {
+                            button("Copy my invite", icon: "doc.on.doc") { app.copyInvite() }
+                        }
+                    }
+                }
+                .disabled(app.busy)
+            }
+            if !app.network.isEmpty {
+                Text(app.network).font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(forest).fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            if let id = app.newFriendID, let friend = app.inbox.friends.first(where: { $0.id == id }),
+               !app.outgoing.contains(where: { $0.recipientID == id && $0.status != "declined" }) {
+                card {
+                    section("Meet \(friend.name)")
+                    button("Send first visit", icon: "paperplane", primary: true) {
+                        Task { await app.send(friend, trick: nil) }
+                    }
+                    .disabled(app.busy)
+                }
+            }
+            if let liveVisit = app.liveVisit, liveVisit.id != app.playing?.id {
+                card {
+                    section("Live with \(liveVisit.recipientName)")
+                    liveControls
+                }
+            }
+            if let visit = app.playing { visitCard(visit) }
+            if !app.incoming.isEmpty {
+                ForEach(app.incoming.filter { $0.id != app.playing?.id }) { visit in
+                    card {
+                        section("\(visit.senderName) wants to visit")
+                        HStack {
+                            button(visit.status == "accepted" ? "Resume" : "Welcome", icon: "door.left.hand.open",
+                                   primary: true) { Task { await app.host(visit) } }
+                            if visit.status == "pending" {
+                                button("Decline", icon: nil) { Task { await app.decline(visit) } }
+                            }
+                        }
+                        .disabled(app.busy || app.playing != nil || app.liveVisit != nil)
+                    }
+                }
+            }
+            ForEach(app.inbox.friends) { friend in
+                card {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(friend.name).font(.system(size: 13, weight: .semibold))
+                            Text(friend.nickname).font(.system(size: 10)).foregroundStyle(forest)
+                            if let memory = friend.memory {
+                                Text(memory.detail).font(.system(size: 10))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        Spacer()
+                        if let visit = app.outgoing.first(where: { $0.recipientID == friend.id && $0.status != "declined" }) {
+                            if visit.hasRoom == true && app.liveVisit?.id != visit.id {
+                                button("Join live", icon: "tennisball", primary: true) {
+                                    Task { await app.joinPlaydate(visit) }
+                                }
+                                .disabled(app.busy || app.playing != nil || app.liveVisit != nil)
+                            } else {
+                                Text(visit.status == "pending" ? "Waiting" : "Visiting")
+                                    .font(.system(size: 10, weight: .medium)).foregroundStyle(forest)
+                            }
+                        } else {
+                            Menu {
+                                Button("Just visit") { Task { await app.send(friend, trick: nil) } }
+                                ForEach(Trick.allCases.filter { app.pet.mastered($0) }) { trick in
+                                    Button("Show \(trick.label.lowercased())") { Task { await app.send(friend, trick: trick) } }
+                                }
+                            } label: {
+                                Label("Send visit", systemImage: "paperplane")
+                            }
+                            .menuStyle(.borderlessButton)
+                            .fixedSize()
+                            .disabled(app.busy)
+                        }
+                    }
+                }
+            }
+            if !app.postcards.isEmpty {
+                card {
+                    section("Postcards")
+                    ForEach(app.postcards.prefix(12)) { visit in
+                        let visitText = visit.playedFetch == true ? "played fetch with" : visit.activity == .play ? "played with" : "visited"
+                        Text("\(visit.sticker?.icon ?? "")  \(app.pet.name) \(visitText) \(visit.recipientName).")
+                            .font(.system(size: 11))
+                    }
+                }
+            }
+        }
+    }
+
+    private func visitCard(_ visit: Visit) -> some View {
+        card {
+            section("Visiting with \(visit.senderName)")
+            Text(app.greeting(visit)).font(.system(size: 11))
+                .fixedSize(horizontal: false, vertical: true)
+            if let trick = visit.trick {
+                button("Cue \(trick.label.lowercased())", icon: "sparkles") { app.showTrick() }
+            }
+            Picker("Activity", selection: Binding<Activity?>(get: { app.selectedActivity }, set: {
+                if let activity = $0 { app.choose(activity) }
+            })) {
+                Text("Choose an activity").tag(nil as Activity?)
+                ForEach(Activity.allCases.filter { $0 != .fetch || app.selectedActivity == .fetch }) { activity in
+                    Text(activity.label).tag(Optional(activity))
+                }
+            }
+            .labelsHidden()
+            .accessibilityLabel("Visit activity")
+            if app.liveVisit?.id == visit.id {
+                liveControls
+            } else if app.offersLive {
+                button("Start live playdate", icon: "tennisball") { Task { await app.joinPlaydate(visit) } }
+                    .disabled(app.busy || app.liveVisit != nil)
+            }
+            if app.selectedActivity != nil {
+                HStack(spacing: 6) {
+                    Text("Send home with").font(.system(size: 10))
+                    Spacer(minLength: 0)
+                    ForEach(Sticker.allCases) { sticker in
+                        Button(sticker.icon) { Task { await app.finish(sticker) } }
+                            .buttonStyle(.bordered)
+                            .help("Send \(sticker.rawValue) sticker")
+                            .accessibilityLabel("Send \(sticker.rawValue) sticker")
+                    }
+                }
+                .disabled(app.busy)
+            }
+        }
+    }
+
+    private var liveControls: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(app.liveMessage)
+                .font(.system(size: 11))
+                .foregroundStyle(forest)
+            HStack {
+                button("Toss ball", icon: "tennisball", primary: true) { Task { await app.tossBall() } }
+                    .disabled(!app.canToss)
+                button("Leave live playdate", icon: nil) { app.leavePlaydate() }
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack {
+            button(app.pet.quiet ? "Wake up" : "Bedtime", icon: app.pet.quiet ? "sun.max" : "moon") {
+                app.toggleQuiet()
+            }
+            Spacer()
+            Menu {
+                Button("Make this their favorite spot") { app.favoriteHere() }
+                    .disabled(app.pet.quiet)
+                Button(app.pet.exploresWindows ? "Turn off window perches" : "Turn on window perches") {
+                    app.toggleWindowPerches()
+                }
+                Divider()
+                Button("Quit VirtualPet") { NSApp.terminate(nil) }
+                    .keyboardShortcut("q")
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("More pet controls")
+            .accessibilityLabel("More pet controls")
+        }
+        .padding(.horizontal, 19)
+        .padding(.vertical, 10)
+        .background(cream)
+    }
+
+    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8, content: content)
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(paper, in: RoundedRectangle(cornerRadius: 13))
+            .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(rule) }
+    }
+
+    private func section(_ label: String) -> some View {
+        Text(label).font(.system(size: 15, weight: .medium, design: .serif))
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func button(_ label: String, icon: String?, primary: Bool = false,
+                        action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let icon { Image(systemName: icon) }
+                Text(label)
+            }
+            .font(.system(size: 10, weight: .semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+        }
+        .buttonStyle(PetButton(primary: primary))
+    }
+
+    private func saveName() {
+        app.rename(name)
+        renaming = false
+    }
+
+    private func connect() {
+        Task {
+            await app.connect(relayAddress)
+            if app.network == "Connected." { changeRelay = false }
+        }
+    }
+
+    private func add() {
+        Task { await app.add(app.inviteText) }
+    }
+}
+
+private struct PetButton: ButtonStyle {
+    var primary: Bool
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(primary ? paper : forest)
+            .background(primary ? forest : forest.opacity(0.10), in: RoundedRectangle(cornerRadius: 7))
+            .opacity(enabled ? configuration.isPressed ? 0.70 : 1 : 0.42)
+    }
+}
