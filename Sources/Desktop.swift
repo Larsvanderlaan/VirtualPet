@@ -81,7 +81,7 @@ final class DogWindow {
         if window.ignoresMouseEvents == interactive { window.ignoresMouseEvents = !interactive }
 
         canvas.time = reduced ? 1 : now
-        canvas.pose = reduced && [.run, .play, .spin, .roll].contains(current) ? .idle : current
+        canvas.pose = reduced && [.run, .play, .spin, .roll, .pounce].contains(current) ? .idle : current
         canvas.inBed = inBed
         canvas.phase = min(1, max(0, (now - until + duration) / duration))
         if now >= captionUntil { canvas.caption = "" }
@@ -105,15 +105,18 @@ final class Desktop {
     private var elapsed = ProcessInfo.processInfo.systemUptime
     private var nextWalk = 0.0
     private var nextHabit = 0.0
+    private var nextOuting = 0.0
+    private var outingEnds: Double?
     private var pet = Pet()
     var onHabit: ((Habit) -> Void)?
+    var onOuting: ((String?) -> Void)?
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     func update(with pet: Pet, moveToPerch: Bool = false) {
         let prior = self.pet
         self.pet = pet
         home.canvas.coat = pet.coat
-        home.canvas.breed = pet.breed
+        home.canvas.breed = pet.appearance
         home.canvas.stage = pet.stage
         let desired = Self.findScreen(pet.display)
         if screen != desired || moveToPerch {
@@ -131,6 +134,7 @@ final class Desktop {
         }
         guard let screen else { return }
         if !pet.exploresWindows { ledge = nil }
+        if pet.kind != prior.kind || pet.quiet { comeHome() }
         if prior.quiet != pet.quiet {
             timer?.invalidate()
             timer = nil
@@ -159,6 +163,7 @@ final class Desktop {
             elapsed = now
             nextWalk = now + 5
             nextHabit = now + 12
+            nextOuting = now + 120
             step()
             home.window.orderFrontRegardless()
             guest?.window.orderFrontRegardless()
@@ -194,6 +199,7 @@ final class Desktop {
     }
 
     func react(_ pose: Pose, _ words: String, seconds: Double = 1.7) {
+        comeHome()
         home.act(pose, for: seconds, now: now)
         home.say(words, for: seconds, now: now)
         nextWalk = now + seconds + 3
@@ -206,6 +212,7 @@ final class Desktop {
 
     func greet(_ visitor: Playmate, id: String, bond: Int, favorite: Activity? = nil) {
         guard let screen, activeVisit != id else { return }
+        comeHome()
         ledge = nil
         guest?.window.orderOut(nil)
         let guest = DogWindow(visitor: true)
@@ -303,6 +310,27 @@ final class Desktop {
         tosses.append(fromHome)
     }
 
+    func wander(status: String) {
+        guard pet.kind == .cat, !pet.quiet, outingEnds == nil, guest == nil, let screen else { return }
+        ledge = nil
+        let frame = screen.visibleFrame
+        let edge = home.x < frame.midX ? frame.minX - 80 : frame.maxX + 80
+        outingEnds = now + Double(abs(edge - home.x) / 250) + 24
+        home.move(to: edge, speed: 250)
+        onOuting?(status)
+    }
+
+    func comeHome() {
+        guard outingEnds != nil else { return }
+        outingEnds = nil
+        nextOuting = now + Double.random(in: 120...215)
+        onOuting?(nil)
+        guard let screen, !pet.quiet else { return }
+        home.x = clamp(home.x, on: screen)
+        home.move(to: point(pet.perch, on: screen), speed: 250)
+        home.window.orderFrontRegardless()
+    }
+
     private func startToss(fromHome: Bool, on screen: NSScreen, at timestamp: Double) {
         guard let guest else { return }
         let from = fromHome ? home : guest
@@ -311,23 +339,28 @@ final class Desktop {
         let landing = clamp(fetcher.x + direction * 70, on: screen)
         ball.toss(from: from.x, to: landing + direction * 21, at: timestamp)
         from.act(.play, for: 1.1, now: timestamp)
-        fetcher.move(to: landing, speed: 250, then: .carry, seconds: 1.7)
+        fetcher.move(to: landing, speed: 250, then: fetcher.canvas.breed == .cat ? .pounce : .carry, seconds: 1.7)
     }
 
     private func perform(_ habit: Habit, on screen: NSScreen, at timestamp: Double) {
         switch habit {
         case .ball:
-            let favorite = point(pet.perch, on: screen)
-            let destination = ledge?.hold(favorite) ?? favorite
-            home.move(to: destination, speed: 165, then: .carry, seconds: 3.5, traveling: .carry)
+            if pet.kind == .cat {
+                let aim = home.x + (home.canvas.facing < 0 ? -32 : 32)
+                home.move(to: ledge?.hold(aim) ?? clamp(aim, on: screen), speed: 145, then: .pounce, seconds: 1.6)
+            } else {
+                let favorite = point(pet.perch, on: screen)
+                let destination = ledge?.hold(favorite) ?? favorite
+                home.move(to: destination, speed: 165, then: .carry, seconds: 3.5, traveling: .carry)
+            }
         case .stretch:
-            home.act(.stretch, for: 2.5, now: timestamp)
+            home.act(pet.kind == .cat ? .loaf : .stretch, for: 2.5, now: timestamp)
         case .checkIn:
-            let howFar = pet.traits.social < 0.42 ? 0.36 : 0.8
+            let howFar = pet.kind == .cat ? 0.18 + 0.65 * pet.ownerBond : pet.traits.social < 0.42 ? 0.36 : 0.8
             let reach = home.x + (NSEvent.mouseLocation.x - home.x) * howFar
             home.move(to: ledge?.hold(reach) ?? clamp(reach, on: screen), speed: 150, then: .sniff, seconds: 1.6)
         }
-        home.say(habit.cue, for: 4.3, now: timestamp)
+        home.say(habit.cue(for: pet.kind), for: 4.3, now: timestamp)
         onHabit?(habit)
     }
 
@@ -351,12 +384,22 @@ final class Desktop {
         }
         let delta = min(0.09, max(0, timestamp - elapsed))
         elapsed = timestamp
+        if let until = outingEnds {
+            if timestamp >= until {
+                comeHome()
+            } else if home.target == nil {
+                home.window.orderOut(nil)
+                return
+            }
+        }
         updateLedge(on: screen, at: timestamp)
         if !ball.flying, !tosses.isEmpty { startToss(fromHome: tosses.removeFirst(), on: screen, at: timestamp) }
         ball.step(at: timestamp, floor: floor)
-        if timestamp >= nextWalk && home.target == nil && guest == nil {
+        if timestamp >= nextWalk && home.target == nil && guest == nil && outingEnds == nil {
             let height = pet.hunger()
-            if height < 0.86 && timestamp >= nextHabit {
+            if pet.canWander && height < 0.86 && timestamp >= nextOuting {
+                wander(status: "Out exploring")
+            } else if height < 0.86 && timestamp >= nextHabit {
                 perform(pet.spontaneousHabit(), on: screen, at: timestamp)
                 nextHabit = timestamp + Double.random(in: 22...36)
                 nextWalk = timestamp + 6
@@ -366,9 +409,10 @@ final class Desktop {
                 if height >= 0.86 { home.say("Dinner?", for: 3, now: timestamp) }
                 nextWalk = timestamp + 21
             } else {
-                if pet.exploresWindows && ledge == nil &&
-                    Double.random(in: 0...1) < 0.19 + 0.18 * pet.traits.curious {
-                    ledge = WindowLedge.visible(on: screen).first
+                let interest = (pet.kind == .cat ? 0.46 : 0.19) + 0.18 * pet.traits.curious
+                if pet.exploresWindows && ledge == nil && Double.random(in: 0...1) < interest {
+                    let available = WindowLedge.visible(on: screen)
+                    ledge = pet.kind == .cat ? available.max { $0.height < $1.height } : available.first
                     ledgeCheck = timestamp + 2
                 } else if ledge != nil && Double.random(in: 0...1) < 0.33 {
                     ledge = nil

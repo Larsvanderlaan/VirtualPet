@@ -26,6 +26,17 @@ struct CarePanel: View {
             tabs
                 .padding(.horizontal, 19)
                 .padding(.bottom, 12)
+            if let status = app.outingStatus {
+                HStack {
+                    Text(status)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(forest)
+                    Spacer()
+                    button("Come home", icon: "house", primary: true) { app.callPetHome() }
+                }
+                .padding(.horizontal, 19)
+                .padding(.bottom, 5)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if app.showingFriends { friends } else { care }
@@ -110,16 +121,39 @@ struct CarePanel: View {
         Group {
             card {
                 HStack {
-                    section("Breed")
-                    Spacer(minLength: 5)
-                    Picker("Breed", selection: Binding(get: { app.pet.breed }, set: { app.chooseBreed($0) })) {
-                        ForEach(Breed.allCases) { breed in
-                            Text(breed.name).tag(breed)
-                        }
+                    section("Pet")
+                    Spacer()
+                    Picker("Pet", selection: Binding(get: { app.pet.kind }, set: { app.choosePetKind($0) })) {
+                        ForEach(PetKind.allCases) { kind in Text(kind.name).tag(kind) }
                     }
                     .labelsHidden()
-                    .fixedSize()
+                    .pickerStyle(.segmented)
+                    .frame(width: 118)
                 }
+                if app.pet.kind == .dog {
+                    HStack {
+                        Text("Breed").font(.system(size: 11, weight: .medium))
+                        Spacer(minLength: 5)
+                        Picker("Breed", selection: Binding(get: { app.pet.breed }, set: { app.chooseBreed($0) })) {
+                            ForEach(Breed.allCases.filter { $0 != .cat }) { breed in
+                                Text(breed.name).tag(breed)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                }
+                HStack {
+                    Text("Bond with you")
+                    Spacer()
+                    Text(app.pet.ownerBond, format: .percent.precision(.fractionLength(0)))
+                        .monospacedDigit()
+                }
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(forest)
+                ProgressView(value: app.pet.ownerBond)
+                    .tint(forest)
+                    .accessibilityLabel("Bond with you")
             }
             card {
                 TimelineView(.periodic(from: .now, by: 60)) { timeline in
@@ -164,7 +198,7 @@ struct CarePanel: View {
                 section("Habits")
                 if let habit = app.pendingHabit {
                     HStack {
-                        Text(habit.name).font(.system(size: 11))
+                        Text(habit.name(for: app.pet.kind)).font(.system(size: 11))
                         Spacer()
                         button("Give a treat", icon: "gift", primary: true) { app.reward() }
                     }
@@ -175,7 +209,7 @@ struct CarePanel: View {
                             .font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
                     } else {
                         ForEach(learned) { habit in
-                            Label(habit.name, systemImage: "heart")
+                            Label(habit.name(for: app.pet.kind), systemImage: "heart")
                                 .foregroundStyle(forest).font(.system(size: 11))
                         }
                     }
@@ -274,7 +308,7 @@ struct CarePanel: View {
                 }
             }
             if !app.inbox.friends.isEmpty {
-                section("Your dog friends")
+                section("Pet friends")
                 ForEach(app.inbox.friends.sorted(by: { left, right in
                     if left.bond != right.bond { return left.bond > right.bond }
                     return left.name.localizedStandardCompare(right.name) == .orderedAscending
@@ -321,7 +355,7 @@ struct CarePanel: View {
                 .accessibilityLabel("Friendship")
                 .accessibilityValue("\(friend.bond) out of 12")
             if friend.details != nil || friend.memory != nil {
-                DisclosureGroup("Dog stats") {
+                DisclosureGroup("Pet stats") {
                     VStack(alignment: .leading, spacing: 5) {
                         if let details = friend.details {
                             Text(details.temperament.joined(separator: " · "))
@@ -433,8 +467,12 @@ struct CarePanel: View {
                 Button(app.pet.exploresWindows ? "Turn off window perches" : "Turn on window perches") {
                     app.toggleWindowPerches()
                 }
-                Button(app.pet.showsBedtimePet ? "Hide dog and bed at bedtime" : "Show dog and bed at bedtime") {
+                Button(app.pet.showsBedtimePet ? "Hide pet and bed at bedtime" : "Show pet and bed at bedtime") {
                     app.toggleBedtimeVisibility()
+                }
+                if app.pet.kind == .cat {
+                    Toggle("Allow solo outings", isOn: Binding(get: { app.pet.canWander },
+                                                               set: { _ in app.toggleCatOutings() }))
                 }
                 Menu("Backup") {
                     Button("Save Backup File…") { app.saveDogBackup() }

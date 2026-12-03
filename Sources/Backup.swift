@@ -134,6 +134,8 @@ struct DogBackup: Codable {
         guard !dog.name.isEmpty, dog.name.unicodeScalars.count <= 28,
               values.allSatisfy({ (0...1).contains($0) }),
               (0...3).contains(dog.coat), dog.experience >= 0, dog.experience <= Int.max / 2,
+              (0...Int.max / 2).contains(dog.catExperience ?? 0),
+              dog.trustByKind?.values.allSatisfy({ (0...1).contains($0) }) ?? true,
               dog.practice.values.allSatisfy({ (0...3).contains($0) }),
               dog.habits?.values.allSatisfy({ (0...12).contains($0) }) ?? true else { throw BackupError.invalid }
         if let social = archive.social {

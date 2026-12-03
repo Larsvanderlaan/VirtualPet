@@ -1,5 +1,11 @@
 import Foundation
 
+enum PetKind: String, CaseIterable, Codable, Identifiable {
+    case dog, cat
+    var id: String { rawValue }
+    var name: String { self == .cat ? "Cat" : "Dog" }
+}
+
 enum Breed: String, CaseIterable, Codable, Identifiable {
     case mixed
     case yorkie
@@ -8,6 +14,7 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
     case lab
     case australianShepherd = "australian-shepherd"
     case sheepdog
+    case cat
 
     var id: String { rawValue }
 
@@ -20,6 +27,7 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
         case .lab: return "Labrador Retriever"
         case .australianShepherd: return "Australian Shepherd"
         case .sheepdog: return "Old English Sheepdog"
+        case .cat: return "Cat"
         }
     }
 }
@@ -72,6 +80,24 @@ enum Habit: String, CaseIterable, Codable, Identifiable {
         case .ball: return "🎾"
         case .stretch: return "Big stretch"
         case .checkIn: return "Hi!"
+        }
+    }
+
+    func name(for kind: PetKind) -> String {
+        guard kind == .cat else { return name }
+        switch self {
+        case .ball: return "Bats at a toy"
+        case .stretch: return "Settles into a loaf"
+        case .checkIn: return "Comes for attention"
+        }
+    }
+
+    func cue(for kind: PetKind) -> String {
+        guard kind == .cat else { return cue }
+        switch self {
+        case .ball: return "Pounce!"
+        case .stretch: return "Loaf time"
+        case .checkIn: return "Mrrp"
         }
     }
 }
@@ -139,16 +165,40 @@ struct Pet: Codable {
     var hideBedtimePet: Bool?
     var specialtyTrick: String?
     var collectedTricks: Set<String>?
+    var selectedKind: PetKind?
+    var catExperience: Int?
+    var catLastMeal: Date?
+    var catLastGrowthMeal: Date?
+    var trustByKind: [String: Double]?
+    var allowCatOutings: Bool?
 
-    var stage: Int { experience >= 12 ? 2 : experience >= 5 ? 1 : 0 }
-    var age: String { Self.ageLabel(stage) }
-    static func ageLabel(_ stage: Int) -> String {
-        ["Puppy", "Young dog", "Adult dog"][min(2, max(0, stage))]
+    var kind: PetKind { selectedKind ?? .dog }
+    var stage: Int {
+        let progress = kind == .cat ? catExperience ?? 0 : experience
+        return progress >= 12 ? 2 : progress >= 5 ? 1 : 0
     }
-    var breed: Breed { chosenBreed.flatMap(Breed.init(rawValue:)) ?? .mixed }
+    var age: String { Self.ageLabel(stage, kind: kind) }
+    static func ageLabel(_ stage: Int, kind: PetKind = .dog) -> String {
+        let labels = kind == .cat ? ["Kitten", "Young cat", "Adult cat"] : ["Puppy", "Young dog", "Adult dog"]
+        return labels[min(2, max(0, stage))]
+    }
+    var breed: Breed {
+        let choice = chosenBreed.flatMap(Breed.init(rawValue:)) ?? .mixed
+        return choice == .cat ? .mixed : choice
+    }
+    var appearance: Breed { kind == .cat ? .cat : breed }
+    var ownerBond: Double { trustByKind?[kind.rawValue] ?? (kind == .cat ? 0.18 : 0.42) }
+    var canWander: Bool { kind == .cat && allowCatOutings == true }
+
+    mutating func chooseKind(_ kind: PetKind, at date: Date = Date()) {
+        selectedKind = kind
+        if kind == .cat, catLastMeal == nil { catLastMeal = date.addingTimeInterval(-3 * 3600) }
+    }
+
     var showsBedtimePet: Bool { !(hideBedtimePet ?? false) }
     func hunger(at date: Date = Date()) -> Double {
-        min(1, max(0, date.timeIntervalSince(lastMeal) / (8 * 3600)))
+        let meal = kind == .cat ? catLastMeal ?? lastMeal : lastMeal
+        return min(1, max(0, date.timeIntervalSince(meal) / (8 * 3600)))
     }
     func progress(_ trick: Trick) -> Int { practice[trick.rawValue, default: 0] }
     func mastered(_ trick: Trick) -> Bool { progress(trick) >= 3 }
@@ -174,13 +224,17 @@ struct Pet: Codable {
     func habitRewards(_ habit: Habit) -> Int { habits?[habit.rawValue] ?? 0 }
 
     mutating func reward(_ habit: Habit) {
+        guard habitRewards(habit) < 12 else { return }
         var previous = habits ?? [:]
-        previous[habit.rawValue] = min(12, habitRewards(habit) + 1)
+        previous[habit.rawValue] = habitRewards(habit) + 1
         habits = previous
+        buildTrust(0.045)
     }
 
     func spontaneousHabit(unit: Double = .random(in: 0..<1)) -> Habit {
-        let weights = [0.5 + traits.playful, 0.8, 0.4 + traits.social].enumerated().map { index, base in
+        let baseWeights = kind == .cat ? [0.65 + traits.playful, 1.15, 0.18 + ownerBond * 0.85]
+            : [0.5 + traits.playful, 0.8, 0.4 + traits.social]
+        let weights = baseWeights.enumerated().map { index, base in
             base + 0.35 * Double(habitRewards(Habit.allCases[index]))
         }
         var threshold = min(0.999_999, max(0, unit)) * weights.reduce(0, +)
@@ -192,10 +246,12 @@ struct Pet: Codable {
     }
 
     mutating func feed(at date: Date = Date()) {
-        lastMeal = date
-        if lastGrowthMeal.map({ date.timeIntervalSince($0) >= 3 * 3600 }) ?? true {
-            lastGrowthMeal = date
-            experience += 1
+        let previousGrowthMeal = kind == .cat ? catLastGrowthMeal : lastGrowthMeal
+        if kind == .cat { catLastMeal = date } else { lastMeal = date }
+        if previousGrowthMeal.map({ date.timeIntervalSince($0) >= 3 * 3600 }) ?? true {
+            if kind == .cat { catLastGrowthMeal = date } else { lastGrowthMeal = date }
+            grow()
+            buildTrust(0.08)
             traits.social += 0.045 * (0.67 - traits.social)
         }
     }
@@ -203,14 +259,26 @@ struct Pet: Codable {
     mutating func reward(_ trick: Trick) {
         guard canPractice(trick), !mastered(trick) else { return }
         practice[trick.rawValue] = progress(trick) + 1
-        experience += 1
+        grow()
+        buildTrust(0.06)
         traits.learn(trick)
     }
 
     mutating func remember(_ id: String, _ activity: Activity, receptive: Bool) {
         guard processed.insert(id).inserted else { return }
-        experience += 1
+        grow()
         traits.meet(activity, receptive: receptive)
+    }
+
+    private mutating func grow() {
+        if kind == .cat { catExperience = (catExperience ?? 0) + 1 } else { experience += 1 }
+    }
+
+    private mutating func buildTrust(_ amount: Double) {
+        let rate = kind == .cat ? 0.55 : 1
+        var previous = trustByKind ?? [:]
+        previous[kind.rawValue] = min(1, ownerBond + amount * rate)
+        trustByKind = previous
     }
 }
 

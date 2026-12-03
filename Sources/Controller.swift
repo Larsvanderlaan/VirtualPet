@@ -21,6 +21,7 @@ final class Controller: ObservableObject {
     @Published private(set) var liveMessage = ""
     @Published var showingFriends = false
     @Published var inviteText = ""
+    @Published private(set) var outingStatus: String?
 
     let desktop = Desktop()
     private let disk = Disk()
@@ -46,6 +47,7 @@ final class Controller: ObservableObject {
         return inbox.liveSupported == true ? invite.webLink : invite.link
     }
     var offersLive: Bool { inbox.liveSupported == true }
+    private var relayAppearance: String { DogDetails(pet: pet, supportsCats: inbox.catsSupported == true).breed }
     var tricksToShow: [Trick] {
         pet.masteredTricks.filter { !$0.isCollectible || inbox.collectibleTricks == true }
     }
@@ -76,6 +78,7 @@ final class Controller: ObservableObject {
         desktop.home.canvas.click = { [weak self] in self?.clickDog() }
         desktop.home.canvas.contextClick = openMenu
         desktop.onHabit = { [weak self] habit in self?.notice(habit) }
+        desktop.onOuting = { [weak self] status in self?.outingStatus = status }
         save()
         desktop.update(with: pet)
         poll = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
@@ -107,6 +110,7 @@ final class Controller: ObservableObject {
     }
 
     func feed() {
+        desktop.comeHome()
         if pet.quiet { toggleQuiet() }
         pet.feed()
         save()
@@ -116,6 +120,7 @@ final class Controller: ObservableObject {
 
     func cue(_ trick: Trick) {
         guard pet.canPractice(trick) else { return }
+        desktop.comeHome()
         if pet.quiet { toggleQuiet() }
         clearReward()
         let learned = pet.mastered(trick)
@@ -157,10 +162,26 @@ final class Controller: ObservableObject {
     }
 
     func chooseBreed(_ breed: Breed) {
-        guard breed != pet.breed else { return }
+        guard breed != .cat, breed != pet.breed else { return }
         pet.chosenBreed = breed.rawValue
         save()
     }
+
+    func choosePetKind(_ kind: PetKind) {
+        guard pet.kind != kind else { return }
+        clearReward()
+        desktop.comeHome()
+        pet.chooseKind(kind)
+        save()
+    }
+
+    func toggleCatOutings() {
+        pet.allowCatOutings = !pet.canWander
+        if !pet.canWander { desktop.comeHome() }
+        save()
+    }
+
+    func callPetHome() { desktop.comeHome() }
 
     func toggleBedtimeVisibility() {
         pet.hideBedtimePet = pet.showsBedtimePet
@@ -231,7 +252,11 @@ final class Controller: ObservableObject {
         guard let relay = client else { return }
         await run {
             let name = self.pet.name
-            let details = DogDetails(pet: self.pet)
+            if self.pet.kind == .cat && self.inbox.catsSupported == nil && self.lastRemoteName == nil {
+                let capabilities: Inbox = try await relay.request("inbox")
+                self.apply(capabilities)
+            }
+            let details = DogDetails(pet: self.pet, supportsCats: self.inbox.catsSupported == true)
             if name != self.lastRemoteName || details != self.lastRemoteDetails {
                 let updated: Inbox = try await relay.request("profile", ["name": name, "details": details.values])
                 self.lastRemoteName = name
@@ -250,11 +275,14 @@ final class Controller: ObservableObject {
         await run {
             var values: [String: Any] = [
                 "friend": friend.id, "social": self.pet.traits.social, "playful": self.pet.traits.playful,
-                "coat": self.pet.coat, "stage": self.pet.stage, "breed": self.pet.breed.rawValue
+                "coat": self.pet.coat, "stage": self.pet.stage, "breed": self.relayAppearance
             ]
             if let trick, self.tricksToShow.contains(trick) { values["trick"] = trick.rawValue }
             let updated: Inbox = try await relay.request("visits", values)
             self.apply(updated)
+            if self.pet.kind == .cat, !self.pet.quiet, self.playing == nil, self.liveVisit == nil {
+                self.desktop.wander(status: "Out visiting \(friend.name)")
+            }
             if self.newFriendID == friend.id { self.newFriendID = nil }
             self.network = "Visit queued for \(friend.name)."
         }
@@ -357,11 +385,15 @@ final class Controller: ObservableObject {
         }
         let relay = Relay(server: address, account: configuration.accounts[address])
         let name = pet.name
-        let details = DogDetails(pet: pet)
+        var details = DogDetails(pet: pet)
         let latest: Inbox
         if let inviteCode {
             latest = try await relay.request("friends", ["code": inviteCode])
         } else {
+            if pet.kind == .cat {
+                let capabilities: Inbox = try await relay.request("inbox")
+                details = DogDetails(pet: pet, supportsCats: capabilities.catsSupported == true)
+            }
             latest = try await relay.request("profile", ["name": name, "details": details.values])
         }
         if social.selected != address {
@@ -462,7 +494,7 @@ extension Controller {
         panel.allowedContentTypes = [.virtualPetBackup]
         let name = pet.name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         panel.nameFieldStringValue = "VirtualPet-\(name).\(DogBackup.fileExtension)"
-        panel.message = "This private backup includes your dog and relay accounts."
+        panel.message = "This private backup includes your pet and relay accounts."
         NSApp.activate(ignoringOtherApps: true)
         panel.begin { [weak self] response in
             guard response == .OK, let self, let url = panel.url else { return }
@@ -482,7 +514,7 @@ extension Controller {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(link.absoluteString, forType: .string)
             showingFriends = false
-            note = "Restore link copied. It includes your dog and progress."
+            note = "Restore link copied. It includes your pet and progress."
         } catch {
             reportBackupError(error)
         }
@@ -500,7 +532,7 @@ extension Controller {
 
     func pasteDogRestoreLink() {
         let alert = NSAlert()
-        alert.messageText = "Restore a dog from a link"
+        alert.messageText = "Restore a pet from a link"
         alert.informativeText = "Paste your VirtualPet restore link or backup code."
         alert.addButton(withTitle: "Continue")
         alert.addButton(withTitle: "Cancel")
@@ -534,7 +566,7 @@ extension Controller {
         let date = backup.savedAt.formatted(date: .abbreviated, time: .shortened)
         let accounts = backup.social == nil ? "Your current relay accounts will stay connected." :
             "This file also restores the saved relay accounts."
-        alert.informativeText = "Use the save from \(date). Your current dog will be saved under Undo Last Restore. \(accounts)"
+        alert.informativeText = "Use the save from \(date). Your current pet will be saved under Undo Last Restore. \(accounts)"
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Restore")
         NSApp.activate(ignoringOtherApps: true)
@@ -548,6 +580,7 @@ extension Controller {
         try disk.save(DogBackup(pet: pet, social: social), previousBackup.lastPathComponent)
         try disk.save(DogSave(pet: restored, social: configuration), "state.json")
         leavePlaydate()
+        desktop.comeHome()
         desktop.clearVisit()
         clearReward()
         pet = restored
@@ -580,7 +613,7 @@ extension Controller {
         await run {
             let room: Playdate = try await relay.request("visits/\(visit.id)/live/join", [
                 "social": self.pet.traits.social, "playful": self.pet.traits.playful,
-                "coat": self.pet.coat, "stage": self.pet.stage, "breed": self.pet.breed.rawValue
+                "coat": self.pet.coat, "stage": self.pet.stage, "breed": self.relayAppearance
             ])
             guard room.status == "accepted" else {
                 self.network = "That visit has ended."
