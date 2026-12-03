@@ -1,0 +1,32 @@
+name: Verify the GitHub source install
+
+on:
+  push:
+    branches: [codex/verify-github-source-install]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download and install VirtualPet from GitHub
+        env:
+          SOURCE_SHA: 6fc369f3d80bbf1283591d9f0f6185389b594338
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          swift --version
+          curl --fail --silent --show-error --location --retry 3 \
+            --proto '=https' --proto-redir '=https' \
+            --output "$work/VirtualPet.zip" \
+            "https://github.com/Larsvanderlaan/VirtualPet/archive/$SOURCE_SHA.zip"
+          ditto -x -k "$work/VirtualPet.zip" "$work/source"
+          bash "$work/source/VirtualPet-$SOURCE_SHA/install-virtualpet.sh" "$work/Applications"
+          app="$work/Applications/VirtualPet.app"
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/MacOS/VirtualPet" --art "$work/installed.png"
+          test -s "$work/installed.png"
