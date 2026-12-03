@@ -278,6 +278,20 @@ struct Pet: Codable {
         return choice == .cat ? .mixed : choice
     }
     var appearance: Breed { kind == .cat ? .cat : breed }
+    var temperament: Temperament {
+        guard kind == .dog else { return traits }
+        let starting = startingTraits ?? traits
+        // Experience can change behavior while the dog's original temperament still shows through.
+        let individual = Temperament(social: 0.6 * starting.social + 0.4 * traits.social,
+                                     curious: 0.6 * starting.curious + 0.4 * traits.curious,
+                                     playful: 0.6 * starting.playful + 0.4 * traits.playful)
+        return breed.temperament.applying(to: individual)
+    }
+
+    var ambientActivity: Double {
+        let individual = temperament
+        return appearance.temperament.activity * (0.85 + 0.30 * individual.playful)
+    }
     var dogLook: DogLook { chosenDogLook ?? dogGender?.suggestedLook ?? .classic }
     var subjectPronoun: String { dogGender?.subject ?? "they" }
     var objectPronoun: String { dogGender?.object ?? "them" }
@@ -338,10 +352,21 @@ struct Pet: Codable {
     }
 
     func spontaneousHabit(unit: Double = .random(in: 0..<1)) -> Habit {
-        let baseWeights = kind == .cat ? [0.65 + traits.playful, 1.15, 0.18 + ownerBond * 0.85]
-            : [0.5 + traits.playful, 0.8, 0.4 + traits.social]
-        let weights = baseWeights.enumerated().map { index, base in
-            base + 0.35 * Double(habitRewards(Habit.allCases[index]))
+        let individual = temperament
+        let profile = appearance.temperament
+        let weights = Habit.allCases.map { habit in
+            let base: Double
+            switch habit {
+            case .ball:
+                base = kind == .cat ? 0.65 + individual.playful
+                    : (0.25 + 1.4 * individual.playful) * profile.retrieving
+            case .stretch:
+                base = kind == .cat ? 1.15 : 0.8 / profile.activity
+            case .checkIn:
+                base = kind == .cat ? 0.18 + ownerBond * 0.85
+                    : 0.18 + individual.social + 0.50 * ownerBond
+            }
+            return base + 0.35 * Double(habitRewards(habit))
         }
         var threshold = min(0.999_999, max(0, unit)) * weights.reduce(0, +)
         for (index, weight) in weights.enumerated() {

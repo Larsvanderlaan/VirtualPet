@@ -34,6 +34,7 @@ final class Controller: ObservableObject {
     private var lastRemoteName: String?
     private var lastRemoteOwnerName: String?
     private var lastRemoteDetails: DogDetails?
+    private var chosenVisitScene: VisitActivity?
     private var deadline: Date?
     private var preview: Task<Void, Never>?
     private var poll: Timer?
@@ -71,7 +72,7 @@ final class Controller: ObservableObject {
     }
     private var relayAppearance: [String: Any] {
         var values: [String: Any] = [
-            "social": pet.traits.social, "playful": pet.traits.playful,
+            "social": pet.temperament.social, "playful": pet.temperament.playful,
             "coat": pet.coat, "stage": pet.stage, "breed": relayDetails.breed
         ]
         if pet.kind == .dog && pet.dogLook != .classic { values["dogLook"] = pet.dogLook.rawValue }
@@ -548,9 +549,11 @@ final class Controller: ObservableObject {
             if self.pet.quiet { self.toggleQuiet() }
             self.playing = active
             self.selectedActivity = nil
+            self.chosenVisitScene = nil
             self.clearReward()
             let friend = self.inbox.friends.first { $0.id == active.senderID }
-            self.desktop.greet(active, bond: friend?.bond ?? 0, favorite: friend?.memory?.favorite)
+            self.desktop.greet(Playmate(visit: active), id: active.id, bond: friend?.bond ?? 0,
+                               favorite: friend?.memory?.favorite, routine: self.social.routine(with: active.senderID))
             self.network = "\(active.senderName) is here!"
         }
     }
@@ -590,20 +593,21 @@ final class Controller: ObservableObject {
 
     var availableVisitActivities: [VisitActivity] {
         VisitActivity.allCases.filter {
-            ($0 != .fetch || selectedActivity == .fetch) && (!$0.needsTwoDogs || canShareDogActivities)
+            (!$0.needsTwoDogs || canShareDogActivities)
+                && ($0 != .fetch || liveVisit == nil || selectedActivity == .fetch)
         }
     }
 
     func choose(_ activity: VisitActivity) {
         guard let visit = playing else { return }
-        guard !activity.needsTwoDogs || canShareDogActivities else { return }
+        guard activity != .fetch || liveVisit == nil else { return }
+        guard availableVisitActivities.contains(activity) else { return }
         if pet.quiet { toggleQuiet() }
         let warmedUp = selectedActivity == .space || selectedActivity == .sniff || selectedActivity == .nap
         selectedActivity = activity
-        let confidence = min(visit.social, pet.traits.social) + min(0.30, 0.045 * Double(bond(with: visit)))
-            + (warmedUp ? 0.12 : 0)
-        let receptive = confidence >= 0.38 && min(pet.traits.playful, visit.playful) >= 0.38
+        let receptive = visitTemperament(for: visit).isReceptive(afterWarmup: warmedUp)
         let scene = desktop.activity(activity, receptive: receptive)
+        chosenVisitScene = scene == .play && !receptive ? nil : scene
         switch scene {
         case .space: network = "The dogs settle down side by side."
         case .sniff: network = "They take turns sniffing."
@@ -617,25 +621,35 @@ final class Controller: ObservableObject {
     func finish(_ sticker: Sticker) async {
         guard let relay = client, let visit = playing else { return }
         let activity = selectedActivity ?? .space
+        let chosenScene = chosenVisitScene
         await run {
             let updated: Inbox = try await relay.request("visits/\(visit.id)/finish", [
-                "activity": activity.relayActivity.rawValue, "sticker": sticker.rawValue, "social": self.pet.traits.social,
-                "playful": self.pet.traits.playful
+                "activity": activity.relayActivity.rawValue, "sticker": sticker.rawValue,
+                "social": self.pet.temperament.social, "playful": self.pet.temperament.playful
             ])
+            let rememberScene = chosenScene != nil && self.account?.id == visit.recipientID
+            if rememberScene, let chosenScene {
+                self.social.remember(chosenScene, with: visit.senderID)
+            }
             self.stopLive()
             self.desktop.sendHome(sticker)
             self.playing = nil
             self.selectedActivity = nil
-            self.apply(updated)
+            self.chosenVisitScene = nil
+            self.apply(updated, persist: rememberScene)
             self.network = "\(visit.senderName) is heading home with \(sticker.icon)"
         }
     }
 
     func bond(with visit: Visit) -> Int { inbox.friends.first(where: { $0.id == visit.senderID })?.bond ?? 0 }
 
+    private func visitTemperament(for visit: Visit) -> VisitTemperament {
+        VisitTemperament(home: pet.temperament, guest: Playmate(visit: visit), homeBreed: pet.appearance,
+                         bond: bond(with: visit))
+    }
+
     func greeting(_ visit: Visit) -> String {
-        let confidence = min(visit.social, pet.traits.social) + min(0.30, 0.045 * Double(bond(with: visit)))
-        if confidence < 0.43 { return "One pup is hanging back. A quiet hello might help." }
+        if visitTemperament(for: visit).hangsBack { return "One pup is hanging back. A quiet hello might help." }
         if bond(with: visit) >= 4, let memory = inbox.friends.first(where: { $0.id == visit.senderID })?.memory {
             return memory.detail + "."
         }
@@ -722,7 +736,7 @@ final class Controller: ObservableObject {
         return latest
     }
 
-    private func apply(_ snapshot: Inbox) {
+    private func apply(_ snapshot: Inbox, persist: Bool = false) {
         inbox = snapshot
         if let liveVisit, !snapshot.visits.contains(where: { $0.id == liveVisit.id && $0.status == "accepted" }) {
             if playing?.id != liveVisit.id { desktop.clearVisit() }
@@ -733,7 +747,8 @@ final class Controller: ObservableObject {
             selectedActivity = nil
             desktop.clearVisit()
         }
-        if snapshot.visits.contains(where: { $0.status == "completed" && !pet.processed.contains($0.id) }) {
+        let hasNewVisits = snapshot.visits.contains { $0.status == "completed" && !pet.processed.contains($0.id) }
+        if hasNewVisits {
             var updated = pet
             for visit in snapshot.visits where visit.status == "completed" {
                 if let activity = visit.activity {
@@ -744,8 +759,8 @@ final class Controller: ObservableObject {
                 }
             }
             pet = updated
-            save()
         }
+        if hasNewVisits || persist { save() }
         badge?(friendsBadgeCount)
     }
 
@@ -991,6 +1006,8 @@ extension Controller {
             self.lastToss = room.sequence
             let otherID = visit.senderID == self.account?.id ? visit.recipientID : visit.senderID
             let friend = self.inbox.friends.first { $0.id == otherID }
+            self.desktop.cancelVisitRoutine()
+            if self.selectedActivity == .fetch { self.selectedActivity = nil }
             self.desktop.greet(room.partner, id: visit.id, bond: friend?.bond ?? 0, favorite: friend?.memory?.favorite)
             self.apply(room, visitID: visit.id)
             self.network = ""
@@ -1066,7 +1083,10 @@ extension Controller {
             if event.who == account?.id { tossNonce = nil }
             lastToss = event.sequence
         }
-        if !newEvents.isEmpty, playing?.id == visitID { selectedActivity = .fetch }
+        if !newEvents.isEmpty, playing?.id == visitID {
+            selectedActivity = .fetch
+            chosenVisitScene = .fetch
+        }
         if room.otherOnline {
             liveMessage = room.turnID == account?.id ? "Your turn to toss the ball." : "Waiting for your friend's toss."
         } else {

@@ -123,7 +123,7 @@ struct CarePanel: View {
                         .font(.system(size: 27, weight: .regular, design: .serif))
                         .lineLimit(1)
                 }
-                Text(app.pet.age + "  ·  " + app.pet.traits.labels.joined(separator: " · "))
+                Text(app.pet.age + "  ·  " + app.pet.temperament.labels.joined(separator: " · "))
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(forest)
                     .lineLimit(1)
@@ -830,7 +830,7 @@ struct CarePanel: View {
                 }
                 .labelsHidden()
                 .accessibilityLabel("Visit activity")
-                if let activity = app.selectedActivity, activity != .fetch {
+                if let activity = app.selectedActivity, activity != .fetch || app.liveVisit == nil {
                     button("Again", icon: "arrow.clockwise") { app.choose(activity) }
                         .accessibilityLabel("Repeat visit activity")
                 }
