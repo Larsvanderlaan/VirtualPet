@@ -310,6 +310,7 @@ final class Desktop {
         }
         home.canvas.coat = pet.coat
         home.canvas.breed = pet.appearance
+        home.canvas.dogLook = pet.dogLook
         home.canvas.stage = pet.stage
         home.canvas.bedDecoration = pet.bedroom
         home.canvas.wardrobe = pet.wardrobe
@@ -525,6 +526,7 @@ final class Desktop {
         dog.canvas.coat = profile.coat
         dog.canvas.stage = profile.stage
         dog.canvas.facing = fromLeft ? 1 : -1
+        dog.canvas.dogLook = profile.dogLook ?? .classic
         dog.canvas.holdsLetter = hasNote
         dog.canvas.click = hasNote ? open : nil
         let wait = hasNote ? 17.0 : 2.6
@@ -592,6 +594,7 @@ final class Desktop {
         let end = clamp(home.x + (fromLeft ? -gap : gap), on: screen)
         guest.canvas.coat = visitor.coat
         guest.canvas.breed = visitor.breed.flatMap(Breed.init(rawValue:)) ?? .mixed
+        guest.canvas.dogLook = visitor.dogLook ?? .classic
         guest.canvas.stage = visitor.stage
         guest.canvas.bedDecoration = BedDecoration(color: pet.bedroom.color == .lilac ? .sage : .lilac)
         guest.say(visitor.name, for: 6, now: now)

@@ -79,8 +79,8 @@ struct PuppyArt {
                      showsBowl: Bool = true, tugShift: CGFloat = 0, tugStep: Double? = nil,
                      bite: CGFloat = 0, diningDip: CGFloat = 0,
                      dreamTwitch: CGFloat = 0, rest: DogRest.Motion? = nil,
-                     walkStep: Double? = nil, holdsLetter: Bool = false) {
-        if let sprites = DogSprites.forPet(breed, stage: stage) {
+                     walkStep: Double? = nil, holdsLetter: Bool = false, dogLook: DogLook = .classic) {
+        if let sprites = DogSprites.forPet(breed, stage: stage, look: dogLook) {
             drawDog(sprites, breed: breed, in: context, rect: rect, stage: stage, pose: pose,
                     facing: facing, time: time, phase: phase, visitor: visitor, inBed: inBed,
                     bedDecoration: bedDecoration, wardrobe: wardrobe, showsBowl: showsBowl, tugShift: tugShift, tugStep: tugStep,
@@ -1095,6 +1095,7 @@ final class PuppyCanvas: NSView {
     override var isFlipped: Bool { true }
     var coat = 0
     var breed = Breed.mixed
+    var dogLook = DogLook.classic
     var stage = 0
     var pose = Pose.idle
     var facing: CGFloat = 1
@@ -1130,7 +1131,7 @@ final class PuppyCanvas: NSView {
                       breed: breed, inBed: inBed, bedDecoration: bedDecoration, wardrobe: wardrobe,
                       showsBowl: showsBowl, tugShift: tugShift, tugStep: tugStep, bite: bite, diningDip: diningDip,
                       dreamTwitch: sleepingDog && time != 1 ? dream.twitch : 0, rest: rest,
-                      walkStep: walkStep, holdsLetter: holdsLetter)
+                      walkStep: walkStep, holdsLetter: holdsLetter, dogLook: dogLook)
         if sleepingDog && caption.isEmpty { dream.draw(in: context, bounds: bounds, facing: facing, reduced: time == 1) }
         let label = caption.isEmpty ? (pose == .sleep && !inBed && !sleepingDog ? "z z" : pose == .shy ? "…" : "") : caption
         guard !label.isEmpty else { return }

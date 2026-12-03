@@ -37,6 +37,7 @@ struct DogDetails: Codable, Equatable {
     let stage: Int
     let temperament: [String]
     let tricks: [String]
+    var gender: DogGender? = nil
 
     init(pet: Pet, supportsCats: Bool = true, supportsExpandedBreeds: Bool = true,
          supportsBoxer: Bool = true, supportsDachshund: Bool = true) {
@@ -48,12 +49,17 @@ struct DogDetails: Codable, Equatable {
         stage = pet.stage
         temperament = pet.traits.labels
         tricks = pet.masteredTricks.map(\.rawValue)
+        gender = pet.kind == .dog ? pet.dogGender : nil
     }
 
     var breedName: String { (Breed(rawValue: breed) ?? .mixed).name }
     var age: String { Pet.ageLabel(stage, kind: breed == Breed.cat.rawValue ? .cat : .dog) }
     var mastered: [Trick] { tricks.compactMap(Trick.init(rawValue:)) }
-    var values: [String: Any] { ["breed": breed, "stage": stage, "temperament": temperament, "tricks": tricks] }
+    var values: [String: Any] {
+        var values: [String: Any] = ["breed": breed, "stage": stage, "temperament": temperament, "tricks": tricks]
+        values["gender"] = gender?.rawValue
+        return values
+    }
 }
 
 struct FriendshipMemory: Codable {
@@ -91,6 +97,7 @@ struct Visit: Codable, Identifiable {
     let breed: String?
     let collectibleTrick: String?
     var hostBreed: String? = nil
+    var dogLook: DogLook? = nil
     var showcase: Trick? { collectibleTrick.flatMap(Trick.init(rawValue:)) ?? trick }
     var isLegacyCatVisit: Bool { breed == Breed.cat.rawValue || hostBreed == Breed.cat.rawValue }
 }
@@ -102,6 +109,7 @@ struct Playmate: Codable {
     let coat: Int
     let stage: Int
     let breed: String?
+    let dogLook: DogLook?
 
     init(visit: Visit) {
         name = visit.senderName
@@ -110,6 +118,7 @@ struct Playmate: Codable {
         coat = visit.coat
         stage = visit.stage
         breed = visit.breed
+        dogLook = visit.dogLook
     }
 }
 

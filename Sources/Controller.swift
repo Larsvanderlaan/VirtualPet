@@ -68,7 +68,14 @@ final class Controller: ObservableObject {
                    supportsBoxer: inbox.boxerSupported == true,
                    supportsDachshund: inbox.dachshundSupported == true)
     }
-    private var relayAppearance: String { relayDetails.breed }
+    private var relayAppearance: [String: Any] {
+        var values: [String: Any] = [
+            "social": pet.traits.social, "playful": pet.traits.playful,
+            "coat": pet.coat, "stage": pet.stage, "breed": relayDetails.breed
+        ]
+        if pet.kind == .dog && pet.dogLook != .classic { values["dogLook"] = pet.dogLook.rawValue }
+        return values
+    }
     var tricksToShow: [Trick] {
         pet.masteredTricks.filter { !$0.isCollectible || inbox.collectibleTricks == true }
     }
@@ -262,6 +269,18 @@ final class Controller: ObservableObject {
         save()
     }
 
+    func chooseDogGender(_ gender: DogGender?) {
+        guard pet.dogGender != gender else { return }
+        pet.dogGender = gender
+        save()
+    }
+
+    func chooseDogLook(_ look: DogLook?) {
+        guard pet.chosenDogLook != look else { return }
+        pet.chosenDogLook = look
+        save()
+    }
+
     func customizeBed(_ bed: BedDecoration) {
         pet.chosenBed = bed.style.rawValue
         pet.chosenBedColor = bed.color.rawValue
@@ -415,10 +434,9 @@ final class Controller: ObservableObject {
         guard message.map(DogDelivery.valid) ?? true else { return false }
         var sent = false
         await run {
-            var values: [String: Any] = [
-                "id": id, "friend": friend.id, "social": self.pet.traits.social, "playful": self.pet.traits.playful,
-                "coat": self.pet.coat, "stage": self.pet.stage, "breed": self.relayAppearance
-            ]
+            var values = self.relayAppearance
+            values["id"] = id
+            values["friend"] = friend.id
             if let message { values["note"] = message }
             let updated: Inbox = try await relay.request("deliveries", values)
             self.apply(updated)
@@ -505,10 +523,8 @@ final class Controller: ObservableObject {
     func send(_ friend: Friend, trick: Trick?) async {
         guard friend.details?.breed != Breed.cat.rawValue, let relay = client else { return }
         await run {
-            var values: [String: Any] = [
-                "friend": friend.id, "social": self.pet.traits.social, "playful": self.pet.traits.playful,
-                "coat": self.pet.coat, "stage": self.pet.stage, "breed": self.relayAppearance
-            ]
+            var values = self.relayAppearance
+            values["friend"] = friend.id
             if let trick, self.tricksToShow.contains(trick) { values["trick"] = trick.rawValue }
             let updated: Inbox = try await relay.request("visits", values)
             self.apply(updated)
@@ -956,10 +972,7 @@ extension Controller {
         guard !visit.isLegacyCatVisit, let relay = client, liveVisit == nil,
               playing == nil || playing?.id == visit.id else { return }
         await run {
-            let room: Playdate = try await relay.request("visits/\(visit.id)/live/join", [
-                "social": self.pet.traits.social, "playful": self.pet.traits.playful,
-                "coat": self.pet.coat, "stage": self.pet.stage, "breed": self.relayAppearance
-            ])
+            let room: Playdate = try await relay.request("visits/\(visit.id)/live/join", self.relayAppearance)
             guard room.status == "accepted" else {
                 self.network = "That visit has ended."
                 return
