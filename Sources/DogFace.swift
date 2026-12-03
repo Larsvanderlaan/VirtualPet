@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 enum DogExpression: Int {
-    case neutral, happy, panting, lonely, chewing, startled
+    case neutral, happy, panting, curious, sleepy, yawn, lonely, chewing, startled
 }
 
 struct DogFace {
@@ -33,7 +33,7 @@ struct DogFace {
         case (.mixed, false):
             self.init(Feature(137, 98, 13, 9), [Feature(120, 77, 11, 14), Feature(144, 72, 8, 11)], 136, 166)
         case (.yorkie, _):
-            self.init(Feature(135, 111, 13, 9), [Feature(112, 92, 10, 11), Feature(140, 83, 8, 10)], 139, 171)
+            self.init(Feature(131, 97, 12, 8), [Feature(111, 81, 7, 8), Feature(137, 75, 6, 7)], 148, 171)
         case (.goldenRetriever, true):
             self.init(Feature(139, 106, 12, 8), [Feature(122, 87, 10, 12), Feature(144, 82, 7, 9)], 132, 170)
         case (.goldenRetriever, false):
@@ -115,7 +115,8 @@ struct DogFace {
         return canvas.makeImage()
     }
 
-    func draw(_ image: CGImage, expression: DogExpression, headDown: Bool, opened: Bool) -> CGImage? {
+    func draw(_ image: CGImage, expression: DogExpression, jawStep: Int, headDown: Bool = false,
+              blinking: Bool = false) -> CGImage? {
         let size = image.width
         let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         let alpha = CGImageAlphaInfo.premultipliedLast.rawValue
@@ -127,25 +128,36 @@ struct DogFace {
         original.withUnsafeBytes { bytes in
             let source = bytes.bindMemory(to: UInt8.self)
             if headDown {
-                if opened {
-                    let chin = Feature(diningMuzzle.x - 7, diningMuzzle.y + 1, 10, 9)
-                    reshape(chin, in: canvas, source: source, target: pixels, power: 1.28, lift: -1.5)
-                }
-            } else {
-                let power = expression == .panting ? 0.76 : expression == .chewing && opened ? 0.65 : 0.31
-                let lift: CGFloat = expression == .lonely ? -0.8 : 0.7
-                reshape(mouth, in: canvas, source: source, target: pixels, power: power, lift: lift)
-                if expression == .lonely || expression == .startled {
-                    for eye in eyes {
-                        let lonely = expression == .lonely
-                        reshape(eye, in: canvas, source: source, target: pixels, power: lonely ? 0.69 : 1.18,
-                                lift: lonely ? 1.6 : 0.15)
-                    }
+                let chin = Feature(diningMuzzle.x - 7, diningMuzzle.y + 1, 10, 9)
+                reshape(chin, in: canvas, source: source, target: pixels, power: 1.28, lift: -1.5)
+                return
+            }
+            let power = expression == .chewing && jawStep > 0 ? 0.65 : 0.31
+            let lift: CGFloat = expression == .lonely ? -0.8 : 0.7
+            reshape(mouth, in: canvas, source: source, target: pixels, power: power, lift: lift)
+
+            if [.neutral, .happy, .panting, .yawn].contains(expression) {
+                hidePaintedTongue(in: canvas, pixels: pixels)
+            }
+            let eyelid: (power: CGFloat, lift: CGFloat)
+            switch expression {
+            case .happy: eyelid = (0.74, 0.25)
+            case .curious: eyelid = (1.24, -0.85)
+            case .yawn:
+                let closing = min(1, CGFloat(jawStep) / 6)
+                eyelid = (1 - 0.90 * closing, 0.60 * closing)
+            case .lonely: eyelid = (0.69, 1.6)
+            case .startled: eyelid = (1.18, 0.15)
+            default: return
+            }
+            if !blinking {
+                for eye in eyes {
+                    reshape(eye, in: canvas, source: source, target: pixels, power: eyelid.power, lift: eyelid.lift)
                 }
             }
         }
-        if expression == .panting || expression == .happy {
-            drawTongue(in: canvas, depth: expression == .happy ? 2.5 : opened ? 8 : 6)
+        if jawStep > 0 && [.happy, .panting, .yawn].contains(expression) {
+            drawJaw(in: canvas, pixels: pixels, expression: expression, amount: CGFloat(jawStep) / 8)
         }
         return canvas.makeImage()
     }
@@ -251,30 +263,71 @@ struct DogFace {
         }
     }
 
-    private func drawTongue(in canvas: CGContext, depth: CGFloat) {
-        let x = mouth.x + 1
+    // A few standing sprites have a tongue painted in. Only recolor those
+    // lip pixels before drawing the independently animated mouth.
+    private func hidePaintedTongue(in canvas: CGContext, pixels: UnsafeMutablePointer<UInt8>) {
+        let left = max(0, Int(mouth.x - mouth.width))
+        let right = min(canvas.width, Int(mouth.x + mouth.width + 1))
+        let top = max(0, Int(mouth.y - mouth.height * 0.55))
+        let bottom = min(canvas.height, Int(mouth.y + mouth.height * 1.4))
+        for y in top..<bottom {
+            for x in left..<right {
+                let index = y * canvas.bytesPerRow + x * 4
+                let red = Int(pixels[index]), green = Int(pixels[index + 1]), blue = Int(pixels[index + 2])
+                guard red > 100, red - green > 27, blue + 7 >= green else { continue }
+                let alpha = Double(pixels[index + 3])
+                pixels[index] = UInt8(alpha * 0.27)
+                pixels[index + 1] = UInt8(alpha * 0.16)
+                pixels[index + 2] = UInt8(alpha * 0.13)
+            }
+        }
+    }
+
+    private func drawJaw(in canvas: CGContext, pixels: UnsafePointer<UInt8>, expression: DogExpression,
+                         amount: CGFloat) {
+        let yawn = expression == .yawn
+        let depth = mouth.height * (yawn ? 1.24 : expression == .panting ? 0.86 : 0.74) * amount
+        let width = mouth.width
+        let x = mouth.x
         let y = CGFloat(canvas.height) - mouth.y
-        let width = mouth.width * 0.69
-        let tongue = CGMutablePath()
-        tongue.move(to: CGPoint(x: x - width * 0.46, y: y + 0.6))
-        tongue.addQuadCurve(to: CGPoint(x: x + width * 0.52, y: y + 1),
-                            control: CGPoint(x: x, y: y + 2.7))
-        tongue.addCurve(to: CGPoint(x: x - width * 0.46, y: y + 0.6),
-                        control1: CGPoint(x: x + width * 0.45, y: y - depth),
-                        control2: CGPoint(x: x - width * 0.40, y: y - depth - 1.4))
-        tongue.closeSubpath()
-        canvas.addPath(tongue)
-        canvas.setLineWidth(1.7)
+        let hinge = CGPoint(x: x - width * 0.8, y: y + mouth.height * 0.19)
+        let lip = CGPoint(x: x + width * 0.63, y: y + mouth.height * 0.04)
+        let lower = CGPoint(x: x + width * 0.10, y: y - depth)
+
+        // Sample the breed's own chin color so the lower jaw keeps its markings.
+        let sampleX = Int(x - width * 0.35)
+        let sampleY = Int(mouth.y + mouth.height * 0.67)
+        let sample = sampleY * canvas.bytesPerRow + sampleX * 4
+        let scale = CGFloat(max(1, pixels[sample + 3]))
+        let chin = CGColor(red: CGFloat(pixels[sample]) / scale, green: CGFloat(pixels[sample + 1]) / scale,
+                           blue: CGFloat(pixels[sample + 2]) / scale, alpha: 1)
+
+        let lipLine = CGColor(red: 0.26, green: 0.16, blue: 0.14, alpha: 1)
+        canvas.setStrokeColor(lipLine)
+        canvas.setLineWidth(1.15)
         canvas.setLineJoin(.round)
-        canvas.setFillColor(CGColor(red: 0.94, green: 0.53, blue: 0.45, alpha: 1))
-        canvas.setStrokeColor(CGColor(red: 0.30, green: 0.17, blue: 0.11, alpha: 1))
+        canvas.move(to: hinge)
+        canvas.addQuadCurve(to: lip, control: CGPoint(x: x, y: y + depth * 0.32))
+        canvas.addQuadCurve(to: CGPoint(x: lower.x, y: lower.y - depth * 0.33),
+                            control: CGPoint(x: lip.x, y: lower.y - depth * 0.24))
+        canvas.addQuadCurve(to: hinge, control: CGPoint(x: hinge.x + width * 0.19, y: lower.y - depth * 0.14))
+        canvas.closePath()
+        canvas.setFillColor(chin)
         canvas.drawPath(using: .fillStroke)
-        canvas.move(to: CGPoint(x: x + 0.3, y: y + 0.4))
-        canvas.addQuadCurve(to: CGPoint(x: x - 0.4, y: y - depth * 0.48),
-                            control: CGPoint(x: x - 0.1, y: y - 1.5))
-        canvas.setLineWidth(0.85)
-        canvas.setLineCap(.round)
-        canvas.setStrokeColor(CGColor(red: 0.61, green: 0.24, blue: 0.22, alpha: 1))
-        canvas.strokePath()
+
+        canvas.move(to: hinge)
+        canvas.addQuadCurve(to: lip, control: CGPoint(x: x, y: y + depth * 0.32))
+        canvas.addQuadCurve(to: lower, control: CGPoint(x: lip.x - width * 0.05, y: lower.y))
+        canvas.addQuadCurve(to: hinge, control: CGPoint(x: hinge.x + width * 0.35, y: lower.y + depth * 0.07))
+        canvas.closePath()
+        canvas.setFillColor(CGColor(red: 0.23, green: 0.12, blue: 0.12, alpha: 1))
+        canvas.fillPath()
+
+        let tongueWidth = width * (yawn ? 0.70 : 0.55) * min(1, amount * 2)
+        let tongueDepth = depth * (expression == .panting ? 0.83 : 0.63)
+        let tongueX = lower.x - tongueWidth * 0.66
+        canvas.setFillColor(CGColor(red: 0.86, green: 0.47, blue: 0.44, alpha: 1))
+        canvas.fillEllipse(in: CGRect(x: tongueX, y: lower.y - depth * 0.06,
+                                      width: tongueWidth, height: tongueDepth))
     }
 }
