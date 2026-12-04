@@ -26,6 +26,7 @@ enum WalkAudit {
             try renderSheet(stage: stage, to: output)
         }
         try renderAnimation(to: output)
+        try renderGuidedWalk(to: output)
         print("PASS: all 13 breeds × 3 ages; motion, bounds, reversals, pauses, stops, cleanup, ending, probabilities, 30/60/120 Hz.")
     }
 
@@ -178,7 +179,7 @@ enum WalkAudit {
                 }
             }
             NSGraphicsContext.restoreGraphicsState()
-            if [0, 6, 20, 40, 65, 74].contains(f) {
+            if [0, 6, 18, 20, 21, 40, 65, 74].contains(f) {
                 try write(c.makeImage()!, to: output.appendingPathComponent("motion-\(f).png"))
             }
             CGImageDestinationAddImage(writer, c.makeImage()!, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 1.0 / 15]] as CFDictionary)
@@ -186,13 +187,62 @@ enum WalkAudit {
         precondition(CGImageDestinationFinalize(writer))
     }
 
+    @MainActor static func renderGuidedWalk(to output: URL) throws {
+        let breeds: [Breed] = [.yorkie, .italianGreyhound, .dachshund, .greatDane]
+        var walks = breeds.map { make($0, seed: 5, x: 150, grass: 330) }
+        let writer = CGImageDestinationCreateWithURL(output.appendingPathComponent("guided-walk.gif") as CFURL,
+                                                     UTType.gif.identifier as CFString, 270, nil)!
+        CGImageDestinationSetProperties(writer, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+        for tick in 1...1080 {
+            let t = Double(tick) / 60
+            let pointer = CGPoint(x: t < 11 ? 410 : 110, y: 110)
+            for i in walks.indices {
+                if tick == 990 { walks[i].end() }
+                walks[i].advance(pointer: pointer, visible: visible, limits: 60...460, at: t)
+            }
+            guard tick % 4 == 0 else { continue }
+            let frame = tick / 4 - 1
+            let c = bitmap(width: 540, height: 630)
+            c.setFillColor(NSColor(srgbRed: 0.97, green: 0.96, blue: 0.92, alpha: 1).cgColor)
+            c.fill(CGRect(x: 0, y: 0, width: 540, height: 630))
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+            for (i, breed) in breeds.enumerated() {
+                let walk = walks[i]
+                let floor = CGFloat(455 - i * 140)
+                label(breed.name, at: CGPoint(x: 12, y: floor + 116))
+                c.saveGState(); c.translateBy(x: walk.grassX - 109, y: floor - 1)
+                WalkGrassCanvas.paint(in: c, motion: walk.motion,
+                                      pawX: walk.x - walk.grassX + 109 + walk.facing * 17,
+                                      facing: walk.facing, waste: nil, opacity: walk.opacity)
+                c.restoreGState()
+                renderDog(c, breed: breed, stage: 2, center: walk.x, floor: floor, motion: walk.motion,
+                          walking: abs(walk.velocity) > 1, cycle: walk.cycle, facing: walk.facing,
+                          wardrobe: DogWardrobe(), leashOpacity: walk.opacity)
+                let sprites = DogSprites.forPet(breed, stage: 2)!
+                let p = WalkDogArt.collar(mouth: sprites.standingMouth, lowered: sprites.drinkingMuzzle,
+                                         amount: walk.motion?.lowering ?? 0)
+                let anchor = CGPoint(x: walk.x + walk.facing * ((p.x - 7) / 2 - 48) * PuppyArt.spriteGrowth(for: breed, stage: 2),
+                                     y: floor + 7 + (89 - (p.y - 8) / 2) * PuppyArt.spriteHeightGrowth(for: breed, stage: 2))
+                WalkLeashCanvas.paint(in: c, anchor: anchor,
+                                      hand: CGPoint(x: walk.hand.x, y: floor + walk.hand.y), opacity: walk.opacity)
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            if [4, 45, 90, 150, 168, 195, 240, 269].contains(frame) {
+                try write(c.makeImage()!, to: output.appendingPathComponent("guided-\(frame).png"))
+            }
+            CGImageDestinationAddImage(writer, c.makeImage()!, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 1.0 / 15]] as CFDictionary)
+        }
+        precondition(CGImageDestinationFinalize(writer))
+    }
+
     static func renderDog(_ c: CGContext, breed: Breed, stage: Int, center: CGFloat, floor: CGFloat,
-                          motion: GrassMotion?, walking: Bool, cycle: Double, facing: CGFloat, wardrobe: DogWardrobe) {
+                          motion: GrassMotion?, walking: Bool, cycle: Double, facing: CGFloat, wardrobe: DogWardrobe, leashOpacity: CGFloat = 1) {
         c.saveGState()
         c.translateBy(x: center - 72, y: floor + 128); c.scaleBy(x: 1, y: -1)
         PuppyArt.draw(in: c, rect: CGRect(x: 0, y: 30, width: 144, height: 98), coat: 0, stage: stage,
                       pose: walking ? .walk : .idle, facing: facing, time: 2.7, phase: 0.5, visitor: false,
-                      breed: breed, wardrobe: wardrobe, walkStep: cycle, leashOpacity: 1, grassMotion: motion)
+                      breed: breed, wardrobe: wardrobe, walkStep: cycle, leashOpacity: leashOpacity, grassMotion: motion)
         c.restoreGState()
     }
     static func bitmap(width: Int, height: Int) -> CGContext {
