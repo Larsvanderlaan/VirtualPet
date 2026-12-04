@@ -219,7 +219,7 @@ struct CarePanel: View {
         Group {
             card {
                 if app.pet.canChooseStartingBreed {
-                    startingBreedMenu
+                    firstPuppySetupButton
                     Divider()
                 }
                 TimelineView(.periodic(from: .now, by: 60)) { timeline in
@@ -285,16 +285,9 @@ struct CarePanel: View {
         }
     }
 
-    private var startingBreedMenu: some View {
-        Menu {
-            ForEach(Breed.allCases.filter { $0 != .cat }) { breed in
-                Button(breed.name) { app.chooseStartingBreed(breed) }
-            }
-        } label: {
-            Label("Choose Breed", systemImage: "pawprint")
-        }
-        .fixedSize()
-        .disabled(!app.canManageDogs)
+    private var firstPuppySetupButton: some View {
+        button("Set Up Puppy…", icon: "pawprint", primary: true) { app.chooseFirstPuppy() }
+            .disabled(!app.canManageDogs)
     }
 
     private var myDogs: some View {
@@ -394,7 +387,7 @@ struct CarePanel: View {
                     button("Save name", icon: nil) { saveName() }
                         .disabled(name == app.pet.name)
                 }
-                if app.pet.canChooseStartingBreed { startingBreedMenu }
+                if app.pet.canChooseStartingBreed { firstPuppySetupButton }
                 appearanceChoices
             }
             customization
