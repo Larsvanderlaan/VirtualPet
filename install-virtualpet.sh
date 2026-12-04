@@ -2,11 +2,25 @@
 set -euo pipefail
 
 project="$(cd "$(dirname "$0")" && pwd)"
-destination="${1:-$HOME/Applications}"
 if [[ $# -gt 1 ]]; then
     printf '%s\n' "Usage: bash install-virtualpet.sh [Applications folder]" >&2
     exit 1
 fi
+
+default_destination() {
+    local shared="$1" personal="$2"
+    if [[ -w "$shared" && -e "$shared/Pawalong.app" ]]; then
+        printf '%s\n' "$shared"
+    elif [[ -e "$personal/Pawalong.app" || -e "$personal/VirtualPet.app" ]]; then
+        printf '%s\n' "$personal"
+    elif [[ -w "$shared" ]]; then
+        printf '%s\n' "$shared"
+    else
+        printf '%s\n' "$personal"
+    fi
+}
+
+destination="${1:-$(default_destination /Applications "$HOME/Applications")}"
 
 if [[ "$(uname -s)" != Darwin ]] || [[ "$(sw_vers -productVersion | cut -d. -f1)" -lt 13 ]]; then
     printf '%s\n' "Pawalong requires macOS 13 or later." >&2
@@ -38,7 +52,7 @@ import sys
 project, destination = map(Path, sys.argv[1:])
 app = destination / "Pawalong.app"
 old_app = destination / "VirtualPet.app"
-lock = os.open(destination / ".virtualpet-install.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+lock = os.open(destination / ".virtualpet-install.lock", os.O_CREAT | os.O_RDONLY | os.O_NOFOLLOW, 0o644)
 with os.fdopen(lock, "rb") as handle:
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)

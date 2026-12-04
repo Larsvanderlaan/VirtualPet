@@ -4,9 +4,18 @@ property latestSource : "https://github.com/Larsvanderlaan/VirtualPet/archive/re
 property workerSource : "__VIRTUALPET_INSTALLER_WORKER__"
 
 on run
-	set destinationFolder to (current application's NSString's stringWithString:"~/Applications")'s stringByExpandingTildeInPath() as text
-	my startInstaller(latestSource, destinationFolder)
+	set personalFolder to (current application's NSString's stringWithString:"~/Applications")'s stringByExpandingTildeInPath() as text
+	my startInstaller(latestSource, my preferredApplicationsFolder("/Applications", personalFolder))
 end run
+
+on preferredApplicationsFolder(sharedFolder, personalFolder)
+	set fileManager to current application's NSFileManager's defaultManager()
+	set sharedWritable to (fileManager's isWritableFileAtPath:sharedFolder) as boolean
+	if sharedWritable and ((fileManager's fileExistsAtPath:(sharedFolder & "/Pawalong.app")) as boolean) then return sharedFolder
+	if ((fileManager's fileExistsAtPath:(personalFolder & "/Pawalong.app")) as boolean) or ((fileManager's fileExistsAtPath:(personalFolder & "/VirtualPet.app")) as boolean) then return personalFolder
+	if sharedWritable then return sharedFolder
+	return personalFolder
+end preferredApplicationsFolder
 
 on startInstaller(sourceURL, destinationFolder)
 	set fileManager to current application's NSFileManager's defaultManager()

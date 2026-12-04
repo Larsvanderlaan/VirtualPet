@@ -220,7 +220,7 @@ on openInstalledApp(destinationFolder)
 	set appURL to current application's NSURL's fileURLWithPath:(destinationFolder & "/Pawalong.app")
 	set workspace to current application's NSWorkspace's sharedWorkspace()
 	if not (workspace's openURL:appURL) as boolean then
-		my showAlert("Pawalong is installed", "Open Finder, go to your home folder, then open Applications and double-click Pawalong.", "Done", "", false)
+		my showAlert("Pawalong is installed", "In Finder, choose Go → Go to Folder and enter " & destinationFolder & ". Then open Pawalong.", "Done", "", false)
 	end if
 end openInstalledApp
 
