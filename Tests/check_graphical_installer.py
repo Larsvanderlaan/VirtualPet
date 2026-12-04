@@ -4,11 +4,14 @@ import re, runpy, subprocess, sys, time, zipfile
 root = Path(sys.argv[1])
 compile_installer = runpy.run_path("scripts/compile-graphical-installer.py")["compile_installer"]
 launcher = Path("install-virtualpet.applescript").read_text()
-launcher = re.sub(
-    r"(?ms)^on run\n.*?^end run$",
-    "on run arguments\n\tmy startInstaller(item 1 of arguments, item 2 of arguments)\nend run",
+launcher = launcher.replace("\non run\n", "\non run arguments\n", 1)
+# Keep the real macOS version check before handing off to the fixture worker.
+launcher, count = re.subn(
+    r'(?ms)^\tif my commandStatus\("/usr/bin/xcode-select", \{"-p"\}\) is not 0 then\n.*?^end run$',
+    "\tmy startInstaller(item 1 of arguments, item 2 of arguments)\nend run",
     launcher, count=1,
 )
+assert count == 1, "Could not replace launcher interaction after the macOS version check"
 launcher = launcher.replace(
     ' </dev/null >/dev/null 2>&1 &"',
     ' </dev/null >" & quoted form of (destinationFolder & "/worker.log") & " 2>&1 &"',
