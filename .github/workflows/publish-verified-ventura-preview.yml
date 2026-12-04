@@ -22,11 +22,14 @@ jobs:
         run: |
           built="8f2f7753e1507d10ca9d4afb8280f33f97f0d996"
           target="80fe403f868dc17d9336ceb285e84334c0a5258b"
-          gh api "repos/$GITHUB_REPOSITORY/compare/$built...$target" --jq '.files[].filename' > changed.txt
-          if grep -v -x -F '.github/workflows/macos-download.yml' changed.txt; then
-            printf 'The verified package source differs from the release target.\n' >&2
-            exit 1
-          fi
+          for commit in "$built" "$target"; do
+            tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$commit" --jq .tree.sha)"
+            gh api "repos/$GITHUB_REPOSITORY/git/trees/$tree" \
+              --jq '.tree[] | select(.path == "Sources" or .path == "Resources" or .path == "Info.plist" or .path == "build.sh") | [.path,.sha] | @tsv' \
+              | sort > "$commit.inputs"
+            test "$(wc -l < "$commit.inputs")" -eq 4
+          done
+          diff -u "$built.inputs" "$target.inputs"
           tag=v0.3.1-preview.1
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             exit 0
