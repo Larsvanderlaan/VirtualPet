@@ -37,6 +37,12 @@ final class DogSprites {
     private let motionAtlas = NSCache<NSString, CGImage>()
     private let motionFrames = NSCache<NSNumber, CGImage>()
 
+    private static let tailChaseFrames: NSCache<NSString, CGImage> = {
+        let cache = NSCache<NSString, CGImage>()
+        cache.totalCostLimit = 16 * 1024 * 1024
+        return cache
+    }()
+
     private static let expressiveFrames: NSCache<NSString, CGImage> = {
         let cache = NSCache<NSString, CGImage>()
         cache.totalCostLimit = 16 * 1024 * 1024
@@ -327,6 +333,22 @@ final class DogSprites {
         return image
     }
 
+    func tailChaseArt(at phase: Double) -> CGImage {
+        let steps = 96.0
+        let index = Int((min(1, max(0, phase)) * steps).rounded())
+        guard index > 0, index < Int(steps) else { return self[.idle] }
+        let key = "\(name):\(index)" as NSString
+        if let cached = Self.tailChaseFrames.object(forKey: key) { return cached }
+        let motion = DogTailChase(breed: breed, phase: Double(index) / steps)
+        let walking = motion.stepping > 0 ? walkingArt(cycle: motion.stride) : nil
+        let standing = self[.idle]
+        guard let bent = motion.sprite(standing: standing, walking: walking, muzzle: standingMouth) else {
+            return walking ?? standing
+        }
+        Self.tailChaseFrames.setObject(bent, forKey: key, cost: bent.bytesPerRow * bent.height)
+        return bent
+    }
+
     func walkingArt(cycle: Double) -> CGImage? {
         guard let walkURL else {
             return motionArt(index: motionStep(cycle, count: groundCycleLength), styledAs: .idle)
@@ -488,8 +510,8 @@ final class DogSprites {
         case .curious: return time == 1 || acting ? .earFlick : .idle
         case .sleepy: return (0.43...0.53).contains(phase) && time != 1 ? .blinkClosed : .idle
         case .yawn: return .idle
-        case .spin: return .idle
-        case .run, .play, .carryRun, .boneRun, .tailChase:
+        case .spin, .tailChase: return .idle
+        case .run, .play, .carryRun, .boneRun:
             return sin(time * 22) >= 0 ? .runReach : .runGather
         case .walk: return .idle
         case .carry: return .carry

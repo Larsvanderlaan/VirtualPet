@@ -104,6 +104,7 @@ struct PuppyArt {
             return
         }
         let look = Look.style(breed, coat: coat)
+        let chase = pose == .tailChase && breed != .cat && time != 1 ? DogTailChase(breed: breed, phase: phase) : nil
         let age = min(2, max(0, stage))
         let grow: CGFloat = [0.84, 0.94, 1.02][age] * look.scale
         let head: CGFloat = [1.10, 1.03, 0.98][age] * look.head
@@ -120,7 +121,7 @@ struct PuppyArt {
         let hop = pose == .pounce ? CGFloat(sin(Double.pi * phase)) * 12
             : [.play, .spin].contains(pose) ? abs(CGFloat(sin(Double.pi * 2 * phase))) * 9 : 0
         let spin = pose == .spin ? CGFloat(cos(phase * .pi * 4)) : 1
-        let side = spin < 0 ? -facing : facing
+        let side = (chase?.yaw ?? spin) < 0 ? -facing : facing
         let breath = sleeping ? CGFloat(sin(time * 2)) * 0.018 : 0
         let restingHeight: CGFloat = sleeping ? 0.68 : tucked ? 0.70 : pose == .pounce ? 0.82 : 1
         let stretch: CGFloat = pose == .tug ? 0.8
@@ -144,7 +145,9 @@ struct PuppyArt {
 
         context.saveGState()
         let bob = lively ? abs(step) * 3 : sleeping ? 0 : CGFloat(sin(time * 3)) * 0.7
-        context.translateBy(x: 0, y: -(hop + bob) + (inBed ? -8 : 0) + (pose == .eat && time != 1 ? bite : 0))
+        let chaseOffset = chase?.offset ?? .zero
+        context.translateBy(x: chaseOffset.x * facing,
+                            y: chaseOffset.y - (hop + bob) + (inBed ? -8 : 0) + (pose == .eat && time != 1 ? bite : 0))
         let isNamedDogBreed = breed != .mixed && breed != .cat
         if pose == .roll || pose == .bellyRub {
             let pivot: CGFloat = isNamedDogBreed ? 36 : 29
@@ -156,7 +159,7 @@ struct PuppyArt {
         }
         let bounce = look.neck > 0 ? abs(step) : 0
         let jumpScale = isNamedDogBreed ? 1 - (hop + bounce) / 73 : 1
-        context.scaleBy(x: side * max(0.23, abs(spin)) * grow * jumpScale,
+        context.scaleBy(x: side * (chase?.width ?? max(0.23, abs(spin))) * grow * jumpScale,
                         y: grow * jumpScale * (restingHeight + breath))
 
         tail(context, breed: breed, look: look, x: -half + 3, y: top + 9 + torsoSlope * 3,
@@ -167,7 +170,9 @@ struct PuppyArt {
             for (index, position) in placement.enumerated() {
                 let x = position * half
                 let forward = isNamedDogBreed ? index == 0 || index == 3 : index.isMultiple(of: 2)
-                let swing = step * (forward ? stride : -stride)
+                let footPhase = (chase?.stride ?? 0) * 2 * .pi - Double(index) * .pi / 2
+                let turningStep = (chase?.stepping ?? 0) * CGFloat(sin(footPhase)) * stride
+                let swing = step * (forward ? stride : -stride) + turningStep
                 let reaching = pose == .paw && index == 3
                 let lift = reaching ? CGFloat(13) : max(0, swing * 0.7)
                 let foot = x + swing + (reaching ? 8 : 0) + stretch * (position > 0 ? 20 : -7)
@@ -195,11 +200,12 @@ struct PuppyArt {
         }
         let collar: UInt32 = visitor ? 0x8A83EA : 0x5ABC9B
         let lowering: CGFloat = sleeping ? 11 : pose == .eat ? 12 + abs(step) * 2 : pose == .sniff ? 7 : pose == .shy ? 4 : 0
-        let headX = half - (sleeping ? 16 : 13) + stretch * 4
+        let curl = chase?.curl ?? 0
+        let headX = half - (sleeping ? 16 : 13) + stretch * 4 - curl * 15
         let extendedNeck = !tucked && look.neck > 0
         let bend: CGFloat = extendedNeck ? (pose == .eat ? 25 : pose == .sniff ? 16 : 0) : 0
         let headY = top + lowering - (extendedNeck ? look.neck : 0) + bend
-            + torsoSlope * (headX + half) + stretch * (4 + look.neck)
+            + torsoSlope * (headX + half) + stretch * (4 + look.neck) + curl * 8
         let tilt: CGFloat = pose == .eat ? (extendedNeck ? 0.58 : 0.26)
             : extendedNeck && pose == .sniff ? 0.32 : sleeping ? 0.16 : pose == .shy ? -0.12 : stretch * 0.17
         if extendedNeck {
@@ -211,7 +217,7 @@ struct PuppyArt {
             if !sleeping { oval(context, x: headX + 6, y: headY + 14, w: 6, h: 7, fill: 0xFFE293, stroke: ink) }
         }
         context.translateBy(x: headX, y: headY)
-        context.rotate(by: tilt)
+        context.rotate(by: tilt + curl * 0.35)
         context.scaleBy(x: head, y: head)
         face(context, breed: breed, look: look, age: age, eyesClosed: sleeping || pose == .petting || yawn > 0.14,
              pose: pose, time: time, yawn: yawn)
@@ -298,6 +304,8 @@ struct PuppyArt {
             : DogSprites.frame(for: pose, time: time, phase: phase, visitor: visitor))
         let tugStance = pose == .tug ? tugStance : nil
         let sleepArt = rest?.sleepPose.flatMap(sprites.sleepArt)
+        let chase = pose == .tailChase && time != 1 ? DogTailChase(breed: breed, phase: phase) : nil
+        let chaseOffset = chase?.offset ?? .zero
         let scale = min(rect.width / 120, rect.height / 98)
         let growth = spriteGrowth(for: breed, stage: stage)
         let heightGrowth = spriteHeightGrowth(for: breed, stage: stage)
@@ -310,27 +318,28 @@ struct PuppyArt {
             c.saveGState()
             c.setAlpha(0.18)
             let shadow: CGFloat = breed == .mastiff ? 37 : breed == .greatDane ? 35 : 30
-            oval(c, x: -shadow * growth, y: -2, w: 2 * shadow * growth, h: 9, fill: visitor ? 0x6B62B1 : ink)
+            let width = shadow * growth * (chase?.width ?? 1)
+            oval(c, x: -width + chaseOffset.x * facing, y: -2 + chaseOffset.y, w: 2 * width, h: 9,
+                 fill: visitor ? 0x6B62B1 : ink)
             c.restoreGState()
         }
         if pose == .eat && showsBowl { bowl(c, facing: facing) }
 
         let bark = pose == .bark && time != 1 ? DogSprites.barkPulse(at: phase) : 0
-        let running = [.run, .carryRun, .boneRun, .tailChase].contains(pose)
+        let running = [.run, .carryRun, .boneRun].contains(pose)
         let bounce: CGFloat = pose == .play || pose == .pounce ? CGFloat(sin(.pi * phase)) * 6
             : running && breed != .dachshund ? abs(CGFloat(sin(time * 22))) * 2 : bark * 1.8
-        let rotation = CGFloat(phase * .pi * 4)
-        let spin: CGFloat = [.spin, .tailChase].contains(pose) ? cos(rotation) : 1
+        let spin: CGFloat = pose == .spin ? CGFloat(cos(phase * .pi * 4)) : 1
         let direction = spin < 0 ? -facing : facing
         let breath = frame == .sleep && rest == nil && time != 1 ? CGFloat(sin(time * 2)) * 0.014 : 0
         c.saveGState()
         let boneChew = time != 1 && pose == .chewBone ? CGFloat(pow(max(0, sin(phase * 128)), 2)) : 0
         let nibble = time == 1 ? 0 : pose == .eat ? bite * 1.35 : pose == .chew ? bite * 0.6 + diningDip * 2.4 : -boneChew
-        let offset = pose == .tug ? -direction * tugShift / scale : pose == .tailChase ? sin(rotation) * 8 : 0
+        let offset = pose == .tug ? -direction * tugShift / scale : chaseOffset.x * facing
         c.translateBy(x: offset + dreamTwitch * facing + direction * ((rest?.shift ?? 0) + bedNudge),
-                      y: (inBed ? -5 : 4) - bounce + nibble - (rest?.rise ?? 0) + bedNudge * 0.52
+                      y: (inBed ? -5 : 4) - bounce + nibble + chaseOffset.y - (rest?.rise ?? 0) + bedNudge * 0.52
                           - (tugStance?.lift ?? 0) / scale)
-        c.scaleBy(x: direction * growth * max(0.55, abs(spin)) * (rest?.width ?? 1),
+        c.scaleBy(x: direction * growth * (chase?.width ?? max(0.55, abs(spin))) * (rest?.width ?? 1),
                   y: (heightGrowth + breath + dreamTwitch * 0.009) * (rest?.height ?? 1))
         if pose == .bellyRub { c.rotate(by: CGFloat(sin(time * 6)) * 0.065) }
         else if frame == .roll && rest == nil { c.rotate(by: CGFloat(phase - 0.5) * 0.5) }
@@ -345,9 +354,11 @@ struct PuppyArt {
         c.scaleBy(x: 1, y: -1)
         if let tugStance { c.concatenate(tugStance.transform(keepingPawsAt: TugStance.pawLine)) }
         c.interpolationQuality = .high
-        func drawSprite(_ frame: DogSprites.Frame, art: DogSprites.SleepArt?, opacity: CGFloat) {
+        let chasingArt = chase.map { _ in sprites.tailChaseArt(at: phase) }
+        func drawSprite(_ frame: DogSprites.Frame, art: DogSprites.SleepArt?, opacity: CGFloat, mirrored: Bool = false) {
             guard opacity > 0 else { return }
             c.saveGState()
+            if mirrored { c.scaleBy(x: -1, y: 1) }
             if opacity < 1 {
                 c.setAlpha(opacity)
                 c.beginTransparencyLayer(auxiliaryInfo: nil)
@@ -358,7 +369,9 @@ struct PuppyArt {
                 tugArt = sprites.tugArt(frame, cycle: tugStep, fixedHeadFrom: muzzle.x - 15)
             } else { tugArt = nil }
             let motionArt: CGImage?
-            if pose == .bark {
+            if let chasingArt {
+                motionArt = chasingArt
+            } else if pose == .bark {
                 motionArt = sprites.barkArt(at: phase, reduced: time == 1)
             } else if pose == .walk, time != 1 {
                 motionArt = sprites.walkingArt(cycle: walkStep ?? time * 1.75)
@@ -377,7 +390,7 @@ struct PuppyArt {
             if wardrobe.sweater || wardrobe.hat {
                 c.translateBy(x: -48, y: 96)
                 c.scaleBy(x: 0.5, y: -0.5)
-                let movingClothes = pose == .walk || running || pose == .play
+                let movingClothes = chase != nil || pose == .walk || running || pose == .play
                     || breed == .dachshund || breed.largeDogGait != nil
                 DogClothes.draw(wardrobe, for: sprites, breed: breed, stage: stage, frame: frame, sleepArt: art,
                                 motionArt: movingClothes ? tuck ?? motionArt : nil, in: c)
@@ -385,7 +398,12 @@ struct PuppyArt {
             if opacity < 1 { c.endTransparencyLayer() }
             c.restoreGState()
         }
-        if let rest, let previous = rest.fadingFrom {
+        if let chase {
+            // Blend the narrow quarter views at each crossing. The gait and the
+            // neck bend stay in phase while the near side changes.
+            drawSprite(frame, art: nil, opacity: 1 - chase.nearSide, mirrored: true)
+            drawSprite(frame, art: nil, opacity: chase.nearSide)
+        } else if let rest, let previous = rest.fadingFrom {
             drawSprite(previous, art: nil, opacity: 1 - rest.blend)
             drawSprite(frame, art: sleepArt, opacity: rest.blend)
         } else {

@@ -535,10 +535,24 @@ final class Desktop {
         case .spin:
             home.act(learned ? .spin : .play, for: 1.15, now: now)
             home.say(learned ? "✦" : "Trying!", for: 1.25, now: now)
+        case .tailChase:
+            ledge = nil
+            let seconds = startTailChase(at: now)
+            nextSurprise = max(nextSurprise, now + 300)
+            if !learned { home.say("Trying!", for: min(seconds, 1.25), now: now) }
         case .bow, .highFive, .rollOver:
             home.act(learned || trick != .rollOver ? trick.pose : .stretch, for: 1.35, now: now)
             home.say(learned ? trick.label : "Trying!", for: 1.6, now: now)
         }
+    }
+
+    @discardableResult
+    private func startTailChase(at time: Double) -> Double {
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let duration = reduced ? 1.25 : DogTailChase.duration(for: home.canvas.breed, stage: home.canvas.stage)
+        home.act(reduced ? .curious : .tailChase, for: duration, now: time)
+        nextWalk = max(nextWalk, time + duration + 2)
+        return duration
     }
 
     func react(_ pose: Pose, _ words: String, seconds: Double = 1.7) {
@@ -754,7 +768,9 @@ final class Desktop {
             let side: CGFloat = guest.x <= home.x ? -1 : 1
             guest.move(to: clamp(home.x + side * 70, on: screen), speed: 240, then: .play, seconds: 1.3)
         } else {
-            guest.act(trick.pose, for: 1.2, now: now)
+            let seconds = trick == .tailChase
+                ? DogTailChase.duration(for: guest.canvas.breed, stage: guest.canvas.stage) : 1.2
+            guest.act(trick.pose, for: seconds, now: now)
         }
         guest.say(trick.label, for: 2, now: now)
     }
@@ -1119,6 +1135,7 @@ final class Desktop {
         let base = homeFloor ?? floor
         let height: CGFloat = home.pose == .bellyRub ? 55 : 77
         let overDog = game == nil && refreshment == nil && !showingFetchAim && home.target == nil
+            && (home.pose != .tailChase || timestamp >= home.until)
             && abs(mouse.x - home.x) < 35 && (base + 11...base + height).contains(mouse.y)
         guard let strokes = pettingGesture.sample(overDog ? mouse.x : nil, at: timestamp) else { return }
         noticeAttention(at: timestamp)
@@ -1294,11 +1311,16 @@ final class Desktop {
                 nextLonely = timestamp + Double.random(in: 260...450)
                 nextWalk = timestamp + 4
             } else if pet.kind == .dog && height < 0.78 && timestamp >= nextSurprise && ledge == nil
+                        && timestamp >= home.until && home.rest == nil
                         && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                let sneeze = Double.random(in: 0..<1) >= (0.20 + 0.55 * temperament.playful)
-                home.act(sneeze ? .sneeze : .tailChase, for: sneeze ? 1.25 : 1.8, now: timestamp)
+                let chance = DogTailChase.chance(breed: pet.appearance, stage: pet.stage, playful: temperament.playful)
+                if Double.random(in: 0..<1) < chance {
+                    startTailChase(at: timestamp)
+                } else {
+                    home.act(.sneeze, for: 1.25, now: timestamp)
+                    nextWalk = timestamp + 5
+                }
                 nextSurprise = timestamp + Double.random(in: 300...620)
-                nextWalk = timestamp + 5
             } else if pet.chasesCursorAutomatically && timestamp >= nextCursorChase
                         && height < 0.86
                         && (30...140).contains(cursorDistance) && (floor...(floor + 120)).contains(mouse.y)
@@ -1395,6 +1417,7 @@ private extension Trick {
         switch self {
         case .come: return .play
         case .spin: return .spin
+        case .tailChase: return .tailChase
         case .bow: return .bow
         case .highFive: return .paw
         case .rollOver: return .roll
