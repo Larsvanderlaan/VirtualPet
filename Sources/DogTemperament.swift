@@ -41,6 +41,9 @@ extension Breed {
         case .italianGreyhound:
             // Reserved greetings and quick bursts of chase suit this little sighthound.
             return BreedTemperament(sociability: -0.08, activity: 0.98, chasing: 1.50)
+        case .borzoi:
+            return BreedTemperament(sociability: -0.075, curiosity: 0.03, activity: 0.93,
+                                    retrieving: 0.90, chasing: 1.52)
         case .lab:
             return BreedTemperament(sociability: 0.09, playfulness: 0.08, activity: 1.18, retrieving: 1.70)
         case .australianShepherd:

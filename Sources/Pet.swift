@@ -28,6 +28,7 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
     case yorkie
     case goldenRetriever = "golden-retriever"
     case italianGreyhound = "italian-greyhound"
+    case borzoi
     case lab
     case australianShepherd = "australian-shepherd"
     case borderCollie = "border-collie"
@@ -57,6 +58,7 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
         case .lab: return DogGait(1.03, 13, 7, 37, 35)
         case .sheepdog: return DogGait(1.04, 12, 6, 32, 33)
         case .italianGreyhound: return DogGait(1.01, 19, 9, 49, 44)
+        case .borzoi: return DogGait(1.10, 20, 9, 55, 29)
         case .boxer: return DogGait(1, 16, 8, 54, 24.2)
         case .dachshund: return DogGait(0.96, 13, 6, 23, 20)
         case .mastiff: return DogGait(1.16, 14, 6, 54, 21.5)
@@ -80,13 +82,13 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
         let puppyStride: CGFloat
         let tugStride: CGFloat
         let walkPace: CGFloat
-
     }
 
     var largeDogGait: LargeDogGait? {
         switch self {
         case .mastiff: return LargeDogGait(puppyStride: 18, tugStride: 9.5, walkPace: 41)
         case .greatDane: return LargeDogGait(puppyStride: 23, tugStride: 11, walkPace: 62)
+        case .borzoi: return LargeDogGait(puppyStride: 20, tugStride: 11, walkPace: 68)
         default: return nil
         }
     }
@@ -97,6 +99,7 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
         case .yorkie: return "Yorkie"
         case .goldenRetriever: return "Golden Retriever"
         case .italianGreyhound: return "Italian Greyhound"
+        case .borzoi: return "Borzoi"
         case .lab: return "Labrador Retriever"
         case .australianShepherd: return "Australian Shepherd"
         case .borderCollie: return "Border Collie"

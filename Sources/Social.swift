@@ -41,13 +41,15 @@ struct DogDetails: Codable, Equatable {
 
     init(pet: Pet, supportsCats: Bool = true, supportsExpandedBreeds: Bool = true,
          supportsBoxer: Bool = true, supportsDachshund: Bool = true, supportsLargeDogs: Bool = true,
-         supportsBlueHeelerMix: Bool = true, supportsBorderCollie: Bool = true) {
+         supportsBlueHeelerMix: Bool = true, supportsBorzoi: Bool = true,
+         supportsBorderCollie: Bool = true) {
         let appearance = pet.kind == .cat && !supportsCats ? pet.breed : pet.appearance
         let supported = (!appearance.requiresExpandedRelay || supportsExpandedBreeds)
             && (appearance != .boxer || supportsBoxer)
             && (appearance != .dachshund || supportsDachshund)
-            && (appearance.largeDogGait == nil || supportsLargeDogs)
+            && (![Breed.mastiff, .greatDane].contains(appearance) || supportsLargeDogs)
             && (appearance != .blueHeelerMix || supportsBlueHeelerMix)
+            && (appearance != .borzoi || supportsBorzoi)
             && (appearance != .borderCollie || supportsBorderCollie)
         breed = (supported ? appearance : .mixed).rawValue
         stage = pet.stage
@@ -273,6 +275,7 @@ struct Inbox: Decodable {
     var dachshundSupported: Bool? = nil
     var largeDogsSupported: Bool? = nil
     var blueHeelerMixSupported: Bool? = nil
+    var borzoiSupported: Bool? = nil
     var borderCollieSupported: Bool? = nil
     var friendRequestsSupported: Bool? = nil
     var friendRequests: [FriendRequest]? = nil

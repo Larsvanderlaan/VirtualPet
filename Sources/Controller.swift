@@ -133,6 +133,7 @@ final class Controller: ObservableObject {
                    supportsDachshund: inbox.dachshundSupported == true,
                    supportsLargeDogs: inbox.largeDogsSupported == true,
                    supportsBlueHeelerMix: inbox.blueHeelerMixSupported == true,
+                   supportsBorzoi: inbox.borzoiSupported == true,
                    supportsBorderCollie: inbox.borderCollieSupported == true)
     }
     private var relayAppearance: [String: Any] { relayAppearance(for: sendingDog(nil)) }
@@ -145,6 +146,7 @@ final class Controller: ObservableObject {
                                  supportsDachshund: inbox.dachshundSupported == true,
                                  supportsLargeDogs: inbox.largeDogsSupported == true,
                                  supportsBlueHeelerMix: inbox.blueHeelerMixSupported == true,
+                                 supportsBorzoi: inbox.borzoiSupported == true,
                                  supportsBorderCollie: inbox.borderCollieSupported == true)
         var values: [String: Any] = [
             "social": pet.temperament.social, "playful": pet.temperament.playful,
@@ -1064,6 +1066,7 @@ final class Controller: ObservableObject {
                                      supportsDachshund: capabilities.dachshundSupported == true,
                                      supportsLargeDogs: capabilities.largeDogsSupported == true,
                                      supportsBlueHeelerMix: capabilities.blueHeelerMixSupported == true,
+                                     supportsBorzoi: capabilities.borzoiSupported == true,
                                      supportsBorderCollie: capabilities.borderCollieSupported == true)
             }
             latest = try await updateProfile(on: relay, name: name, ownerName: ownerName, details: details, dogID: dogID)
