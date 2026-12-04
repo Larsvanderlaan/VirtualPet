@@ -42,8 +42,8 @@ jobs:
                         'on run arguments\n\tmy startInstaller(item 1 of arguments, item 2 of arguments)\nend run',
                         source, count=1)
           test = test.replace("--proto '=https' --proto-redir '=https'", "--proto '=file'")
-          test = re.sub(r'(?ms)^\ton announce\(statusText\).*?^\tend announce$',
-                        '\ton announce(statusText)\n\tend announce', test, count=1)
+          test = re.sub(r'(?ms)^\t\ton announce\(statusText\).*?^\t\tend announce$',
+                        '\t\ton announce(statusText)\n\t\tend announce', test, count=1)
           test = test.replace('do shell script "/usr/bin/open " & quoted form of (destinationFolder & "/VirtualPet.app")',
                               'do shell script "/usr/bin/touch " & quoted form of (destinationFolder & "/opened")')
           test = test.replace('display alert "VirtualPet couldn\'t finish installing" message failure as warning',
