@@ -100,7 +100,8 @@ enum DrinkingArt {
     }
 
     static func lowering(_ standing: CGImage, from start: CGPoint, to lowered: CGImage, from end: CGPoint,
-                         mouthRow: CGFloat, mouthX: CGFloat? = nil, amount: CGFloat) -> CGImage? {
+                         mouthRow: CGFloat, mouthX: CGFloat? = nil, amount: CGFloat,
+                         keepsStandingBody: Bool = false) -> CGImage? {
         let size = DogSprites.tile
         let bounds = CGRect(x: 0, y: 0, width: size, height: size)
         let color = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
@@ -123,11 +124,13 @@ enum DrinkingArt {
         }
         // Interpolate the outlines before coloring them. Cross-fading alpha draws
         // both sets of paws and ears when two poses have different silhouettes.
-        let morphing = amount < 1
+        let morphing = amount < 1 || keepsStandingBody
         let uprightOutline = morphing ? outline(of: up, size: size) : []
         let dippedOutline = morphing ? outline(of: down, size: size) : []
         for x in 0..<size {
             let blend = weight(at: x)
+            // Keep the planted stance while the toy reaches the mouth.
+            let poseMix = keepsStandingBody ? amount * blend : amount
             let upX = CGFloat(x) - blend * (mouth.x - start.x)
             let downX = CGFloat(x) - blend * (mouth.x - end.x)
             let upShift = blend * (mouth.y - start.y)
@@ -148,17 +151,17 @@ enum DrinkingArt {
                 }
                 let upDistance = from?.distance(uprightOutline) ?? -Float(size)
                 let downDistance = to?.distance(dippedOutline) ?? -Float(size)
-                let edge = CGFloat(upDistance) * (1 - amount) + CGFloat(downDistance) * amount
+                let edge = CGFloat(upDistance) * (1 - poseMix) + CGFloat(downDistance) * poseMix
                 let opacity = min(1, max(0, (1 + edge) / 2))
                 guard opacity > 0 else { continue }
-                let upAlpha = (from?.pixel(up, channel: 3) ?? 0) * (1 - amount)
-                let downAlpha = (to?.pixel(down, channel: 3) ?? 0) * amount
+                let upAlpha = (from?.pixel(up, channel: 3) ?? 0) * (1 - poseMix)
+                let downAlpha = (to?.pixel(down, channel: 3) ?? 0) * poseMix
                 let combined = upAlpha + downAlpha
                 guard combined > 0 else { continue }
                 let correction = 255 * opacity / combined
                 for channel in 0..<3 {
-                    let value = (from?.pixel(up, channel: channel) ?? 0) * (1 - amount)
-                        + (to?.pixel(down, channel: channel) ?? 0) * amount
+                    let value = (from?.pixel(up, channel: channel) ?? 0) * (1 - poseMix)
+                        + (to?.pixel(down, channel: channel) ?? 0) * poseMix
                     target[offset + channel] = UInt8(min(255, (value * correction).rounded()))
                 }
                 target[offset + 3] = UInt8((255 * opacity).rounded())
