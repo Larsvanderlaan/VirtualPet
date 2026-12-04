@@ -69,11 +69,12 @@ Updating keeps your pet, progress, and friends.
 
 - Click the paw in your menu bar to open the panel. Click **×** in the top-right corner to hide it.
 - When you first launch VirtualPet, choose your puppy’s breed, name, gender, and look. Click **Shuffle** for another name or type your own. If you choose **Later**, use **Care → Set Up Puppy…** before your puppy gains experience.
-- To adopt again, choose **Care → My Dogs → Adopt a Puppy…**. The same setup opens with a name suggestion. Switch dogs from **My Dogs**. Each dog keeps their breed, personality, and progress. One dog appears on your desktop at a time.
+- To adopt again, choose **Care → My Dogs → Adopt a Puppy…**. The same setup opens with a name suggestion. Switch dogs from **My Dogs**. Each dog has their own profile, personality, and progress. One dog appears on your desktop at a time.
 - As your dog gains experience, they grow from a puppy to a young dog and then an adult, with a different look at each stage.
 - Choose **Care → My Dogs → Start Over as a Puppy…** to reset your active dog's growth and keep their training and bond. **Undo Growth Reset** brings back their previous growth.
 - Use **Care** to feed your dog or tuck them in. Dogs sometimes dream in bed.
-- Open **Care → Customize** to change your dog’s name, look, bed, or outfit. For a doghouse, expand **Bed** and choose **Doghouse** from the **Style** menu.
+- Choose **Settings → Edit Dog…** to change the active dog’s name, breed, gender, or look at any age. They keep their age, training, and bond.
+- Open **Care → Customize** to change your dog’s bed or outfit. For a doghouse, expand **Bed** and choose **Doghouse** from the **Style** menu.
 - Open **Play** for fetch, cursor chase, tug-of-war, or a bone. Expand **Trick book** to practice tricks, including Tail chase. Playful dogs may also chase their tails on their own.
 - Playful dogs sometimes chase the cursor near the bottom of the screen. Use **Settings → Behavior → Occasional cursor chase** to turn that off, or **Play → Chase cursor** to start one yourself.
 - Your dog may give a little woof when they come over for attention. Use **Settings → Behavior → Bark sounds** if you want to hear it.

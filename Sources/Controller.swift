@@ -835,24 +835,37 @@ extension Controller {
     func chooseFirstPuppy() {
         guard canManageDogs, pet.canChooseStartingBreed else { return }
         let dogID = roster.activeID
-        let setup = PuppySetup(defaultBreed: pet.breed, existingPuppy: pet, namesInUse: otherDogNames)
+        let setup = PuppySetup(.firstPuppy(pet), namesInUse: otherDogNames)
         guard let selection = setup.run(), canManageDogs, roster.activeID == dogID,
               pet.canChooseStartingBreed else { return }
-        var puppy = pet
+        applyDogProfile(selection, firstPuppy: true)
+    }
+
+    func editDogProfile() {
+        guard canManageDogs, pet.kind == .dog else { return }
+        let dogID = roster.activeID
+        let setup = PuppySetup(.edit(pet), namesInUse: otherDogNames)
+        guard let selection = setup.run(), canManageDogs, roster.activeID == dogID, pet.kind == .dog else { return }
+        applyDogProfile(selection, firstPuppy: false)
+    }
+
+    private func applyDogProfile(_ selection: PuppySetup.Selection, firstPuppy: Bool) {
+        var dog = pet
         let name = Self.cleanedPetName(selection.name)
-        if !name.isEmpty { puppy.name = name }
-        puppy.chosenBreed = selection.breed.rawValue
-        puppy.dogGender = selection.gender
-        puppy.chosenDogLook = selection.look
-        puppy.needsBreedChoice = false
-        saveAndShowDog(puppy, roster: roster, message: "Meet \(puppy.name)!")
+        if !name.isEmpty { dog.name = name }
+        dog.chosenBreed = selection.breed.rawValue
+        dog.dogGender = selection.gender
+        dog.chosenDogLook = selection.look
+        dog.needsBreedChoice = false
+        saveAndShowDog(dog, roster: roster, message: firstPuppy ? "Meet \(dog.name)!" : "Saved \(dog.name)’s details.",
+                       resetDesktop: firstPuppy || dog.breed != pet.breed)
     }
 
     private var otherDogNames: [String] { roster.otherDogs.map(\.pet.name) }
 
     func chooseNewPuppy() {
         guard canManageDogs else { return }
-        let setup = PuppySetup(defaultBreed: pet.breed, namesInUse: otherDogNames + [pet.name])
+        let setup = PuppySetup(.adoption(pet.breed), namesInUse: otherDogNames + [pet.name])
         guard let selection = setup.run() else { return }
         adoptPuppy(breed: selection.breed, name: selection.name, gender: selection.gender, look: selection.look)
     }
@@ -898,7 +911,8 @@ extension Controller {
         saveAndShowDog(restored, roster: roster, message: "\(restored.name)’s growth was restored.")
     }
 
-    private func saveAndShowDog(_ dog: Pet, roster updatedRoster: DogRoster, message: String) {
+    private func saveAndShowDog(_ dog: Pet, roster updatedRoster: DogRoster, message: String,
+                                resetDesktop: Bool = true) {
         do {
             try disk.save(DogSave(pet: dog, social: social, roster: updatedRoster), DogSave.fileName)
         } catch {
@@ -908,10 +922,12 @@ extension Controller {
         pet = dog
         roster = updatedRoster
         saveProblem = nil
-        clearReward()
-        desktop.clearVisit()
-        desktop.update(with: pet, moveToPerch: true)
-        showingFriends = false
+        if resetDesktop {
+            clearReward()
+            desktop.clearVisit()
+            showingFriends = false
+        }
+        desktop.update(with: pet, moveToPerch: resetDesktop)
         note = message
         Task { await refresh() }
     }
