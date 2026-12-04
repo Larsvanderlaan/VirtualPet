@@ -101,7 +101,7 @@ enum DrinkingArt {
 
     static func lowering(_ standing: CGImage, from start: CGPoint, to lowered: CGImage, from end: CGPoint,
                          mouthRow: CGFloat, mouthX: CGFloat? = nil, amount: CGFloat,
-                         keepsStandingBody: Bool = false) -> CGImage? {
+                         plantsPaws: Bool = false) -> CGImage? {
         let size = DogSprites.tile
         let bounds = CGRect(x: 0, y: 0, width: size, height: size)
         let color = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
@@ -124,13 +124,13 @@ enum DrinkingArt {
         }
         // Interpolate the outlines before coloring them. Cross-fading alpha draws
         // both sets of paws and ears when two poses have different silhouettes.
-        let morphing = amount < 1 || keepsStandingBody
+        let morphing = amount < 1
         let uprightOutline = morphing ? outline(of: up, size: size) : []
         let dippedOutline = morphing ? outline(of: down, size: size) : []
         for x in 0..<size {
             let blend = weight(at: x)
-            // Keep the planted stance while the toy reaches the mouth.
-            let poseMix = keepsStandingBody ? amount * blend : amount
+            let behindMuzzle = min(1, max(0, (mouth.x - CGFloat(x) - 22) / 23))
+            let plant = plantsPaws ? 2.4 * amount * (1 - amount) * behindMuzzle : 0
             let upX = CGFloat(x) - blend * (mouth.x - start.x)
             let downX = CGFloat(x) - blend * (mouth.x - end.x)
             let upShift = blend * (mouth.y - start.y)
@@ -149,6 +149,9 @@ enum DrinkingArt {
                     }
                     continue
                 }
+                // Hold the paws near their starting positions during the transition.
+                let nearPaws = min(1, max(0, (row - 164) / 12))
+                let poseMix = amount * (1 - plant * nearPaws)
                 let upDistance = from?.distance(uprightOutline) ?? -Float(size)
                 let downDistance = to?.distance(dippedOutline) ?? -Float(size)
                 let edge = CGFloat(upDistance) * (1 - poseMix) + CGFloat(downDistance) * poseMix
