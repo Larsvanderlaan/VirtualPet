@@ -21,15 +21,8 @@ jobs:
           /usr/bin/osacompile -o "$RUNNER_TEMP/Install-VirtualPet.scpt" install-virtualpet.applescript
           /usr/bin/osadecompile "$RUNNER_TEMP/Install-VirtualPet.scpt" > "$RUNNER_TEMP/installer.txt"
           /usr/bin/grep -Fq 'on startInstaller' "$RUNNER_TEMP/installer.txt"
-          python3 - "$RUNNER_TEMP/Install-VirtualPet.scpt" <<'PY'
-          from pathlib import Path
-          import base64, hashlib, sys
-          compiled = Path(sys.argv[1]).read_bytes()
-          print('COMPILED-SHA256:' + hashlib.sha256(compiled).hexdigest())
-          encoded = base64.b64encode(compiled).decode()
-          for index, offset in enumerate(range(0, len(encoded), 2048)):
-              print(f'COMPILED-SCPT:{index}:{encoded[offset:offset+2048]}')
-          PY
+          /usr/bin/osadecompile Install-VirtualPet.scpt > "$RUNNER_TEMP/checked-in-installer.txt"
+          /usr/bin/diff -u "$RUNNER_TEMP/installer.txt" "$RUNNER_TEMP/checked-in-installer.txt"
       - name: Exercise the background launch and archive installation
         shell: bash
         run: |
