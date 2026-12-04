@@ -776,6 +776,10 @@ final class Controller: ObservableObject {
         }
     }
 
+    private func recordVisitDog(_ dogID: UUID, for visitID: String) {
+        roster.visitDogs[visitID] = dogID
+    }
+
     func send(_ friend: Friend, trick: Trick?, dogID: UUID? = nil) async {
         guard friend.details?.breed != Breed.cat.rawValue, let relay = client else { return }
         await run {
@@ -788,7 +792,7 @@ final class Controller: ObservableObject {
                 $0.senderID == relay.account?.id && $0.recipientID == friend.id && $0.status == "pending"
             }) {
                 if self.roster.dog(id: dog.id, active: self.pet) != nil {
-                    self.roster.visitDogs[visit.id] = dog.id
+                    self.recordVisitDog(dog.id, for: visit.id)
                 } else {
                     var deletedVisits = self.roster.deletedDogVisitIDs ?? []
                     deletedVisits.insert(visit.id)
@@ -829,7 +833,7 @@ final class Controller: ObservableObject {
                 self.network = "Choose Wake up before welcoming \(active.senderName)."
                 return
             }
-            self.roster.visitDogs[active.id] = homeID
+            self.recordVisitDog(homeID, for: active.id)
             self.playing = active
             self.selectedActivity = nil
             self.chosenVisitScene = nil
@@ -978,7 +982,9 @@ final class Controller: ObservableObject {
                 pendingVisitEnds.removeAll { $0.id == ending.id && $0.belongs(to: relay) }
                 persistPendingVisits()
                 if let scene = ending.scene { social.remember(scene, with: ending.friendID) }
-                if roster.dog(id: ending.dogID, active: pet) != nil { roster.visitDogs[ending.id] = ending.dogID }
+                if roster.dog(id: ending.dogID, active: pet) != nil {
+                    recordVisitDog(ending.dogID, for: ending.id)
+                }
                 apply(updated, persist: true)
                 network = "Postcard sent for \(ending.friendName)’s visit."
             } catch let failure as RelayFailure where failure.status == 404 || failure.status == 409 {
