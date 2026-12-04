@@ -1447,6 +1447,27 @@ struct CarePanel: View {
                 }
             }
             .disabled(!app.canChooseDisplay)
+            Menu("iPhone Sync") {
+                if app.companionConnected {
+                    Button("Copy Device Link Code…") { Task { await app.copyCompanionLink() } }
+                    Button("Open Pawalong Website") { app.openCompanionWebsite() }
+                    Button("Sync Now") { Task { await app.syncCompanion() } }
+                    if app.companionNeedsReconnect {
+                        Button("Reconnect iPhone Sync…") { Task { await app.reconnectCompanion() } }
+                        Button("Keep Dogs on This Mac…") { app.keepCompanionDogsLocal() }
+                    }
+                    if app.hasCompanionRecoveryCode {
+                        Button("Get Recovery Code…") { app.copyCompanionRecoveryCode() }
+                    }
+                    Divider()
+                    Button("Disconnect This Mac") { Task { await app.disconnectCompanion() } }
+                } else {
+                    Button("Enable Sync…") { Task { await app.configureCompanion(create: true) } }
+                    Button("Connect Existing Account…") { Task { await app.configureCompanion(create: false) } }
+                }
+                if !app.companionStatus.isEmpty { Text(app.companionStatus) }
+            }
+            .disabled(app.companionBusy)
             Menu("Friends Settings") {
                 Button("Relay Address…") { app.configureFriendsRelay() }
                     .disabled(app.busy)

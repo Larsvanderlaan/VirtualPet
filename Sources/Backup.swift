@@ -13,6 +13,7 @@ struct DogSave: Codable {
     let pet: Pet
     let social: SocialSettings
     var roster: DogRoster? = nil
+    var companion: CompanionJournal? = nil
 }
 
 struct SavedDog: Codable, Identifiable {

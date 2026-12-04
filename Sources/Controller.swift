@@ -44,6 +44,14 @@ final class Controller: ObservableObject {
     @Published var inviteText = ""
     @Published private(set) var relayBackupBusy = false
     @Published private(set) var relayBackupStatus = ""
+    @Published private(set) var companionStatus = ""
+    @Published private(set) var companionBusy = false
+    @Published private(set) var companionNeedsReconnect = false
+    @Published private var companionCredentials: CompanionCredentials?
+    private var companionJournal: CompanionJournal?
+    private var companionSyncing = false
+    private var companionScheduled: Task<Void, Never>?
+    private var companionPoll: Timer?
     @Published private(set) var recoveryRequired = false
     private(set) var shouldOfferFirstPuppySetup = false
     @Published private(set) var soloPlay: SoloPlay?
@@ -192,6 +200,7 @@ final class Controller: ObservableObject {
             pet = current.pet
             social = current.social
             if let savedRoster = current.roster { roster = savedRoster }
+            companionJournal = current.companion
             social.normalizeRelayAddresses()
         } catch {
             pet = Pet()
@@ -202,6 +211,15 @@ final class Controller: ObservableObject {
         pet.assignSpecialtyIfNeeded()
         pendingVisitEnds = (try? disk.read([PendingVisitEnd].self, Self.pendingVisitsFile)) ?? []
         if let saved = try? disk.read(Date.self, Self.focusFile), saved > .now { focusUntil = saved }
+        do {
+            if let stored = try disk.read(CompanionCredentials.self, CompanionCredentials.fileName) {
+                _ = try CompanionAPI.address(stored.origin.absoluteString, allowLoopbackHTTP: Self.allowsLocalCompanion)
+                companionCredentials = stored
+                companionStatus = "Connected to iPhone sync."
+            }
+        } catch {
+            companionStatus = "Could not open iPhone sync on this Mac."
+        }
     }
 
     func launch(openMenu: @escaping () -> Void) {
@@ -233,7 +251,11 @@ final class Controller: ObservableObject {
                 await self?.refresh()
             }
         }
+        companionPoll = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in await self?.syncCompanion() }
+        }
         Task { await refresh() }
+        Task { await syncCompanion() }
     }
 
     func displayChanged() {
@@ -302,8 +324,9 @@ final class Controller: ObservableObject {
         }
         desktop.comeHome()
         if isQuiet { wakeDog() }
-        pet.feed()
-        save()
+        let mealTime = Date()
+        pet.feed(at: mealTime)
+        save(companionAction: CompanionOperation(kind: .feed, dogID: roster.activeID, at: mealTime))
         desktop.serveMeal()
         note = "Dinner is ready for \(pet.name)."
     }
@@ -1050,7 +1073,7 @@ final class Controller: ObservableObject {
                 .request("profiles", ["name": pet.name, "dogID": roster.activeID.uuidString])
             if !replaceAccount {
                 configuration.ownerName = social.ownerName
-                try disk.save(DogSave(pet: pet, social: configuration, roster: roster), DogSave.fileName)
+                try writeLocalDogSave(pet: pet, social: configuration, roster: roster)
                 social = configuration
             }
         }
@@ -1091,7 +1114,7 @@ final class Controller: ObservableObject {
         }
         configuration.selected = address
         configuration.ownerName = social.ownerName
-        try disk.save(DogSave(pet: pet, social: configuration, roster: roster), DogSave.fileName)
+        try writeLocalDogSave(pet: pet, social: configuration, roster: roster)
         social = configuration
         relayBackupStatus = ""
         relayNeedsReconnect = nil
@@ -1148,10 +1171,10 @@ final class Controller: ObservableObject {
 
     func retrySave() { save() }
 
-    private func save() {
+    private func save(companionAction: CompanionOperation? = nil) {
         guard !recoveryRequired else { return }
         do {
-            try disk.save(DogSave(pet: pet, social: social, roster: roster), DogSave.fileName)
+            try writeLocalDogSave(pet: pet, social: social, roster: roster, companionAction: companionAction)
             saveProblem = nil
         } catch {
             saveProblem = "Could not save your pet. \(error.localizedDescription)"
@@ -1189,6 +1212,357 @@ final class Controller: ObservableObject {
             cue(.come)
         }
         clickAction?()
+    }
+}
+
+extension Controller {
+    private struct CompanionLinkConflict: LocalizedError {
+        let dogs: [String]
+        var errorDescription: String? {
+            let names = dogs.prefix(4).joined(separator: ", ") + (dogs.count > 4 ? ", and more" : "")
+            return "The cloud save differs for \(names). This Mac’s dogs and progress are still saved locally."
+        }
+    }
+
+    var companionConnected: Bool { companionCredentials != nil }
+    var hasCompanionRecoveryCode: Bool { companionCredentials?.recoveryCode != nil }
+
+    private static var allowsLocalCompanion: Bool {
+        ProcessInfo.processInfo.environment["VIRTUALPET_SYNC_ALLOW_HTTP_LOOPBACK"] == "1"
+    }
+
+    private var configuredCompanionAddress: String {
+        ProcessInfo.processInfo.environment["VIRTUALPET_SYNC_URL"]
+            ?? Bundle.main.object(forInfoDictionaryKey: "VirtualPetSyncURL") as? String ?? ""
+    }
+
+    func configureCompanion(create: Bool) async {
+        guard !companionConnected, !companionBusy, !recoveryRequired else { return }
+        let alert = NSAlert()
+        alert.messageText = create ? "Set up iPhone Sync" : "Connect to an existing account"
+        alert.informativeText = create
+            ? "Use the Pawalong website address. Your dogs and their history will be copied to your account and backed up on this Mac."
+            : "Enter the Pawalong website address and your device link code or account recovery code. This Mac will check for conflicting saves before linking. Changes made here since disconnecting will sync when you reconnect to the same account."
+        let address = NSTextField(string: configuredCompanionAddress)
+        address.placeholderString = "https://your-pawalong.example"
+        address.setAccessibilityLabel("Pawalong website address")
+        let code = NSSecureTextField(string: "")
+        code.placeholderString = "Device link code or recovery code"
+        code.setAccessibilityLabel("Device link code or recovery code")
+        let fields = NSStackView(views: create ? [address] : [address, code])
+        fields.orientation = .vertical
+        fields.distribution = .fillEqually
+        fields.alignment = .leading
+        fields.spacing = 6
+        fields.frame.size = NSSize(width: 290, height: create ? 25 : 56)
+        for field in fields.arrangedSubviews { field.widthAnchor.constraint(equalToConstant: 290).isActive = true }
+        alert.accessoryView = fields
+        alert.window.initialFirstResponder = address
+        alert.addButton(withTitle: "Connect")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        companionBusy = true
+        defer { companionBusy = false }
+        do {
+            let origin = try CompanionAPI.address(address.stringValue, allowLoopbackHTTP: Self.allowsLocalCompanion)
+            let api = CompanionAPI(origin: origin)
+            let account: CompanionAPI.Account
+            var recovery: String?
+            if create {
+                account = try await api.createAccount()
+                recovery = account.recoveryCode
+            } else {
+                let entered = code.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !entered.isEmpty else { throw CompanionAPI.Failure(message: "Enter a device link or recovery code.") }
+                if entered.hasPrefix("vpr_") {
+                    account = try await api.recover(entered)
+                    recovery = entered
+                } else {
+                    account = try await api.redeem(entered)
+                }
+            }
+            let remote = CompanionAPI(origin: origin, token: account.token)
+            do {
+                var accountID = account.accountID
+                var remembered: CompanionJournal?
+                if !create {
+                    let cloud = try await remote.sync([], accountID: accountID)
+                    guard let verifiedID = cloud.accountID else {
+                        throw CompanionAPI.Failure(message: "This sync service could not verify the account. Update the service and try again.")
+                    }
+                    accountID = verifiedID
+                    remembered = companionJournal.flatMap { $0.accountID == verifiedID && $0.origin == origin ? $0 : nil }
+                    try checkCompanionLink(with: cloud, remembered: remembered)
+                }
+                let backup = "before-iphone-sync-\(UUID().uuidString).\(DogBackup.fileExtension)"
+                try disk.save(DogBackup(pet: pet, social: social, roster: roster), backup)
+                let credentials = CompanionCredentials(id: remembered?.sessionID ?? UUID(), origin: origin,
+                                                       token: account.token, recoveryCode: recovery,
+                                                       ownsInitialUpload: create, accountID: accountID)
+                try disk.save(credentials, CompanionCredentials.fileName, preservingPreviousSave: false)
+                companionCredentials = credentials
+            } catch {
+                try? await remote.revoke(accountID: account.accountID)
+                throw error
+            }
+            companionStatus = "Connecting iPhone sync…"
+            save()
+            await syncCompanion()
+            if create, let recovery { showCompanionRecoveryCode(recovery) }
+        } catch let conflict as CompanionLinkConflict {
+            showCompanionLinkConflict(conflict)
+        } catch {
+            companionStatus = "Could not connect iPhone sync. \(error.localizedDescription)"
+        }
+    }
+
+    private func checkCompanionLink(with cloud: CompanionSnapshot, remembered: CompanionJournal?) throws {
+        let local = try CompanionSnapshot(pet: pet, social: social, roster: roster)
+        let conflicts = local.linkConflicts(with: cloud, remembered: remembered)
+        guard conflicts.isEmpty else {
+            throw CompanionLinkConflict(dogs: conflicts.compactMap { $0.pet["name"]?.text })
+        }
+    }
+
+    private func showCompanionLinkConflict(_ conflict: CompanionLinkConflict) {
+        companionStatus = "Link canceled. Your current dogs stay on this Mac."
+        let alert = NSAlert()
+        alert.messageText = "Keep your local save?"
+        alert.informativeText = conflict.localizedDescription + " You can export a backup or use a different sync account."
+        alert.addButton(withTitle: "Keep Dogs on This Mac")
+        alert.addButton(withTitle: "Save a Backup…")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertSecondButtonReturn { saveDogBackup() }
+    }
+
+    func reconnectCompanion() async {
+        guard let credentials = companionCredentials, !companionBusy else { return }
+        guard let accountID = companionJournal?.accountID ?? credentials.accountID else {
+            companionStatus = "This Mac could not verify its original account. Your local save is intact."
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Reconnect iPhone Sync"
+        alert.informativeText = "In Pawalong on your iPhone, create a fresh device link code. You can also enter your saved recovery code. Your saved changes will sync after reconnecting to the same account."
+        let code = NSSecureTextField(string: "")
+        code.placeholderString = "Device link code or recovery code"
+        code.setAccessibilityLabel("Device link code or recovery code")
+        code.frame = NSRect(x: 0, y: 0, width: 290, height: 25)
+        alert.accessoryView = code
+        alert.window.initialFirstResponder = code
+        alert.addButton(withTitle: "Reconnect")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let entered = code.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !entered.isEmpty else { return }
+        companionBusy = true
+        defer { companionBusy = false }
+        do {
+            let api = CompanionAPI(origin: credentials.origin)
+            let usingRecovery = entered.hasPrefix("vpr_")
+            let account = try await (usingRecovery ? api.recover(entered, accountID: accountID)
+                                                   : api.redeem(entered, accountID: accountID))
+            let replacement = CompanionAPI(origin: credentials.origin, token: account.token)
+            do {
+                let verified = try await replacement.sync([], accountID: accountID)
+                guard verified.accountID == accountID else {
+                    throw CompanionAPI.Failure(message: "This code belongs to a different Pawalong account.")
+                }
+                try checkCompanionLink(with: verified, remembered: companionJournal)
+                let refreshed = CompanionCredentials(id: credentials.id, origin: credentials.origin, token: account.token,
+                                                     recoveryCode: usingRecovery ? entered : credentials.recoveryCode,
+                                                     ownsInitialUpload: credentials.ownsInitialUpload, accountID: accountID)
+                try disk.save(refreshed, CompanionCredentials.fileName, preservingPreviousSave: false)
+                companionCredentials = refreshed
+                companionNeedsReconnect = false
+                companionStatus = "Connected to iPhone sync."
+            } catch {
+                try? await replacement.revoke(accountID: account.accountID)
+                throw error
+            }
+            await syncCompanion()
+        } catch let conflict as CompanionLinkConflict {
+            showCompanionLinkConflict(conflict)
+        } catch {
+            companionStatus = "Could not reconnect iPhone sync. \(error.localizedDescription)"
+        }
+    }
+
+    func copyCompanionRecoveryCode() {
+        if let recovery = companionCredentials?.recoveryCode { showCompanionRecoveryCode(recovery) }
+    }
+
+    private func showCompanionRecoveryCode(_ code: String) {
+        let alert = NSAlert()
+        alert.messageText = "Save your Pawalong recovery code"
+        alert.informativeText = "Save this code somewhere private. It signs in to your account if you lose access to your linked devices."
+        alert.addButton(withTitle: "Copy Recovery Code")
+        alert.addButton(withTitle: "Done")
+        if alert.runModal() == .alertFirstButtonReturn { copyCompanionCode(code) }
+    }
+
+    func copyCompanionLink() async {
+        guard let credentials = companionCredentials, !companionBusy else { return }
+        companionBusy = true
+        defer { companionBusy = false }
+        await syncCompanion()
+        guard companionJournal?.pending.isEmpty == true else {
+            companionStatus = "Finish syncing your Mac’s changes before linking another device."
+            return
+        }
+        do {
+            let link = try await CompanionAPI(origin: credentials.origin, token: credentials.token)
+                .createLink(accountID: credentials.accountID ?? companionJournal?.accountID)
+            copyCompanionCode(link.code)
+            let alert = NSAlert()
+            alert.messageText = "Device link code copied"
+            alert.informativeText = "Open \(credentials.origin.absoluteString) on your iPhone and paste the code into Link a device. The code expires shortly and works once."
+            alert.addButton(withTitle: "Done")
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        } catch {
+            companionStatus = "Could not make a link code. \(error.localizedDescription)"
+        }
+    }
+
+    private func copyCompanionCode(_ code: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(code, forType: .string)
+    }
+
+    func openCompanionWebsite() {
+        if let origin = companionCredentials?.origin { NSWorkspace.shared.open(origin) }
+    }
+
+    func disconnectCompanion() async {
+        guard let credentials = companionCredentials, !companionBusy else { return }
+        companionBusy = true
+        defer { companionBusy = false }
+        await syncCompanion()
+        guard companionJournal?.pending.isEmpty != false else {
+            companionStatus = "Your changes are saved on this Mac. Sync them before disconnecting."
+            return
+        }
+        do {
+            do {
+                try await CompanionAPI(origin: credentials.origin, token: credentials.token)
+                    .revoke(accountID: credentials.accountID ?? companionJournal?.accountID)
+            }
+            catch let error as CompanionAPI.Failure where error.status == 401 { }
+            try FileManager.default.removeItem(at: disk.root.appendingPathComponent(CompanionCredentials.fileName))
+            companionCredentials = nil
+            companionNeedsReconnect = false
+            companionStatus = "iPhone sync is disconnected. Your dogs are saved on this Mac."
+            save()
+        } catch {
+            companionStatus = "Could not disconnect iPhone sync. \(error.localizedDescription)"
+        }
+    }
+
+    func keepCompanionDogsLocal() {
+        guard companionNeedsReconnect, companionConnected, !companionBusy, !recoveryRequired else { return }
+        let alert = NSAlert()
+        alert.messageText = "Keep your dogs on this Mac?"
+        alert.informativeText = "Your dogs and their latest progress stay on this Mac. This removes the expired connection. You can enable sync again when you’re ready."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Keep Dogs on This Mac")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        do {
+            try disk.save(DogSave(pet: pet, social: social, roster: roster, companion: companionJournal), DogSave.fileName)
+            try FileManager.default.removeItem(at: disk.root.appendingPathComponent(CompanionCredentials.fileName))
+            companionCredentials = nil
+            companionNeedsReconnect = false
+            saveProblem = nil
+            companionStatus = "Your dogs are saved on this Mac."
+        } catch {
+            companionStatus = "Could not disconnect iPhone sync. \(error.localizedDescription)"
+        }
+    }
+
+    private func writeLocalDogSave(pet: Pet, social: SocialSettings, roster: DogRoster,
+                                   companionAction: CompanionOperation? = nil) throws {
+        var state = DogSave(pet: pet, social: social, roster: roster)
+        if let credentials = companionCredentials {
+            let existing = companionJournal.flatMap { $0.sessionID == credentials.id ? $0 : nil }
+            var journal = existing ?? CompanionJournal(sessionID: credentials.id, accountID: credentials.accountID)
+            journal.origin = credentials.origin
+            let snapshot = try CompanionSnapshot(pet: pet, social: social, roster: roster)
+            try journal.record(snapshot, action: companionAction,
+                               includeProfile: existing != nil || credentials.ownsInitialUpload)
+            state.companion = journal
+        } else {
+            // Keep the last linked base so a later reconnect can distinguish local edits from stale values.
+            state.companion = companionJournal
+        }
+        try disk.save(state, DogSave.fileName)
+        companionJournal = state.companion
+        scheduleCompanionSync()
+    }
+
+    private func scheduleCompanionSync() {
+        guard companionCredentials != nil, companionScheduled == nil, companionJournal?.pending.isEmpty == false else { return }
+        companionScheduled = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.companionScheduled = nil
+            await self.syncCompanion()
+        }
+    }
+
+    func syncCompanion() async {
+        guard let credentials = companionCredentials, let starting = companionJournal,
+              starting.sessionID == credentials.id, !companionSyncing, !recoveryRequired,
+              !companionNeedsReconnect, saveProblem == nil else { return }
+        companionSyncing = true
+        defer { companionSyncing = false }
+        let sent = Array(starting.pending.prefix(20))
+        do {
+            let latest = try await CompanionAPI(origin: credentials.origin, token: credentials.token)
+                .sync(sent, accountID: starting.accountID ?? credentials.accountID)
+            guard companionCredentials == credentials, var journal = companionJournal,
+                  journal.sessionID == credentials.id, !isInVisit, puppySetup == nil, saveProblem == nil else { return }
+            if sent.isEmpty && journal.serverRevision == latest.revision {
+                companionStatus = journal.pending.isEmpty ? "Synced with your linked devices." : "Sending saved changes…"
+                return
+            }
+            let current = DogSave(pet: pet, social: social, roster: roster)
+            if latest.deletedDogIDs?.isEmpty == false {
+                try checkCompanionLink(with: latest, remembered: journal)
+            }
+            let remote = try journal.acknowledge(sent, latest: latest)
+            var merged = try remote.mergedSave(current)
+            guard let mergedRoster = merged.roster else { return }
+            journal.setBaseline(try CompanionSnapshot(pet: merged.pet, social: merged.social, roster: mergedRoster))
+            merged.companion = journal
+            try disk.save(merged, DogSave.fileName)
+            let changedDog = roster.activeID != mergedRoster.activeID
+            let changedBreed = pet.breed != merged.pet.breed
+            let nowQuiet = !pet.quiet && merged.pet.quiet
+            pet = merged.pet
+            roster = mergedRoster
+            social = merged.social
+            companionJournal = journal
+            companionStatus = journal.pending.isEmpty ? "Synced with your linked devices." : "Sending saved changes…"
+            if nowQuiet { prepareForQuiet() }
+            if changedDog || changedBreed { clearReward() }
+            desktop.update(with: desktopPet, moveToPerch: changedDog || changedBreed)
+            scheduleCompanionSync()
+        } catch let conflict as CompanionLinkConflict {
+            companionNeedsReconnect = true
+            companionStatus = "Sync paused. \(conflict.localizedDescription) Choose Keep Dogs on This Mac to continue locally."
+        } catch {
+            if companionCredentials == credentials {
+                if let status = (error as? CompanionAPI.Failure)?.status, status == 401 || status == 409 {
+                    companionNeedsReconnect = true
+                    companionStatus = "Reconnect iPhone Sync. Your changes are saved on this Mac."
+                } else {
+                    companionStatus = "Sync paused. Your dogs are saved on this Mac. \(error.localizedDescription)"
+                }
+            }
+        }
     }
 }
 
@@ -1356,6 +1730,7 @@ extension Controller {
         let duplicate = dogs.contains { $0.id != id && $0.pet.name == dog.name && $0.pet.breed == dog.breed }
         let label = duplicate ? "\(dog.breed.name) · \(dog.age) · \(id.uuidString.suffix(4))" : "\(dog.breed.name) · \(dog.age)"
         alert.informativeText = "\(label)\nThis removes \(dog.name)’s profile and progress from your current save."
+        if companionConnected { alert.informativeText += " This deletes the dog on your linked devices, too." }
         if roster.memories?.contains(where: { $0.homeID == id || $0.guestID == id }) == true {
             alert.informativeText += " Shared scrapbook entries with \(dog.name) will also be removed."
         }
@@ -1398,7 +1773,7 @@ extension Controller {
     private func saveAndShowDog(_ dog: Pet, roster updatedRoster: DogRoster, message: String,
                                 resetDesktop: Bool = true) -> Bool {
         do {
-            try disk.save(DogSave(pet: dog, social: social, roster: updatedRoster), DogSave.fileName)
+            try writeLocalDogSave(pet: dog, social: social, roster: updatedRoster)
         } catch {
             reportBackupError(error)
             return false
@@ -1529,6 +1904,9 @@ extension Controller {
     }
 
     private func installRestoredSave(_ backup: DogBackup) throws {
+        guard !companionConnected || recoveryRequired else {
+            throw CompanionAPI.Failure(message: "Disconnect iPhone Sync before restoring a local backup.")
+        }
         guard !busy, !relayBackupBusy, !tossBusy else {
             throw RelayFailure(error: "A playdate, backup, or relay change is syncing. Try restoring again in a moment.")
         }
@@ -1541,6 +1919,15 @@ extension Controller {
         if backup.roster == nil { restoredRoster.adoptRestoredIdentity(replacing: pet, with: restored) }
         let state = DogSave(pet: restored, social: configuration, roster: restoredRoster)
         if recoveryRequired {
+            if companionConnected {
+                // Preserve account access privately while keeping a recovered save local until the owner reconnects.
+                let session = disk.root.appendingPathComponent(CompanionCredentials.fileName)
+                let archived = disk.root.appendingPathComponent("before-recovery-sync-\(UUID().uuidString).json")
+                try FileManager.default.moveItem(at: session, to: archived)
+                companionCredentials = nil
+                companionJournal = nil
+                companionNeedsReconnect = false
+            }
             try disk.recoverDogSave(state)
         } else {
             try disk.save(DogBackup(pet: pet, social: social, roster: roster), previousBackup.lastPathComponent)
@@ -1554,6 +1941,7 @@ extension Controller {
         pet = restored
         roster = restoredRoster
         social = configuration
+        companionJournal = nil
         recoveryRequired = false
         relayBackupStatus = ""
         relayNeedsReconnect = nil

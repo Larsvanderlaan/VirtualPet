@@ -4,3 +4,5 @@ data/
 .DS_Store
 .env*
 Relay/wrangler.jsonc
+Sync/wrangler.jsonc
+.wrangler/
