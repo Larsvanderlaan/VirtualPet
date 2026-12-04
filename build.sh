@@ -2,7 +2,7 @@
 set -euo pipefail
 
 project="$(cd "$(dirname "$0")" && pwd)"
-destination="${1:-$project/build/VirtualPet.app}"
+destination="${1:-$project/build/Pawalong.app}"
 architecture="$(uname -m)"
 if [[ "${2:-}" == "--universal" ]]; then
     architectures=(arm64 x86_64)
@@ -12,12 +12,14 @@ fi
 
 build="$(mktemp -d "${TMPDIR:-/tmp}/virtualpet-build.XXXXXXXX")"
 trap 'rm -rf "$build"' EXIT
-app="$build/VirtualPet.app"
+app="$build/Pawalong.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$project/Info.plist" "$app/Contents/Info.plist"
 cp -R "$project/Resources/PetSprites" "$app/Contents/Resources/"
 cp -R "$project/Resources/Beds" "$app/Contents/Resources/"
 cp -R "$project/Resources/Sounds" "$app/Contents/Resources/"
+/usr/bin/sips -z 512 512 -s format icns "$project/Resources/Brand/Pawalong.png" \
+    --out "$app/Contents/Resources/Pawalong.icns" >/dev/null
 plist="$app/Contents/Info.plist"
 updater=()
 sparkle="${VIRTUALPET_SPARKLE_DIR:-}"
@@ -127,9 +129,6 @@ else
     cp "${executables[0]}" "$app/Contents/MacOS/VirtualPet"
 fi
 
-"$app/Contents/MacOS/VirtualPet" --art "$build/Puppy.png"
-/usr/bin/sips -s format icns "$build/Puppy.png" \
-    --out "$app/Contents/Resources/Puppy.icns" >/dev/null
 if [[ -n "$developer_id" ]]; then
     signing=(--force --sign "$developer_id" --timestamp --options runtime)
     if [[ -n "$sparkle" ]]; then

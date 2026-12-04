@@ -9,8 +9,8 @@ profile="${VIRTUALPET_NOTARY_PROFILE:?Set VIRTUALPET_NOTARY_PROFILE to your nota
 staging="$(mktemp -d "${TMPDIR:-/tmp}/virtualpet-notary.XXXXXXXX")"
 trap 'rm -rf "$staging"' EXIT
 version="$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$project/Info.plist")"
-archive="VirtualPet-$version.zip"
-app="$staging/VirtualPet.app"
+archive="Pawalong-$version.zip"
+app="$staging/Pawalong.app"
 
 "$project/build.sh" "$app" --universal
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$staging/submission.zip"
@@ -30,7 +30,7 @@ xcrun stapler staple "$app"
 
 # Assess the copy recipients will actually extract from the release ZIP.
 /usr/bin/ditto -x -k "$staging/$archive" "$staging/verify"
-verified="$staging/verify/VirtualPet.app"
+verified="$staging/verify/Pawalong.app"
 xcrun stapler validate "$verified"
 /usr/bin/codesign --verify --deep --strict "$verified"
 if [[ -x /usr/bin/syspolicy_check ]]; then

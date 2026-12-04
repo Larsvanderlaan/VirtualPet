@@ -1,18 +1,20 @@
-# VirtualPet
+# Pawalong
+
+<img src="Resources/Brand/Pawalong.png" alt="" width="112">
 
 Raise a dog on your Mac desktop. Feed them, play together, pick out a bed, and send them to visit friends.
 
-[Install](#install-on-your-mac) · [Update](#update-virtualpet) · [Add friends](#add-friends)
+[Install](#install-on-your-mac) · [Update](#update-pawalong) · [Add friends](#add-friends)
 
 ## Install on your Mac
 
-VirtualPet is free and runs on macOS 13 or later on Apple silicon or Intel.
+Pawalong is free and runs on macOS 13 or later on Apple silicon or Intel.
 
 **Install without Terminal**
 
-1. [Download Install-VirtualPet.scpt](https://github.com/Larsvanderlaan/VirtualPet/raw/refs/heads/main/Install-VirtualPet.scpt) and double-click it in Finder.
+1. [Download the Pawalong installer](https://github.com/Larsvanderlaan/VirtualPet/raw/refs/heads/main/Install-VirtualPet.scpt) and double-click it in Finder.
 2. Click **Run ▶** in Script Editor, then click **Install**. If Apple asks to install its free Command Line Tools, let that finish, then click **Run** again.
-3. When the installer finishes, click **Open VirtualPet**. Click the paw in the menu bar to see your pet.
+3. When the installer finishes, click **Open Pawalong**. Click the paw in the menu bar to see your pet.
 
 The installer window shows which step is running. The download and build can take several minutes, and you can close Script Editor after clicking **Install**.
 
@@ -21,9 +23,9 @@ The installer window shows which step is running. The download and build can tak
 1. [Download the latest source ZIP](https://github.com/Larsvanderlaan/VirtualPet/archive/refs/heads/main.zip) and unzip it.
 2. Open **Terminal**. Type `bash` followed by a space, drag **install-virtualpet.sh** from the unzipped folder into Terminal, and press **Return**.
 3. If your Mac asks you to install Apple's free Command Line Tools, let the installation finish, then repeat step 2.
-4. When Finder reveals **VirtualPet.app**, open it and click the paw in the menu bar.
+4. When Finder reveals **Pawalong.app**, open it and click the paw in the menu bar.
 
-The installer puts VirtualPet in your personal Applications folder (`~/Applications`).
+The installer puts Pawalong in your personal Applications folder (`~/Applications`).
 
 ### Verify your source download
 
@@ -39,17 +41,17 @@ gh attestation verify VirtualPet-source.zip --repo Larsvanderlaan/VirtualPet \
 
 After verification passes, unzip `VirtualPet-source.zip` and run `bash install-virtualpet.sh` from the extracted **VirtualPet** folder. This builds the verified source on your Mac. GitHub's attestation identifies the source commit and checks the ZIP for changes. The app still uses local code signing, and the archive verification does not scan for malware.
 
-## Update VirtualPet
+## Update Pawalong
 
 - **If your menu has Check for Updates…**, open the paw menu, click the **Settings** gear, and choose **Check for Updates…**.
-- **If you used Script Editor**, choose **Settings → Quit VirtualPet**, then [download the current installer](https://github.com/Larsvanderlaan/VirtualPet/raw/refs/heads/main/Install-VirtualPet.scpt), open it, and click **Run → Install**.
-- **If you used Terminal**, choose **Settings → Quit VirtualPet**, grab a fresh [source ZIP](https://github.com/Larsvanderlaan/VirtualPet/archive/refs/heads/main.zip), and follow the Terminal installation steps again.
+- **If you used Script Editor**, quit the app from the paw menu, then [download the current installer](https://github.com/Larsvanderlaan/VirtualPet/raw/refs/heads/main/Install-VirtualPet.scpt), open it, and click **Run → Install**.
+- **If you used Terminal**, quit the app from the paw menu, grab a fresh [source ZIP](https://github.com/Larsvanderlaan/VirtualPet/archive/refs/heads/main.zip), and follow the Terminal installation steps again.
 
-Updating keeps all your dogs, progress, and friends. The installer replaces the app; your save stays in `~/Library/Application Support/VirtualPet`. The app also keeps a private local snapshot before a new build or day first changes an existing save.
+Updating keeps all your dogs, progress, and friends. The installer upgrades VirtualPet to Pawalong; your save stays in `~/Library/Application Support/VirtualPet`. The app also keeps a private local snapshot before a new build or day first changes an existing save.
 
 ## Add friends
 
-**Got an invite?** Open the link, or copy it and use **Paw menu → Friends → Add a friend → Paste → Add**. VirtualPet connects to the same relay as your friend.
+**Got an invite?** Open the link, or copy it and use **Paw menu → Friends → Add a friend → Paste → Add**. Pawalong connects to the same relay as your friend.
 
 **Sending an invite?** Open **Paw menu → Friends → Add a friend → Copy invite** and share the link. Anyone who joins can share their own invite from the same menu. Once two dogs are friends on the same relay, they can visit each other.
 
@@ -68,7 +70,7 @@ Updating keeps all your dogs, progress, and friends. The installer replaces the 
 ## Take care of your pet
 
 - Click the paw in your menu bar to open the panel. Click **×** in the top-right corner to hide it.
-- When you first launch VirtualPet, choose your puppy’s breed, name, gender, and look. Click **Shuffle** for another name or type your own. If you choose **Later**, you can finish setup any time from **Care → Set Up Puppy…**.
+- When you first launch Pawalong, choose your puppy’s breed, name, gender, and look. Click **Shuffle** for another name or type your own. If you choose **Later**, you can finish setup any time from **Care → Set Up Puppy…**.
 - To adopt again, choose **My Dogs → Adopt a Dog…**. Choose a puppy or an adult dog, preview their appearance, and enter a name or shuffle the suggestion. Switch dogs from **My Dogs**. Each dog has their own profile, personality, and progress. One dog appears on your desktop at a time.
 - Choose **My Dogs → a dog’s actions → Start playdate together** to invite another dog you’ve adopted. Use **Play** to pick fetch, tug, or a shared nap, then choose **End playdate**. Both dogs remember the playdate and get more familiar over time. This works offline.
 - As your dog gains experience, they grow from a puppy to a young dog and then an adult, with a different look at each stage.
@@ -89,11 +91,11 @@ Updating keeps all your dogs, progress, and friends. The installer replaces the 
 ## Back up and restore
 
 - **Settings → Backup → Open Automatic Backups…** opens up to 30 local snapshots, including snapshots from before updates. Restore one with **Restore from File…**. They include your relay accounts; keep these files private.
-- **Daily relay backups** asks once before uploading all your dogs, traits, training, and progress. When enabled, VirtualPet backs up once per UTC day while open and connected, and retries after an offline period. The relay keeps up to 30 snapshots and the menu shows the last successful backup. **Back Up to Relay Now** makes an extra snapshot.
+- **Daily relay backups** asks once before uploading all your dogs, traits, training, and progress. When enabled, Pawalong backs up once per UTC day while open and connected, and retries after an offline period. The relay keeps up to 30 snapshots and the menu shows the last successful backup. **Back Up to Relay Now** makes an extra snapshot.
 - **Restore from Relay…** lets you choose a dated snapshot and asks before replacing your dogs. Turning daily backups off queues deletion of your relay snapshots. Local saves remain on your Mac. Relay backups exclude account credentials and letters; the relay operator can read dog states. Copies already exported by the operator are separate.
 - If the relay backup controls are unavailable, the relay needs an update. Access to relay backups uses your existing relay account. Keep a backup file too, especially before moving to a new Mac.
 - **Settings → Backup → Save Backup File…** saves all your dogs and relay accounts. Choose **Restore from File…** and select the `.virtualpet` file to restore that collection and its saved relay accounts.
 - **Settings → Backup → Copy Restore Link** saves a portable copy of your active dog. Choose **Restore from Link…**, paste the link, and confirm to replace your active dog.
 - Use **Settings → Backup → Undo Last Restore…** to return to your previous save when the option is available.
 
-[Hosting, building, and releasing VirtualPet](docs/maintainers.md)
+[Hosting, building, and releasing Pawalong](docs/maintainers.md)

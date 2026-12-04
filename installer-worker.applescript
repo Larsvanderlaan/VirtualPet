@@ -14,7 +14,7 @@ on run arguments
 		set shouldInstall to my confirmInstallation(destinationFolder)
 	on error failure
 		my removePath(scratchFolder)
-		my showAlert("VirtualPet couldn’t start installing", failure, "Close", "", true)
+		my showAlert("Pawalong couldn’t start installing", failure, "Close", "", true)
 		return
 	end try
 	if not shouldInstall then
@@ -46,12 +46,12 @@ on confirmInstallation(destinationFolder)
 	set minimumSystem to {majorVersion:13, minorVersion:0, patchVersion:0}
 	set supportsSystem to (current application's NSProcessInfo's processInfo()'s isOperatingSystemAtLeastVersion:minimumSystem) as boolean
 	if not supportsSystem then
-		my showAlert("VirtualPet needs macOS 13 or later.", "", "Close", "", true)
+		my showAlert("Pawalong needs macOS 13 or later.", "", "Close", "", true)
 		return false
 	end if
 
 	if my commandStatus("/usr/bin/xcode-select", {"-p"}) is not 0 then
-		if my showAlert("Install Apple’s Command Line Tools", "VirtualPet needs these free Apple tools for setup. After Apple finishes, return here and click Run again.", "Install Apple Tools", "Cancel", false) then
+		if my showAlert("Install Apple’s Command Line Tools", "Pawalong needs these free Apple tools for setup. After Apple finishes, return here and click Run again.", "Install Apple Tools", "Cancel", false) then
 			if my commandStatus("/usr/bin/xcode-select", {"--install"}) is not 0 then
 				my showAlert("Check the Apple installer", "If the Apple installer is already open, let it finish and then click Run again.", "Close", "", true)
 			end if
@@ -60,16 +60,17 @@ on confirmInstallation(destinationFolder)
 	end if
 
 	set fileManager to current application's NSFileManager's defaultManager()
-	set appPath to destinationFolder & "/VirtualPet.app"
-	if (fileManager's fileExistsAtPath:appPath) as boolean then
+	set appPath to destinationFolder & "/Pawalong.app"
+	set legacyPath to destinationFolder & "/VirtualPet.app"
+	if ((fileManager's fileExistsAtPath:appPath) as boolean) or ((fileManager's fileExistsAtPath:legacyPath) as boolean) then
 		set checkCommand to "/usr/bin/pgrep -u \"$(/usr/bin/id -u)\" -x VirtualPet"
 		if my commandStatus("/bin/sh", {"-c", checkCommand}) is 0 then
-			my showAlert("Quit VirtualPet first", "Choose Settings → Quit VirtualPet from the paw menu, then return here and click Run again.", "Close", "", true)
+			my showAlert("Quit VirtualPet first", "Quit the app from the paw menu, then return here and click Run again.", "Close", "", true)
 			return false
 		end if
 	end if
 
-	return my showAlert("Install VirtualPet?", "The installer window shows the download and build. You can close Script Editor now.", "Install", "Cancel", false)
+	return my showAlert("Install Pawalong?", "The installer window shows the download and build. You can close Script Editor now.", "Install", "Cancel", false)
 end confirmInstallation
 
 on commandStatus(programPath, programArguments)
@@ -89,7 +90,7 @@ on installFromGitHub(sourceURL, destinationFolder, scratchFolder)
 	set archivePath to scratchFolder & "/VirtualPet.zip"
 	set logPath to scratchFolder & "/install.log"
 
-	my showProgress("Downloading VirtualPet…")
+	my showProgress("Downloading Pawalong…")
 	set downloadCommand to "/usr/bin/curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 180 --retry 2 --retry-max-time 30 --output " & quoted form of archivePath & " " & quoted form of sourceURL
 	try
 		my runStage(downloadCommand, logPath)
@@ -104,7 +105,7 @@ on installFromGitHub(sourceURL, destinationFolder, scratchFolder)
 		error "The download could not be opened. Click Try Again to download a fresh copy." & return & return & failure
 	end try
 
-	my showProgress("Building and installing VirtualPet…")
+	my showProgress("Building and installing Pawalong…")
 	set installCommand to "set -- " & quoted form of sourceFolder & "/VirtualPet-*" & linefeed
 	set installCommand to installCommand & "if [ \"$#\" -ne 1 ] || [ ! -f \"$1/install-virtualpet.sh\" ]; then "
 	set installCommand to installCommand & "printf '%s\\n' 'The GitHub download was incomplete.' >&2; exit 1; fi" & linefeed
@@ -112,10 +113,10 @@ on installFromGitHub(sourceURL, destinationFolder, scratchFolder)
 	try
 		my runStage(installCommand, logPath)
 	on error failure
-		if failure contains "Quit VirtualPet from the paw menu" then
-			error "Choose Settings → Quit VirtualPet from the paw menu, then click Try Again."
+		if failure contains "Quit the app from the paw menu" or failure contains "Quit VirtualPet from the paw menu" then
+			error "Quit the app from the paw menu, then click Try Again."
 		else if failure contains "already being installed" then
-			error "Another VirtualPet install is still running. Wait for it to finish before trying again."
+			error "Another Pawalong install is still running. Wait for it to finish before trying again."
 		end if
 		error "Check that Apple’s Command Line Tools are installed and this Mac has free disk space. Then click Try Again." & return & return & failure
 	end try
@@ -144,7 +145,7 @@ on showProgress(stageText)
 		my prepareApplication()
 		set windowFrame to current application's NSMakeRect(0, 0, 392, 122)
 		set installerWindow to current application's NSWindow's alloc()'s initWithContentRect:windowFrame styleMask:(current application's NSWindowStyleMaskTitled) backing:(current application's NSBackingStoreBuffered) defer:false
-		installerWindow's setTitle:"VirtualPet Installer"
+		installerWindow's setTitle:"Pawalong Installer"
 		installerWindow's setReleasedWhenClosed:false
 		installerWindow's |center|()
 		set contentView to installerWindow's contentView()
@@ -199,11 +200,11 @@ on prepareApplication()
 end prepareApplication
 
 on retryAfterFailure(failure)
-	return my showAlert("VirtualPet couldn’t finish installing", failure, "Try Again", "Close", true)
+	return my showAlert("Pawalong couldn’t finish installing", failure, "Try Again", "Close", true)
 end retryAfterFailure
 
 on showSuccess()
-	return my showAlert("VirtualPet is ready", "Click the paw in your Mac’s menu bar once VirtualPet opens.", "Open VirtualPet", "Done", false)
+	return my showAlert("Pawalong is ready", "Click the paw in your Mac’s menu bar once Pawalong opens.", "Open Pawalong", "Done", false)
 end showSuccess
 
 on showAlert(heading, details, firstButton, secondButton, isWarning)
@@ -219,10 +220,10 @@ on showAlert(heading, details, firstButton, secondButton, isWarning)
 end showAlert
 
 on openInstalledApp(destinationFolder)
-	set appURL to current application's NSURL's fileURLWithPath:(destinationFolder & "/VirtualPet.app")
+	set appURL to current application's NSURL's fileURLWithPath:(destinationFolder & "/Pawalong.app")
 	set workspace to current application's NSWorkspace's sharedWorkspace()
 	if not (workspace's openURL:appURL) as boolean then
-		my showAlert("VirtualPet is installed", "Open Finder, go to your home folder, then open Applications and double-click VirtualPet.", "Done", "", false)
+		my showAlert("Pawalong is installed", "Open Finder, go to your home folder, then open Applications and double-click Pawalong.", "Done", "", false)
 	end if
 end openInstalledApp
 

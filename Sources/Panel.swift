@@ -71,7 +71,7 @@ struct CarePanel: View {
                 Spacer(minLength: 4)
                 closeButton
             }
-            Text("VirtualPet couldn’t read your save. Restore a backup or start fresh. Your old save will be kept.")
+            Text("Pawalong couldn’t read your save. Restore a backup or start fresh. Your old save will be kept.")
                 .font(.system(size: 12))
                 .fixedSize(horizontal: false, vertical: true)
             button("Open Automatic Backups…", icon: "folder") { app.openAutomaticBackups() }
@@ -82,7 +82,7 @@ struct CarePanel: View {
             }
             button("Start Fresh…", icon: nil) { app.startFreshAfterRecovery() }
             Spacer()
-            button("Quit VirtualPet", icon: nil) { NSApp.terminate(nil) }
+            button("Quit Pawalong", icon: nil) { NSApp.terminate(nil) }
         }
         .padding(19)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -993,7 +993,7 @@ struct CarePanel: View {
                                                  set: { inviteExpanded = $0 })) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        TextField("Paste a VirtualPet invite link", text: $app.inviteText)
+                        TextField("Paste a Pawalong invite link", text: $app.inviteText)
                             .textFieldStyle(.roundedBorder)
                             .onSubmit(add)
                         button("Paste", icon: nil) { app.pasteInvite() }
@@ -1481,7 +1481,7 @@ struct CarePanel: View {
             if let checkForUpdates {
                 Button("Check for Updates…", action: checkForUpdates)
             }
-            Button("Quit VirtualPet") { NSApp.terminate(nil) }
+            Button("Quit Pawalong") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
         } label: {
             Image(systemName: "gearshape")
