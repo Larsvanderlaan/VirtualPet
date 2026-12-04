@@ -55,7 +55,8 @@ struct AutomaticBackupTests {
         check(try Data(contentsOf: archived) == bad)
         check(try disk.readDogSave().save.pet.name == "Nori")
         try checkLocalPlaydates()
-        print("Passed migration, roster preservation, upgrade snapshots, private encoding, retention, corrupt-save recovery, and local playdate history.")
+        try checkDogDeletion(disk: disk, social: social)
+        print("Passed migration, roster preservation, upgrade snapshots, private encoding, retention, corrupt-save recovery, local playdate history, and dog deletion.")
     }
 
     static func checkLocalPlaydates() throws {
@@ -94,5 +95,56 @@ struct AutomaticBackupTests {
         let friendship = roster.friendship(with: hostID)
         check(friendship.bond == 2 && friendship.routine.favorite == .tug)
         check(active.experience == 2 && roster.otherDogs[0].pet.experience == 2)
+    }
+
+    static func checkDogDeletion(disk: Disk, social: SocialSettings) throws {
+        var roster = DogRoster()
+        let activeID = roster.activeID
+        let deleted = SavedDog(id: UUID(), pet: Pet(name: "Maple", processed: ["completed"]))
+        let survivor = SavedDog(id: UUID(), pet: Pet(name: "Sprig", experience: 17, practice: ["come": 3]))
+        roster.otherDogs = [deleted, survivor]
+        roster.visitDogs = ["pending": deleted.id, "surviving": survivor.id]
+        var active = Pet(name: "Nori", experience: 25)
+        let localVisit = UUID()
+        check(roster.recordPlaydate(id: localVisit, guestID: deleted.id, activity: .tug, receptive: true, host: &active))
+        check(roster.recordPlaydate(id: UUID(), guestID: survivor.id, activity: .nap, receptive: true, host: &active))
+        let progress = active.experience
+
+        check(roster.removeDog(id: UUID(), activePet: active) == nil)
+        check(roster.removeDog(id: deleted.id, activePet: active)?.experience == progress)
+        check(roster.activeID == activeID && roster.otherDogs.map(\.id) == [survivor.id])
+        check(roster.friendship(with: deleted.id).bond == 0 && roster.friendship(with: survivor.id).bond == 1)
+        check(roster.visitDogs == ["surviving": survivor.id])
+        check(roster.deletedDogVisitIDs == ["completed", "pending", localVisit.uuidString])
+
+        let next = roster.removeDog(id: activeID, activePet: active)!
+        check(roster.activeID == survivor.id && roster.otherDogs.isEmpty)
+        check(next.name == survivor.pet.name && next.practice == survivor.pet.practice)
+        try disk.save(DogSave(pet: next, social: social, roster: roster), DogSave.fileName)
+        let saved = try disk.readDogSave().save
+        let account = saved.social.accounts["https://relay.test"]!
+        check(account.token == social.accounts["https://relay.test"]?.token)
+        roster = saved.roster!
+        active = saved.pet
+        let savedProgress = active.experience
+
+        func visit(_ id: String, status: String) -> Visit {
+            Visit(id: id, senderID: account.id, recipientID: "friend", senderName: "Nori",
+                  recipientName: "Buddy", social: 0.5, playful: 0.5, coat: 0, stage: 2, trick: nil,
+                  status: status, activity: .fetch, sticker: nil, receptive: true, hasRoom: nil,
+                  playedFetch: nil, breed: nil, collectibleTrick: nil)
+        }
+        let deletedVisits = [visit("pending", status: "accepted"), visit("pending", status: "completed"),
+                             visit("completed", status: "completed")]
+        check(!roster.applyVisits(deletedVisits, accountID: account.id, pet: &active))
+        check(active.experience == savedProgress && roster.visitDogs == ["surviving": survivor.id])
+        check(roster.applyVisits([visit("surviving", status: "completed")], accountID: account.id, pet: &active))
+        check(active.processed.contains("surviving"))
+
+        let puppy = roster.removeDog(id: survivor.id, activePet: active)!
+        check(roster.activeID != survivor.id && roster.otherDogs.isEmpty)
+        check(puppy.canChooseStartingBreed && puppy.experience == 0 && puppy.practice.isEmpty)
+        let backup = try DogBackup(pet: puppy, roster: roster).validatedRelayBackup()
+        check(backup.roster?.deletedDogVisitIDs?.contains("surviving") == true)
     }
 }

@@ -1062,6 +1062,33 @@ extension Controller {
         saveAndShowDog(dog.pet, roster: updatedRoster, message: "Welcome back, \(dog.pet.name)!")
     }
 
+    func deleteDog(id: UUID) {
+        guard canManageDogs else { return }
+        if let puppySetup {
+            puppySetup.show()
+            return
+        }
+        let activeID = roster.activeID
+        let deletingActive = id == activeID
+        guard let dog = deletingActive ? pet : roster.otherDogs.first(where: { $0.id == id })?.pet else { return }
+        let needsNewPuppy = deletingActive && roster.otherDogs.isEmpty
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Delete \(dog.name)?"
+        alert.informativeText = "This removes \(dog.name)’s profile and progress from your current save."
+        if needsNewPuppy { alert.informativeText += " Puppy setup will open next." }
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Delete Dog").hasDestructiveAction = true
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertSecondButtonReturn, canManageDogs, roster.activeID == activeID else { return }
+
+        var updatedRoster = roster
+        guard let next = updatedRoster.removeDog(id: id, activePet: pet),
+              saveAndShowDog(next, roster: updatedRoster, message: "Deleted \(dog.name).",
+                             resetDesktop: deletingActive) else { return }
+        if needsNewPuppy { chooseFirstPuppy() }
+    }
+
     func restartDogGrowth() {
         guard canManageDogs, pet.experience > 0 else { return }
         let dogID = roster.activeID
