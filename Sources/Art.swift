@@ -399,10 +399,20 @@ struct PuppyArt {
             c.restoreGState()
         }
         if let chase {
-            // Blend the narrow quarter views at each crossing. The gait and the
-            // neck bend stay in phase while the near side changes.
-            drawSprite(frame, art: nil, opacity: 1 - chase.nearSide, mirrored: true)
-            drawSprite(frame, art: nil, opacity: chase.nearSide)
+            let nearSide = chase.nearSide
+            if nearSide > 0 && nearSide < 1 {
+                // Blend the two narrow views in a single layer so overlapping
+                // fur stays opaque while the near side changes.
+                c.saveGState()
+                c.beginTransparencyLayer(auxiliaryInfo: nil)
+                drawSprite(frame, art: nil, opacity: 1 - nearSide, mirrored: true)
+                c.setBlendMode(.plusLighter)
+                drawSprite(frame, art: nil, opacity: nearSide)
+                c.endTransparencyLayer()
+                c.restoreGState()
+            } else {
+                drawSprite(frame, art: nil, opacity: 1, mirrored: nearSide == 0)
+            }
         } else if let rest, let previous = rest.fadingFrom {
             drawSprite(previous, art: nil, opacity: 1 - rest.blend)
             drawSprite(frame, art: sleepArt, opacity: rest.blend)
