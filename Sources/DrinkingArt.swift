@@ -121,35 +121,126 @@ enum DrinkingArt {
             let t = min(1, max(0, (CGFloat(x) - mouth.x + 58) / 42))
             return t * t * (3 - 2 * t)
         }
+        // Interpolate the outlines before coloring them. Cross-fading alpha draws
+        // both sets of paws and ears when two poses have different silhouettes.
+        let morphing = amount < 1
+        let uprightOutline = morphing ? outline(of: up, size: size) : []
+        let dippedOutline = morphing ? outline(of: down, size: size) : []
         for x in 0..<size {
             let blend = weight(at: x)
             let upX = CGFloat(x) - blend * (mouth.x - start.x)
             let downX = CGFloat(x) - blend * (mouth.x - end.x)
             let upShift = blend * (mouth.y - start.y)
             let downShift = blend * (mouth.y - end.y)
+            let abovePaws = CGFloat(x) < mouth.x - 20
             for y in 0..<size {
                 let row = CGFloat(y)
-                let off = (y * size + x) * 4
-                for channel in 0..<4 {
-                    let from = sample(up, at: (upX, row - upShift), channel: channel, size: size)
-                    let to = sample(down, at: (downX, row - downShift), channel: channel, size: size)
-                    target[off + channel] = UInt8((from + (to - from) * amount).rounded())
+                let from = Samples(x: upX, y: sourceRow(row, at: start.y, shift: upShift, plantPaws: abovePaws),
+                                   size: size)
+                let to = Samples(x: downX, y: sourceRow(row, at: end.y, shift: downShift, plantPaws: abovePaws),
+                                 size: size)
+                let offset = (y * size + x) * 4
+                if !morphing {
+                    for channel in 0..<4 {
+                        target[offset + channel] = UInt8(to?.pixel(down, channel: channel) ?? 0)
+                    }
+                    continue
                 }
+                let upDistance = from?.distance(uprightOutline) ?? -Float(size)
+                let downDistance = to?.distance(dippedOutline) ?? -Float(size)
+                let edge = CGFloat(upDistance) * (1 - amount) + CGFloat(downDistance) * amount
+                let opacity = min(1, max(0, (1 + edge) / 2))
+                guard opacity > 0 else { continue }
+                let upAlpha = (from?.pixel(up, channel: 3) ?? 0) * (1 - amount)
+                let downAlpha = (to?.pixel(down, channel: 3) ?? 0) * amount
+                let combined = upAlpha + downAlpha
+                guard combined > 0 else { continue }
+                let correction = 255 * opacity / combined
+                for channel in 0..<3 {
+                    let value = (from?.pixel(up, channel: channel) ?? 0) * (1 - amount)
+                        + (to?.pixel(down, channel: channel) ?? 0) * amount
+                    target[offset + channel] = UInt8(min(255, (value * correction).rounded()))
+                }
+                target[offset + 3] = UInt8((255 * opacity).rounded())
             }
         }
         return canvas.makeImage()
     }
 
-    private static func sample(_ bytes: UnsafePointer<UInt8>, at point: (x: CGFloat, y: CGFloat),
-                               channel: Int, size: Int) -> CGFloat {
-        guard point.x >= 0, point.x < CGFloat(size - 1), point.y >= 0, point.y < CGFloat(size - 1) else { return 0 }
-        let x = Int(point.x), y = Int(point.y)
-        let across = point.x - CGFloat(x), down = point.y - CGFloat(y)
-        let offset = (y * size + x) * 4 + channel
-        let stride = size * 4
-        let top = CGFloat(bytes[offset]) * (1 - across) + CGFloat(bytes[offset + 4]) * across
-        let bottom = CGFloat(bytes[offset + stride]) * (1 - across) + CGFloat(bytes[offset + stride + 4]) * across
-        return top * (1 - down) + bottom * down
+    private static func sourceRow(_ row: CGFloat, at muzzle: CGFloat, shift: CGFloat, plantPaws: Bool) -> CGFloat {
+        let pawLine: CGFloat = 178
+        let movedMuzzle = muzzle + shift
+        guard plantPaws, row > movedMuzzle, muzzle < pawLine, movedMuzzle < pawLine - 1 else { return row - shift }
+        return muzzle + (row - movedMuzzle) * (pawLine - muzzle) / (pawLine - movedMuzzle)
+    }
+
+    private struct Samples {
+        let top: Int
+        let stride: Int
+        let across: CGFloat
+        let down: CGFloat
+
+        init?(x: CGFloat, y: CGFloat, size: Int) {
+            guard x >= 0, x < CGFloat(size - 1), y >= 0, y < CGFloat(size - 1) else { return nil }
+            top = Int(y) * size + Int(x)
+            stride = size
+            across = x - CGFloat(Int(x))
+            down = y - CGFloat(Int(y))
+        }
+
+        func pixel(_ bytes: UnsafePointer<UInt8>, channel: Int) -> CGFloat {
+            let index = top * 4 + channel
+            let bottom = index + stride * 4
+            return interpolate(CGFloat(bytes[index]), CGFloat(bytes[index + 4]),
+                               CGFloat(bytes[bottom]), CGFloat(bytes[bottom + 4]))
+        }
+
+        func distance(_ field: [Float]) -> Float {
+            Float(interpolate(CGFloat(field[top]), CGFloat(field[top + 1]),
+                              CGFloat(field[top + stride]), CGFloat(field[top + stride + 1])))
+        }
+
+        private func interpolate(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat) -> CGFloat {
+            (a * (1 - across) + b * across) * (1 - down) + (c * (1 - across) + d * across) * down
+        }
+    }
+
+    private static func outline(of bytes: UnsafePointer<UInt8>, size: Int) -> [Float] {
+        let stride = size + 2
+        let maximum = Float(size * 2)
+        var inside = Array(repeating: maximum, count: stride * stride)
+        var outside = Array(repeating: Float(0), count: stride * stride)
+        for y in 0..<size {
+            for x in 0..<size where bytes[(y * size + x) * 4 + 3] >= 128 {
+                let i = (y + 1) * stride + x + 1
+                inside[i] = 0
+                outside[i] = maximum
+            }
+        }
+        func scan(_ field: inout [Float], from first: Int, through last: Int, step: Int) {
+            let previousRow = stride * step
+            for y in Swift.stride(from: first, through: last, by: step) {
+                for x in Swift.stride(from: first, through: last, by: step) {
+                    let i = y * stride + x
+                    field[i] = min(field[i], field[i - step] + 1, field[i - previousRow] + 1,
+                                   field[i - previousRow - 1] + 1.414, field[i - previousRow + 1] + 1.414)
+                }
+            }
+        }
+        scan(&inside, from: 1, through: size, step: 1)
+        scan(&inside, from: size, through: 1, step: -1)
+        scan(&outside, from: 1, through: size, step: 1)
+        scan(&outside, from: size, through: 1, step: -1)
+        var result = [Float]()
+        result.reserveCapacity(size * size)
+        for y in 1...size {
+            for x in 1...size {
+                let i = y * stride + x
+                let edge = outside[i] - inside[i]
+                result.append(edge > 0 ? edge - 0.5 : edge + 0.5)
+            }
+        }
+        return result
     }
 
     static func drawTongue(in context: CGContext, breed: Breed, at root: CGPoint,

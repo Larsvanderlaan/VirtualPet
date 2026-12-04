@@ -409,7 +409,10 @@ final class Desktop {
         let prior = self.pet
         self.pet = pet
         let dogChanged = pet.appearance != prior.appearance || pet.stage != prior.stage
-        if dogChanged { stopVisitScene() }
+        if dogChanged {
+            stopVisitScene()
+            if refreshment?.contents == .water { clearDish() }
+        }
         if pet.quiet || pet.kind != prior.kind || moveToPerch {
             scheduledRoutine = nil
             stopVisitScene()
@@ -426,6 +429,7 @@ final class Desktop {
         let desired = Self.findScreen(pet.display)
         let relocated = screen != desired || moveToPerch
         if relocated {
+            if refreshment?.contents == .water { clearDish() }
             clearCourier()
             stopVisitScene()
             clearVisitBall()
@@ -566,6 +570,7 @@ final class Desktop {
         endSoloPlay()
         clearDish()
         ledge = nil
+        if contents == .water { approachingLedge = nil }
         let direction: CGFloat = home.x < screen.visibleFrame.midX ? 1 : -1
         let bowlX = clamp(home.x + direction * (contents == .kibble ? 150 : 122), on: screen)
         let water = contents == .water
@@ -584,8 +589,9 @@ final class Desktop {
         nextWater = max(nextWater, time + 180)
     }
 
-    private func stepDish(at time: Double) {
+    private func stepDish(at time: Double, floor: CGFloat) {
         guard var refreshment, home.target == nil else { return }
+        if refreshment.contents == .water && abs((homeFloor ?? floor) - floor) > 0.5 { return }
         let startedAt = refreshment.startedAt ?? time
         refreshment.startedAt = startedAt
         self.refreshment = refreshment
@@ -1273,7 +1279,7 @@ final class Desktop {
             startToss(tosses.removeFirst(), on: screen, at: timestamp)
         }
         stepGame(on: screen, floor: floor, at: timestamp, delta: delta)
-        stepDish(at: timestamp)
+        stepDish(at: timestamp, floor: floor)
         stepVisitScene(on: screen, floor: floor, at: timestamp)
         stepVisitNap(on: screen, floor: floor, at: timestamp)
         if pet.kind == .dog && guest == nil { detectPetting(at: timestamp, floor: floor) }
