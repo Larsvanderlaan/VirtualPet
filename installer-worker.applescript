@@ -10,6 +10,18 @@ on run arguments
 	set destinationFolder to item 2 of arguments
 	set scratchFolder to item 3 of arguments
 
+	try
+		set shouldInstall to my confirmInstallation(destinationFolder)
+	on error failure
+		my removePath(scratchFolder)
+		my showAlert("VirtualPet couldn’t start installing", failure, "Close", "", true)
+		return
+	end try
+	if not shouldInstall then
+		my removePath(scratchFolder)
+		return
+	end if
+
 	repeat
 		try
 			my installFromGitHub(sourceURL, destinationFolder, scratchFolder)
@@ -29,6 +41,48 @@ on run arguments
 	my removePath(scratchFolder)
 	if my showSuccess() then my openInstalledApp(destinationFolder)
 end run
+
+on confirmInstallation(destinationFolder)
+	set minimumSystem to {majorVersion:13, minorVersion:0, patchVersion:0}
+	set supportsSystem to (current application's NSProcessInfo's processInfo()'s isOperatingSystemAtLeastVersion:minimumSystem) as boolean
+	if not supportsSystem then
+		my showAlert("VirtualPet needs macOS 13 or later.", "", "Close", "", true)
+		return false
+	end if
+
+	if my commandStatus("/usr/bin/xcode-select", {"-p"}) is not 0 then
+		if my showAlert("Install Apple’s Command Line Tools", "VirtualPet needs these free Apple tools for setup. After Apple finishes, return here and click Run again.", "Install Apple Tools", "Cancel", false) then
+			if my commandStatus("/usr/bin/xcode-select", {"--install"}) is not 0 then
+				my showAlert("Check the Apple installer", "If the Apple installer is already open, let it finish and then click Run again.", "Close", "", true)
+			end if
+		end if
+		return false
+	end if
+
+	set fileManager to current application's NSFileManager's defaultManager()
+	set appPath to destinationFolder & "/VirtualPet.app"
+	if (fileManager's fileExistsAtPath:appPath) as boolean then
+		set checkCommand to "/usr/bin/pgrep -u \"$(/usr/bin/id -u)\" -x VirtualPet"
+		if my commandStatus("/bin/sh", {"-c", checkCommand}) is 0 then
+			my showAlert("Quit VirtualPet first", "Choose Settings → Quit VirtualPet from the paw menu, then return here and click Run again.", "Close", "", true)
+			return false
+		end if
+	end if
+
+	return my showAlert("Install VirtualPet?", "The installer window shows the download and build. You can close Script Editor now.", "Install", "Cancel", false)
+end confirmInstallation
+
+on commandStatus(programPath, programArguments)
+	set processTask to current application's NSTask's alloc()'s init()
+	set discardOutput to current application's NSFileHandle's fileHandleWithNullDevice()
+	processTask's setLaunchPath:programPath
+	processTask's setArguments:programArguments
+	processTask's setStandardOutput:discardOutput
+	processTask's setStandardError:discardOutput
+	processTask's |launch|()
+	processTask's waitUntilExit()
+	return (processTask's terminationStatus()) as integer
+end commandStatus
 
 on installFromGitHub(sourceURL, destinationFolder, scratchFolder)
 	set sourceFolder to scratchFolder & "/source"
@@ -145,11 +199,11 @@ on prepareApplication()
 end prepareApplication
 
 on retryAfterFailure(failure)
-	return (my showAlert("VirtualPet couldn’t finish installing", failure, "Try Again", "Close", true)) is (current application's NSAlertFirstButtonReturn as integer)
+	return my showAlert("VirtualPet couldn’t finish installing", failure, "Try Again", "Close", true)
 end retryAfterFailure
 
 on showSuccess()
-	return (my showAlert("VirtualPet is ready", "Click the paw in your Mac’s menu bar once VirtualPet opens.", "Open VirtualPet", "Done", false)) is (current application's NSAlertFirstButtonReturn as integer)
+	return my showAlert("VirtualPet is ready", "Click the paw in your Mac’s menu bar once VirtualPet opens.", "Open VirtualPet", "Done", false)
 end showSuccess
 
 on showAlert(heading, details, firstButton, secondButton, isWarning)
@@ -161,7 +215,7 @@ on showAlert(heading, details, firstButton, secondButton, isWarning)
 	installAlert's addButtonWithTitle:firstButton
 	if secondButton is not "" then installAlert's addButtonWithTitle:secondButton
 	installerApp's activateIgnoringOtherApps:true
-	return (installAlert's runModal()) as integer
+	return ((installAlert's runModal()) as integer) is (current application's NSAlertFirstButtonReturn as integer)
 end showAlert
 
 on openInstalledApp(destinationFolder)
