@@ -334,7 +334,7 @@ final class WalkGrassCanvas: NSView {
 /// Deform the existing breed art locally: rear paws stay planted during digging;
 /// a bathroom crouch bends the hindquarters while keeping the head and forelegs upright.
 enum WalkDogArt {
-    static func shape(_ image: CGImage, motion: GrassMotion, breed: Breed) -> CGImage {
+    static func shape(_ image: CGImage, motion: GrassMotion, breed: Breed, muzzle: CGPoint) -> CGImage {
         guard motion.kind != .sniff, motion.amount > 0 else { return image }
         let size = DogSprites.tile
         func bitmap() -> CGContext? {
@@ -345,17 +345,21 @@ enum WalkDogArt {
               let pixels = source.data?.assumingMemoryBound(to: UInt8.self),
               let result = output.data?.assumingMemoryBound(to: UInt8.self) else { return image }
         source.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
+        let frontEnd = max(91, min(size - 1, Int(muzzle.x) - 16))
+        let pawXs = (85..<frontEnd).filter { x in (166...178).contains { y in pixels[(y * size + x) * 4 + 3] > 120 } }
+        let pawMid = CGFloat((pawXs.first ?? 105) + (pawXs.last ?? 125)) / 2
         let short = breed == .dachshund || breed == .corgi || breed == .pug
         for y in 0..<size {
             for x in 0..<size {
                 var sx = CGFloat(x), sy = CGFloat(y)
                 if motion.kind == .dig {
-                    let muzzle = DrinkingArt.muzzle(for: breed, puppy: false)
                     let front = CGFloat(walkSmooth(Double(x - 85) / 20)
                         * (1 - walkSmooth((Double(x) - Double(muzzle.x) + 26) / 12)))
                     let leg = CGFloat(walkSmooth(Double(y - (short ? 155 : 142)) / 30))
-                    sx -= front * leg * motion.scrape * (short ? 9 : 13)
-                    sy += front * leg * max(0, motion.scrape) * 7
+                    let opposite = CGFloat(tanh((Double(x) - Double(pawMid)) / 3))
+                    let scrape = motion.scrape * opposite
+                    sx -= front * leg * scrape * (short ? 9 : 13)
+                    sy += front * leg * max(0, scrape) * 7
                 } else {
                     let rear = 1 - CGFloat(walkSmooth(Double(x - 70) / 60))
                     let compression = 1 - motion.amount * rear * (short ? 0.18 : 0.27)

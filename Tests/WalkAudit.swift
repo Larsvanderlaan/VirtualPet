@@ -15,12 +15,16 @@ enum WalkAudit {
     }
 
     @MainActor static func main() throws {
+        setbuf(stdout, nil)
         let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        _ = NSApplication.shared
+        print("Checking walk movement and activity timing...")
         try checkMotion()
         try checkStops()
-        for stage in 0...2 { try renderSheet(stage: stage, to: output) }
+        for stage in 0...2 {
+            print("Rendering all breeds at age stage \(stage)...")
+            try renderSheet(stage: stage, to: output)
+        }
         try renderAnimation(to: output)
         print("PASS: all 13 breeds × 3 ages; motion, bounds, reversals, pauses, stops, cleanup, ending, probabilities, 30/60/120 Hz.")
     }
@@ -72,14 +76,20 @@ enum WalkAudit {
     }
 
     static func checkStops() throws {
-        var bathrooms = 0, digs = 0
+        var bathrooms = 0, digs = 0, digStops = 0, allStops = 0
         for seed in 1...250 {
             var walk = make(.dachshund, seed: UInt64(seed), grass: 300)
             var sawFirst = false, sawDig = false, sawBathroom = false
+            var lastStop = -1.0
             for i in 1...5400 {
                 let t = Double(i) / 30
                 walk.advance(pointer: CGPoint(x: 310, y: 150), visible: visible, limits: limits, at: t)
                 if case .stopping(let kind) = walk.stage {
+                    if walk.stopStarted != lastStop {
+                        allStops += 1
+                        if kind == .dig { digStops += 1 }
+                        lastStop = walk.stopStarted
+                    }
                     if !sawFirst { precondition(kind == .sniff); sawFirst = true }
                     if kind == .dig { sawDig = true }
                     if kind == .bathroom { sawBathroom = true }
@@ -91,8 +101,8 @@ enum WalkAudit {
             digs += sawDig ? 1 : 0
         }
         precondition((3...30).contains(bathrooms), "bathroom frequency: \(bathrooms)/250")
-        precondition(digs < 180 && digs > 30, "dig frequency: \(digs)/250")
-        print("Sampled 250 three-minute dachshund walks: \(bathrooms) bathroom walks, \(digs) with digging.")
+        precondition(digs < 245 && digs > 30 && digStops * 4 < allStops, "dig stops: \(digStops)/\(allStops)")
+        print("Sampled 250 three-minute dachshund walks: \(bathrooms) bathroom walks, \(digs) with digging; \(digStops) digs among \(allStops) grass stops.")
         var walk = make(grass: 300)
         for i in 1...75 { walk.advance(pointer: CGPoint(x: 310, y: 120), visible: visible, limits: limits, at: Double(i) / 30) }
         guard case .stopping(.sniff) = walk.stage else { preconditionFailure("first grass stop") }
@@ -168,6 +178,9 @@ enum WalkAudit {
                 }
             }
             NSGraphicsContext.restoreGraphicsState()
+            if [0, 6, 20, 40, 65, 74].contains(f) {
+                try write(c.makeImage()!, to: output.appendingPathComponent("motion-\(f).png"))
+            }
             CGImageDestinationAddImage(writer, c.makeImage()!, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 1.0 / 15]] as CFDictionary)
         }
         precondition(CGImageDestinationFinalize(writer))

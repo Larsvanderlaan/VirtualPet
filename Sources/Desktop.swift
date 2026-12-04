@@ -276,7 +276,7 @@ final class DogWindow {
         let clickRect = house ? NSRect(x: x + door.minX, y: floor + 11 - door.maxY, width: door.width, height: door.height)
             : inBed ? NSRect(x: x - 55, y: floor + 3, width: 110, height: 53)
             : NSRect(x: x - 51, y: floor + 8 + (canvas.tugStance?.lift ?? 0), width: 102, height: petHeight)
-        let interactive = canvas.click != nil && clickRect.contains(mouse)
+        let interactive = canvas.leashOpacity == 0 && canvas.click != nil && clickRect.contains(mouse)
         if window.ignoresMouseEvents == interactive { window.ignoresMouseEvents = !interactive }
 
         canvas.time = reduced ? 1 : now

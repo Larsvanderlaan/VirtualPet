@@ -26,7 +26,7 @@ sources=()
 for source in "$project"/Sources/*.swift; do
     [[ "$(basename "$source")" == App.swift ]] || sources+=("$source")
 done
-xcrun swiftc -O -j 2 ${overlay[@]+"${overlay[@]}"} -swift-version 5 \
+xcrun swiftc -Onone -whole-module-optimization -j 2 ${overlay[@]+"${overlay[@]}"} -swift-version 5 \
     -module-cache-path "$build/modules" "${sources[@]}" "$project/Tests/WalkAudit.swift" \
     -o "$app/Contents/MacOS/WalkAudit"
 "$app/Contents/MacOS/WalkAudit" "$output"

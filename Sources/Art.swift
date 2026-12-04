@@ -415,7 +415,8 @@ struct PuppyArt {
                 c.scaleBy(x: 0.5, y: -0.5)
                 let movingClothes = chase != nil || pose == .walk || running || pose == .play || drink != nil || grassMotion != nil
                     || breed == .dachshund || breed.largeDogGait != nil
-                let clothingFrame: DogSprites.Frame = (drink?.lowering ?? 1) < 0.4 ? .idle : frame
+                let clothingFrame: DogSprites.Frame = grassMotion.map { $0.lowering > 0.4 ? .sniff : .idle }
+                    ?? ((drink?.lowering ?? 1) < 0.4 ? .idle : frame)
                 DogClothes.draw(wardrobe, for: sprites, breed: breed, stage: stage, frame: clothingFrame, sleepArt: art,
                                 motionArt: movingClothes ? tuck ?? motionArt : nil, in: c)
             }

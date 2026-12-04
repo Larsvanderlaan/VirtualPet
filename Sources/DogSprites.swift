@@ -202,7 +202,7 @@ final class DogSprites {
         if let cached = grassFrames.object(forKey: key) { return cached }
         let base = motion.kind == .bathroom ? self[.idle]
             : drinkingArt(lowering: CGFloat(level) / 16, mouthRow: drinkingMuzzle.y)
-        let image = WalkDogArt.shape(base, motion: motion, breed: breed)
+        let image = WalkDogArt.shape(base, motion: motion, breed: breed, muzzle: drinkingMuzzle)
         grassFrames.countLimit = 70
         grassFrames.setObject(image, forKey: key)
         return image
