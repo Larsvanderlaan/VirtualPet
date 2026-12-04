@@ -30,6 +30,8 @@ final class Controller: ObservableObject {
     private(set) var shouldOfferFirstPuppySetup = false
     @Published private(set) var soloPlay: SoloPlay?
     @Published private(set) var aimingFetch = false
+    @Published private(set) var resting = false
+    @Published private(set) var waking = false
 
     let desktop = Desktop()
     private let disk = Disk()
@@ -88,7 +90,7 @@ final class Controller: ObservableObject {
         return playdate.otherOnline && playdate.turnID == account?.id && !tossBusy
     }
     var canPlaySolo: Bool {
-        !pet.quiet && liveVisit == nil && playing == nil && soloPlay == nil
+        !pet.quiet && !resting && liveVisit == nil && playing == nil && soloPlay == nil
     }
     var incoming: [Visit] {
         inbox.visits.filter {
@@ -123,6 +125,11 @@ final class Controller: ObservableObject {
         clickAction = openMenu
         desktop.home.canvas.click = { [weak self] in self?.clickDog() }
         desktop.home.canvas.contextClick = openMenu
+        desktop.onRestState = { [weak self] resting, waking in
+            self?.resting = resting
+            self?.waking = waking
+            if resting { self?.clearReward() }
+        }
         desktop.onHabit = { [weak self] habit in self?.notice(habit) }
         desktop.onSoloPlay = { [weak self] game in self?.soloPlay = game }
         desktop.onFetchAim = { [weak self] aiming in self?.aimingFetch = aiming }
@@ -202,9 +209,12 @@ final class Controller: ObservableObject {
     }
 
     func cue(_ trick: Trick) {
+        guard !pet.quiet, !desktop.isResting else {
+            note = "Let \(pet.name) rest, or choose Wake up first."
+            return
+        }
         guard pet.canPractice(trick) else { return }
         desktop.comeHome()
-        if pet.quiet { toggleQuiet() }
         clearReward()
         let learned = pet.mastered(trick)
         desktop.cue(trick, learned: learned)
@@ -247,6 +257,7 @@ final class Controller: ObservableObject {
     func endSoloPlay() { desktop.endSoloPlay() }
 
     func reward() {
+        guard !pet.quiet, !desktop.isResting else { clearReward(); return }
         guard let deadline, Date() <= deadline else { clearReward(); return }
         let trick = pendingTrick
         let habit = pendingHabit
@@ -262,6 +273,11 @@ final class Controller: ObservableObject {
         }
         save()
         desktop.react(.play, "♥")
+    }
+
+    func wakeDog() {
+        if pet.quiet { toggleQuiet() }
+        else { desktop.wakeFromNap() }
     }
 
     func toggleQuiet() {
@@ -821,7 +837,7 @@ final class Controller: ObservableObject {
     }
 
     private func clickDog() {
-        if !pet.quiet && playing == nil && liveVisit == nil && pendingHabit == nil
+        if !pet.quiet && !desktop.isResting && playing == nil && liveVisit == nil && pendingHabit == nil
             && pendingTrick == nil && soloPlay == nil && !aimingFetch {
             cue(.come)
         }

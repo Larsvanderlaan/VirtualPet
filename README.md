@@ -72,7 +72,8 @@ Updating keeps your pet, progress, and friends.
 - To adopt again, choose **Care → My Dogs → Adopt a Puppy…**. The same setup opens with a name suggestion. Switch dogs from **My Dogs**. Each dog has their own profile, personality, and progress. One dog appears on your desktop at a time.
 - As your dog gains experience, they grow from a puppy to a young dog and then an adult, with a different look at each stage.
 - Choose **Care → My Dogs → Start Over as a Puppy…** to reset your active dog's growth and keep their training and bond. **Undo Growth Reset** brings back their previous growth.
-- Use **Care** to feed your dog or tuck them in. Dogs sometimes dream in bed.
+- Use **Care** to feed your dog or tuck them in. Dogs sometimes dream in bed. Games and petting let them rest; choose **Wake up** to watch them stretch and get out of bed. Feeding also gives them time to get up first.
+- Between activities, dogs pause for a little while. Short naps, play, and quiet intervals vary with breed and personality.
 - Choose **Settings → Edit Dog…** to change the active dog’s name, breed, gender, or look at any age. They keep their age, training, and bond.
 - Open **Care → Customize** to change your dog’s bed or outfit. For a doghouse, expand **Bed** and choose **Doghouse** from the **Style** menu.
 - Open **Play** for fetch, cursor chase, tug-of-war, or a bone. Expand **Trick book** to practice tricks, including Tail chase. Playful dogs may also chase their tails on their own.

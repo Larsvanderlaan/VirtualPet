@@ -1330,6 +1330,7 @@ final class PuppyCanvas: NSView {
     var diningDip: CGFloat = 0
     var drinking: DrinkingMotion?
     var sleepElapsed = 0.0
+    var waking = false
     var bedDecoration = BedDecoration()
     var wardrobe = DogWardrobe()
     var caption = ""
@@ -1345,7 +1346,7 @@ final class PuppyCanvas: NSView {
         let dream = DogDream(elapsed: sleepElapsed)
         let asleepInHouse: Bool
         if case .settled(_, let peek) = house { asleepInHouse = peek == nil } else { asleepInHouse = false }
-        let sleepingDog = pose == .sleep && breed != .cat
+        let sleepingDog = pose == .sleep && !waking && breed != .cat
             && (inBed && bedDecoration.style == .house ? asleepInHouse : rest == nil || rest?.sleepPose != nil)
         PuppyArt.draw(in: context, rect: artBounds, coat: coat, stage: stage, pose: pose,
                       facing: facing, time: time, phase: phase, visitor: visitor,
@@ -1361,7 +1362,7 @@ final class PuppyCanvas: NSView {
             dream.draw(in: context, bounds: artBounds, facing: facing, reduced: time == 1)
             context.restoreGState()
         }
-        let label = caption.isEmpty ? (pose == .sleep && !inBed && !sleepingDog ? "z z" : pose == .shy ? "…" : "") : caption
+        let label = caption.isEmpty ? (pose == .sleep && !waking && !inBed && !sleepingDog ? "z z" : pose == .shy ? "…" : "") : caption
         guard !label.isEmpty else { return }
         let paper = NSColor(srgbRed: 1, green: 0.98, blue: 0.93, alpha: 0.98)
         let ink = NSColor(srgbRed: 0.24, green: 0.17, blue: 0.17, alpha: 1)
