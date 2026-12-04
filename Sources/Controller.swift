@@ -874,7 +874,8 @@ extension Controller {
         guard canManageDogs, breed != .cat else { return }
         let cleaned = Self.cleanedPetName(name)
         let puppyName = cleaned.isEmpty ? PuppyNames.suggestion(excluding: otherDogNames + [pet.name]) : cleaned
-        var puppy = Pet(name: puppyName, chosenBreed: breed.rawValue, dogGender: gender, chosenDogLook: look)
+        var puppy = Pet(name: puppyName, adoptedAt: .now, chosenBreed: breed.rawValue,
+                        dogGender: gender, chosenDogLook: look)
         puppy.startingTraits = puppy.traits
         puppy.assignSpecialtyIfNeeded()
         var updatedRoster = roster
@@ -1008,7 +1009,7 @@ extension Controller {
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         do {
-            let puppy = Pet(name: PuppyNames.suggestion(), needsBreedChoice: true)
+            let puppy = Pet(name: PuppyNames.suggestion(), adoptedAt: .now, needsBreedChoice: true)
             try installRestoredSave(DogBackup(pet: puppy))
             note = "Meet \(pet.name)!"
             chooseFirstPuppy()
