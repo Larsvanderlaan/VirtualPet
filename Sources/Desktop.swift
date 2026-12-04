@@ -1,6 +1,6 @@
 import AppKit
 
-enum SoloPlay { case fetch, cursor, tug, bone }
+enum SoloPlay { case fetch, cursor, tug, bone, walk }
 
 @MainActor
 final class DogWindow {
@@ -26,6 +26,7 @@ final class DogWindow {
     private var wakingAt: Double?
     private var approachBed: NSPanel?
     private var walkCycle = 0.0
+    var guidedWalkStep: Double?
     private var houseEntry: (center: CGFloat, offset: CGFloat)?
     private var leavingHouseAt: Double?
     private var peekingAt: Double?
@@ -204,7 +205,7 @@ final class DogWindow {
     func draw(floor: CGFloat, now: Double, delta: Double, bedFloor: CGFloat? = nil) {
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         var current = pose
-        canvas.walkStep = nil
+        canvas.walkStep = guidedWalkStep
         if let target {
             let difference = target - x
             let requestedPace = travelPose == .walk ? min(speed, max(32, abs(difference) * 2.2)) : speed
@@ -275,7 +276,7 @@ final class DogWindow {
         let clickRect = house ? NSRect(x: x + door.minX, y: floor + 11 - door.maxY, width: door.width, height: door.height)
             : inBed ? NSRect(x: x - 55, y: floor + 3, width: 110, height: 53)
             : NSRect(x: x - 51, y: floor + 8 + (canvas.tugStance?.lift ?? 0), width: 102, height: petHeight)
-        let interactive = canvas.click != nil && clickRect.contains(mouse)
+        let interactive = canvas.leashOpacity == 0 && canvas.click != nil && clickRect.contains(mouse)
         if window.ignoresMouseEvents == interactive { window.ignoresMouseEvents = !interactive }
 
         canvas.time = reduced ? 1 : now
@@ -335,6 +336,7 @@ final class Desktop {
         case cursor(until: Double, spontaneous: Bool)
         case tug(TugRound)
         case bone
+        case walk(LeashWalk)
     }
 
     private struct Refreshment {
@@ -371,6 +373,7 @@ final class Desktop {
     private let ball = TennisBall()
     private let rope = TugRope()
     private let dish = DiningBowl()
+    private let walkScenery = WalkScenery()
     private var game: Game?
     private var refreshment: Refreshment?
     private var showingFetchAim = false {
@@ -410,6 +413,7 @@ final class Desktop {
         self.pet = pet
         let dogChanged = pet.appearance != prior.appearance || pet.stage != prior.stage
         if dogChanged {
+            if case .walk = game { endSoloPlay() }
             stopVisitScene()
             clearDish()
         }
@@ -429,6 +433,7 @@ final class Desktop {
         let desired = Self.findScreen(pet.display)
         let relocated = screen != desired || moveToPerch
         if relocated {
+            if case .walk = game { endSoloPlay() }
             clearDish()
             clearCourier()
             stopVisitScene()
@@ -1031,6 +1036,28 @@ final class Desktop {
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { startClock(framesPerSecond: 60) }
     }
 
+    func walkDog() {
+        guard canStartSoloPlay, let screen else { return }
+        approachingLedge = nil
+        let frame = screen.visibleFrame
+        let direction: CGFloat = home.x < frame.midX ? 1 : -1
+        let grassX = min(frame.maxX - 120, max(frame.minX + 120, home.x + direction * min(230, frame.width * 0.28)))
+        let pointer = frame.contains(NSEvent.mouseLocation) ? NSEvent.mouseLocation
+            : CGPoint(x: home.x + direction * 80, y: frame.minY + 100)
+        let walk = LeashWalk(x: home.x, facing: home.canvas.facing, grassX: grassX, pointer: pointer,
+                             at: now, breed: pet.appearance, stage: pet.stage, temperament: pet.temperament)
+        start(.walk(walk), kind: .walk)
+        home.act(.idle, for: 1, now: now)
+        home.say("Lead me to the grass", for: 3.5, now: now)
+        walkScenery.end = { [weak self] in self?.requestEndSoloPlay() }
+        walkScenery.clean = { [weak self] in
+            guard let self, case .walk(var walk) = self.game else { return }
+            walk.cleanUp()
+            self.game = .walk(walk)
+            self.home.say("All clean!", for: 1.4, now: self.now)
+        }
+    }
+
     func giveBone() {
         guard canStartSoloPlay, let screen else { return }
         let direction: CGFloat = home.x < screen.visibleFrame.midX ? 1 : -1
@@ -1044,6 +1071,13 @@ final class Desktop {
         guard game != nil else { return }
         finishSoloPlay()
         home.act(.idle, for: 1, now: now)
+    }
+
+    func requestEndSoloPlay() {
+        if case .walk(var walk) = game {
+            walk.end()
+            game = .walk(walk)
+        } else { endSoloPlay() }
     }
 
     private var canStartSoloPlay: Bool {
@@ -1065,6 +1099,10 @@ final class Desktop {
     private func finishSoloPlay() {
         if case .tug = game, !pet.quiet { startClock() }
         game = nil
+        walkScenery.clear()
+        home.guidedWalkStep = nil
+        home.canvas.leashOpacity = 0
+        home.canvas.grassMotion = nil
         cursorLift = 0
         playEffort = 0
         home.canvas.tugShift = 0
@@ -1114,9 +1152,44 @@ final class Desktop {
             }
         case .tug(let round):
             stepTug(round, on: screen, floor: floor, at: timestamp, delta: delta)
+        case .walk(let walk):
+            stepWalk(walk, on: screen, floor: floor, at: timestamp)
         case .bone:
             if home.target == nil && timestamp >= home.until { settleAfterPlay(at: timestamp) }
         }
+    }
+
+    private func stepWalk(_ current: LeashWalk, on screen: NSScreen, floor: CGFloat, at time: Double) {
+        // Finish descending from a window perch before attaching a floor-level leash.
+        guard (homeFloor ?? floor) <= floor + 1 else { return }
+        var walk = current
+        walk.advance(pointer: NSEvent.mouseLocation, visible: screen.visibleFrame,
+                     limits: point(0, on: screen)...point(1, on: screen), at: time,
+                     reducedMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        if walk.finished { settleAfterPlay(at: time); return }
+        let moving = abs(walk.velocity) > 1
+        let pose: Pose = moving ? .walk : .idle
+        if home.pose != pose || time >= home.until { home.act(pose, for: 1, now: time) }
+        home.x = walk.x
+        home.canvas.facing = walk.facing
+        home.guidedWalkStep = moving ? walk.cycle : nil
+        home.canvas.grassMotion = walk.motion
+        home.canvas.leashOpacity = walk.opacity
+        if moving { playEffort += 1.0 / 30 }
+        game = .walk(walk)
+    }
+
+    private func drawWalk(floor: CGFloat) {
+        guard case .walk(let walk) = game,
+              let sprites = DogSprites.forPet(home.canvas.breed, stage: home.canvas.stage, look: home.canvas.dogLook) else { return }
+        let p = WalkDogArt.collar(mouth: sprites.standingMouth, lowered: sprites.drinkingMuzzle,
+                                 amount: walk.motion?.lowering ?? 0)
+        let scale = min(home.canvas.artBounds.width / 120, home.canvas.artBounds.height / 98)
+        let growth = PuppyArt.spriteGrowth(for: home.canvas.breed, stage: home.canvas.stage)
+        let height = PuppyArt.spriteHeightGrowth(for: home.canvas.breed, stage: home.canvas.stage)
+        let anchor = CGPoint(x: home.x + walk.facing * ((p.x - 7) / 2 - 48) * growth * scale,
+                             y: (homeFloor ?? floor) + (7 + (89 - (p.y - 8) / 2) * height) * scale)
+        walkScenery.draw(walk, anchor: anchor, floor: floor, below: home.window)
     }
 
     private func settleAfterPlay(at time: Double) {
@@ -1382,6 +1455,7 @@ final class Desktop {
             }
         }
         drawHome(at: timestamp, delta: delta, floor: floor)
+        drawWalk(floor: floor)
         guest?.draw(floor: floor, now: timestamp, delta: delta)
         stepCourier(at: timestamp, delta: delta, floor: floor)
         if departing && guest?.target == nil { clearVisit() }

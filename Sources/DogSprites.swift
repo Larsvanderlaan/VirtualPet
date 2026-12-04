@@ -21,6 +21,7 @@ final class DogSprites {
     private let face: DogFace
     let drinkingMuzzle: CGPoint
     private let bowls = NSCache<NSNumber, CGImage>()
+    private let grassFrames = NSCache<NSString, CGImage>()
     private static let loweringSteps = 16
     private let yorkieJaw: YorkieJaw?
     private let boxerPant: CGImage?
@@ -214,6 +215,19 @@ final class DogSprites {
         guard let chewed = face.chewing(image, at: mouth, amount: CGFloat(jaw) / 6) else { return image }
         Self.expressiveFrames.setObject(chewed, forKey: key, cost: chewed.bytesPerRow * chewed.height)
         return chewed
+    }
+
+    func grassArt(_ motion: GrassMotion) -> CGImage {
+        let level = Int((motion.amount * 16).rounded())
+        let scrape = Int((motion.scrape * 8).rounded())
+        let key = "\(motion.kind.rawValue):\(level):\(scrape)" as NSString
+        if let cached = grassFrames.object(forKey: key) { return cached }
+        let base = motion.kind == .bathroom ? self[.idle]
+            : bowlArt(lowering: CGFloat(level) / 16, mouthRow: drinkingMuzzle.y)
+        let image = WalkDogArt.shape(base, motion: motion, breed: breed, muzzle: drinkingMuzzle)
+        grassFrames.countLimit = 70
+        grassFrames.setObject(image, forKey: key)
+        return image
     }
 
     func barkArt(at phase: Double, reduced: Bool) -> CGImage {
