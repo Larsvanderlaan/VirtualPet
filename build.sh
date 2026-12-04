@@ -149,33 +149,3 @@ fi
 mkdir -p "$(dirname "$destination")"
 /usr/bin/ditto "$app" "$destination"
 printf '%s\n' "$destination"
-
-# Run the temporary meal audit on the macOS pull request build.
-if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
-    audit="$build/MealAudit.app"
-    mkdir -p "$audit/Contents/MacOS"
-    cp "$project/Info.plist" "$audit/Contents/Info.plist"
-    ln -s "$app/Contents/Resources" "$audit/Contents/Resources"
-    sed 's/^private final class DishCanvas/final class DishCanvas/' \
-        "$project/Sources/DiningBowl.swift" > "$build/DiningBowl.swift"
-    audit_sources=()
-    for source in "$project"/Sources/*.swift; do
-        case "$source" in
-            */App.swift|*/DiningBowl.swift) ;;
-            *) audit_sources+=("$source") ;;
-        esac
-    done
-    xcrun swiftc -O -j 2 ${overlay[@]+"${overlay[@]}"} -swift-version 5 \
-        -target "$architecture-apple-macos13.0" -module-cache-path "$build/modules-$architecture" \
-        "${audit_sources[@]}" "$build/DiningBowl.swift" "$project/scripts/check-meals.swift" \
-        -o "$audit/Contents/MacOS/MealAudit"
-    "$audit/Contents/MacOS/MealAudit" "$build/meal.jpg"
-    /usr/bin/python3 - "$build/meal.jpg" <<'AUDIT_IMAGE'
-import base64
-import pathlib
-import sys
-image = base64.b64encode(pathlib.Path(sys.argv[1]).read_bytes()).decode()
-for i in range(0, len(image), 3000):
-    print("MEAL_PREVIEW " + image[i:i+3000])
-AUDIT_IMAGE
-fi
