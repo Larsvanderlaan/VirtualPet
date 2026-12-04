@@ -18,7 +18,7 @@ struct BedtimeTests {
         let base = ProcessInfo.processInfo.systemUptime
         var count = 0
         for breed in Breed.allCases where breed != .cat {
-            let dog = DogWindow()
+            let dog = DogWindow(reduceMotion: { false })
             dog.canvas.breed = breed
             for stage in 0...2 {
                 dog.canvas.stage = stage
@@ -47,7 +47,15 @@ struct BedtimeTests {
             dog.window.orderOut(nil)
         }
         // Exercise real commands during rest, rather than only testing a predicate.
-        let desktop = Desktop()
+        let reduced = DogWindow(reduceMotion: { true })
+        reduced.goToBed(at: 500, for: 10, now: base, alreadyTuckedIn: true)
+        reduced.draw(floor: 3, now: base + 10.01, delta: 1 / 30)
+        precondition(!reduced.isResting && !reduced.isLeavingBed && reduced.canvas.pose == .idle,
+                     "Reduce Motion should wake immediately")
+        precondition(reduced.x == 500 && reduced.target == nil)
+        reduced.window.orderOut(nil)
+
+        let desktop = Desktop(home: DogWindow(reduceMotion: { false }))
         var pet = Pet()
         pet.needsBreedChoice = false
         pet.quiet = false
@@ -97,7 +105,7 @@ struct BedtimeTests {
         pet.quiet = true
         pet.hideBedtimePet = true
         desktop.update(with: pet)
-        print("Bedtime regressions passed: \(count) breed/stage/bed departures and protected play entry points.")
+        print("Bedtime regressions passed: \(count) breed/stage/bed departures, Reduce Motion, and protected play entry points.")
         if CommandLine.arguments.count > 1 {
             try renderPreviews(at: URL(fileURLWithPath: CommandLine.arguments[1]))
         }

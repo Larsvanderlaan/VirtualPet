@@ -35,6 +35,7 @@ final class DogWindow {
     private var peekingAt: Double?
     private var nextPeekAt = 0.0
     private var mouseAtDoor = false
+    private let reduceMotion: () -> Bool
 
     var isResting: Bool {
         rest != nil || departedBed != nil || (canvas.breed == .cat && pose == .sleep && target == nil
@@ -42,7 +43,9 @@ final class DogWindow {
     }
     var isLeavingBed: Bool { wakingAt != nil || leavingBedAt != nil || leavingHouseAt != nil || departedBed != nil }
 
-    init(visitor: Bool = false) {
+    init(visitor: Bool = false,
+         reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }) {
+        self.reduceMotion = reduceMotion
         window = NSPanel(contentRect: canvas.bounds, styleMask: [.borderless, .nonactivatingPanel],
                          backing: .buffered, defer: false)
         window.isOpaque = false
@@ -93,7 +96,7 @@ final class DogWindow {
             style: style
         )
         clearRest()
-        startsSettled = alreadyTuckedIn || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        startsSettled = alreadyTuckedIn || reduceMotion()
         let direction: CGFloat = bedX == x ? canvas.facing : bedX > x ? 1 : -1
         let offset = style == .house && !startsSettled
             ? -direction * min(abs(bedX - x), DogHouse(breed: canvas.breed, stage: canvas.stage).approach) : 0
@@ -134,7 +137,7 @@ final class DogWindow {
     func leaveBed(at time: Double) -> Bool {
         guard let rest, pose == .sleep, target == nil else { return false }
         if isLeavingBed { return true }
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if reduceMotion() {
             act(.idle, for: 0.8, now: time)
             return true
         }
@@ -150,7 +153,7 @@ final class DogWindow {
 
     func settling(at time: Double) -> Bool {
         if peekingAt != nil || isLeavingBed { return true }
-        guard let rest, !startsSettled, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return false }
+        guard let rest, !startsSettled, !reduceMotion() else { return false }
         return target != nil || time - until + duration < rest.settleDuration
     }
 
@@ -220,7 +223,7 @@ final class DogWindow {
     }
 
     func draw(floor: CGFloat, now: Double, delta: Double, bedFloor: CGFloat? = nil) {
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduced = reduceMotion()
         var current = pose
         canvas.walkStep = guidedWalkStep
         if let target {
@@ -283,10 +286,12 @@ final class DogWindow {
                 if !shared { departedBed = (bedX, now + 1.8) }
                 current = .walk
             }
-        } else if now >= until && !leaveBed(at: now) {
-            current = .idle
-            pose = .idle
-            clearRest()
+        } else if now >= until {
+            if !leaveBed(at: now) {
+                pose = .idle
+                clearRest()
+            }
+            current = pose
         }
         let cushionRise = sharedPillow.map { VisitNap.rise(at: x, toward: $0) } ?? 0
         let origin = NSPoint(x: x - canvas.bounds.width / 2, y: floor + cushionRise + fetchLaneHeight)
@@ -397,7 +402,7 @@ final class Desktop {
         var leaving = false
     }
 
-    let home = DogWindow()
+    let home: DogWindow
     private var guest: DogWindow?
     private var courier: Courier?
     private var activeVisit: String?
@@ -461,6 +466,10 @@ final class Desktop {
     var onFetchAim: ((Bool) -> Void)?
     var onDeskToy: ((DogToy?) -> Void)?
     private var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    init(home: DogWindow? = nil) {
+        self.home = home ?? DogWindow()
+    }
 
     func update(with pet: Pet, moveToPerch: Bool = false) {
         let prior = self.pet
