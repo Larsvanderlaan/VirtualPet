@@ -173,7 +173,7 @@ enum DogClothes {
             case .dachshund: return puppy ? CGPoint(x: 133, y: 99) : CGPoint(x: 140, y: 85)
             case .mastiff: return puppy ? CGPoint(x: 131, y: 66) : CGPoint(x: 144, y: 39)
             case .greatDane: return puppy ? CGPoint(x: 131, y: 49) : CGPoint(x: 139, y: 14)
-            case .blueHeelerMix:
+            case .blueHeelerMix, .borderCollie:
                 if let crown = DogRedraw.landmarks(for: breed, stage: puppy ? 0 : 2)?.crown?.value {
                     return crown
                 }

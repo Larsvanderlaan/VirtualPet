@@ -23,7 +23,8 @@ enum WalkAudit {
         checkPull()
         checkAttachmentAfterLanding()
         try checkStops()
-        try checkBlueHeeler()
+        try checkRedrawnBreed(.blueHeelerMix)
+        try checkRedrawnBreed(.borderCollie)
         for stage in 0...2 {
             print("Rendering all breeds at age stage \(stage)...")
             try renderSheet(stage: stage, to: output)
@@ -165,18 +166,17 @@ enum WalkAudit {
         precondition(reduced.scrape == 0)
     }
 
-    static func checkBlueHeeler() throws {
-        let breed = Breed.blueHeelerMix
+    static func checkRedrawnBreed(_ breed: Breed) throws {
         var pet = Pet()
         pet.chosenBreed = breed.rawValue
         let restored = try JSONDecoder().decode(Pet.self, from: JSONEncoder().encode(pet))
         precondition(restored.breed == breed)
         precondition(DogDetails(pet: restored).breed == breed.rawValue)
-        precondition(DogDetails(pet: restored, supportsBlueHeelerMix: false).breed == Breed.mixed.rawValue)
+        precondition(DogDetails(pet: restored, supportsBlueHeelerMix: false, supportsBorderCollie: false).breed == Breed.mixed.rawValue)
         for stage in 0...2 {
             for look in DogLook.allCases {
                 guard let dog = DogSprites.forPet(breed, stage: stage, look: look) else {
-                    preconditionFailure("Missing Blue Heeler Mix sprites")
+                    preconditionFailure("Missing \(breed.name) sprites")
                 }
                 precondition(dog.silhouette(for: .idle)?.contains(dog.standingMouth) == true)
                 precondition(dog.silhouette(for: .sniff)?.contains(dog.drinkingMuzzle) == true)
@@ -185,13 +185,16 @@ enum WalkAudit {
                 let points = (0..<24).map { Double($0) / 24 }
                 precondition(points.allSatisfy { dog.walkingArt(cycle: $0) != nil })
                 precondition(points.allSatisfy { dog.runningArt(at: $0) != nil })
+                if breed == .borderCollie {
+                    precondition(points.allSatisfy { dog.illustratedTailTurn(at: $0) != nil })
+                }
                 precondition((0..<breed.curlFrameCount).allSatisfy { dog.curlArt(step: $0) != nil })
                 precondition(dog.tugArt(.bow, cycle: 0.3, fixedHeadFrom: dog.standingMouth.x) != nil)
                 let yawn = dog.art(for: .idle, pose: .yawn, time: 1, bite: 0, phase: 0.5)
                 precondition(DogSprites.Silhouette(yawn)?.bounds.maxY == dog.silhouette(for: .idle)?.bounds.maxY)
             }
         }
-        print("Checked Blue Heeler Mix artwork, mouth anchors, and relay compatibility across ages and looks.")
+        print("Checked \(breed.name) artwork, mouth anchors, and relay compatibility across ages and looks.")
     }
 
     @MainActor static func renderSheet(stage: Int, to output: URL) throws {

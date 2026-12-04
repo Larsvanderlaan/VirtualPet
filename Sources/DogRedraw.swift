@@ -79,6 +79,13 @@ final class DogRedraw {
         return cell(in: "run", index: runStep(at: time), columns: 4, rows: rows...rows)
     }
 
+    func tailTurn(at phase: Double) -> CGImage? {
+        let columns = 6
+        let rows = 8
+        let step = Int((min(1, max(0, phase)) * Double(columns * rows - 1)).rounded())
+        return cell(in: "tail-turn", index: step, columns: columns, rows: rows...rows)
+    }
+
     func runningGrip(at time: Double, frame: DogSprites.Frame) -> CGPoint {
         if time != 1, let run = landmarks.run, run.count == Self.runSteps {
             return run[runStep(at: time)].value
@@ -92,7 +99,8 @@ final class DogRedraw {
     }
 
     private func cell(in suffix: String, index: Int, columns: Int, rows: ClosedRange<Int>) -> CGImage? {
-        let cacheKey = NSNumber(value: (suffix == "run" ? 100 : 0) + index)
+        let offset = suffix == "tail-turn" ? 200 : suffix == "run" ? 100 : 0
+        let cacheKey = NSNumber(value: offset + index)
         if let cached = cells.object(forKey: cacheKey) { return cached }
         let atlasKey = suffix as NSString
         let size = DogSprites.tile

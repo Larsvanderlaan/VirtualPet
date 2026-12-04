@@ -51,6 +51,9 @@ struct PuppyArt {
             case .australianShepherd:
                 return Look(fur: 0x8A98AB, dark: 0x555D76, light: 0xF8F1E5,
                             width: 67, depth: 29, legs: 18, muzzle: 28)
+            case .borderCollie:
+                return Look(fur: 0x38383B, dark: 0x25262A, light: 0xF2ECE0,
+                            width: 69, depth: 27, legs: 19, muzzle: 29)
             case .blueHeelerMix:
                 return Look(fur: 0x34363C, dark: 0x26272C, light: 0xE7D6B8,
                             width: 69, depth: 29, legs: 16, muzzle: 28)
@@ -246,7 +249,7 @@ struct PuppyArt {
         case .goldenRetriever: return puppy ? CGPoint(x: 131, y: 139) : CGPoint(x: 141, y: 123)
         case .italianGreyhound: return puppy ? CGPoint(x: 132, y: 139) : CGPoint(x: 147, y: 123)
         case .lab: return puppy ? CGPoint(x: 128, y: 136) : CGPoint(x: 143, y: 123)
-        case .australianShepherd, .blueHeelerMix:
+        case .australianShepherd, .blueHeelerMix, .borderCollie:
             return puppy ? CGPoint(x: 126, y: 136) : CGPoint(x: 135, y: 127)
         case .sheepdog: return puppy ? CGPoint(x: 134, y: 138) : CGPoint(x: 143, y: 122)
         case .corgi: return puppy ? CGPoint(x: 130, y: 144) : CGPoint(x: 135, y: 140)
@@ -278,6 +281,7 @@ struct PuppyArt {
         case .yorkie: jump = 43
         case .dachshund, .corgi, .pug, .mastiff: jump = 29
         case .italianGreyhound, .boxer, .australianShepherd, .blueHeelerMix: jump = 43
+        case .borderCollie: jump = 45
         default: jump = 36
         }
         return TugRound.Dog(spriteMuzzle: CGPoint(x: mouth.x / 2 - 48, y: 96 - mouth.y / 2),
@@ -347,6 +351,8 @@ struct PuppyArt {
         let tugStance = pose == .tug ? tugStance : nil
         let sleepArt = rest?.sleepPose.flatMap(sprites.sleepArt)
         let chase = pose == .tailChase && time != 1 ? DogTailChase(breed: breed, phase: phase) : nil
+        let turnArt = chase != nil && !wardrobe.hat && !wardrobe.sweater
+            ? sprites.illustratedTailTurn(at: phase) : nil
         let chaseOffset = chase?.offset ?? .zero
         let scale = min(rect.width / 120, rect.height / 98)
         let growth = spriteGrowth(for: breed, stage: stage)
@@ -377,8 +383,10 @@ struct PuppyArt {
 
         let bark = pose == .bark && time != 1 ? DogSprites.barkPulse(at: phase) : 0
         let running = [.run, .carryRun, .boneRun].contains(pose)
+        // Both of these breeds have a drawn ground-contact phase in the run atlas.
+        let addsRunningBounce = running && breed != .dachshund && breed != .borderCollie
         let bounce: CGFloat = pose == .play || pose == .pounce ? CGFloat(sin(.pi * phase)) * 6
-            : running && breed != .dachshund ? abs(CGFloat(sin(time * 22))) * 2 : bark * 1.8
+            : addsRunningBounce ? abs(CGFloat(sin(time * 22))) * 2 : bark * 1.8
         let spin: CGFloat = turnProgress.map { cos(.pi * $0) } ?? (pose == .spin ? CGFloat(cos(phase * .pi * 4)) : 1)
         let direction = spin < 0 ? -facing : facing
         let breath = frame == .sleep && rest == nil && time != 1 ? CGFloat(sin(time * 2)) * 0.014 : 0
@@ -389,7 +397,8 @@ struct PuppyArt {
         c.translateBy(x: offset + dreamTwitch * facing + direction * ((rest?.shift ?? 0) + bedNudge),
                       y: (inBed ? -5 : 4) - bounce + nibble + chaseOffset.y - (rest?.rise ?? 0) + bedNudge * 0.52
                           - (tugStance?.lift ?? 0) / scale)
-        c.scaleBy(x: direction * growth * (chase?.width ?? max(0.55, abs(spin))) * (rest?.width ?? 1),
+        let poseWidth = turnArt == nil ? chase?.width ?? max(0.55, abs(spin)) : 1
+        c.scaleBy(x: direction * growth * poseWidth * (rest?.width ?? 1),
                   y: (heightGrowth + breath + dreamTwitch * 0.009) * (rest?.height ?? 1))
         if pose == .bellyRub { c.rotate(by: CGFloat(sin(time * 6)) * 0.065) }
         else if frame == .roll && rest == nil { c.rotate(by: CGFloat(phase - 0.5) * 0.5) }
@@ -405,7 +414,7 @@ struct PuppyArt {
         let rearPaw = tugStance.map { _ in TugJump.rearPaw(for: breed, stage: stage) }
         if let tugStance, let rearPaw { c.concatenate(tugStance.transform(rearPaw: rearPaw)) }
         c.interpolationQuality = .high
-        let chasingArt = chase.map { _ in sprites.tailChaseArt(at: phase) }
+        let chasingArt = turnArt ?? chase.map { _ in sprites.tailChaseArt(at: phase) }
         func drawSprite(_ frame: DogSprites.Frame, art: DogSprites.SleepArt?, opacity: CGFloat, mirrored: Bool = false) {
             guard opacity > 0 else { return }
             c.saveGState()
@@ -484,7 +493,7 @@ struct PuppyArt {
             if opacity < 1 { c.endTransparencyLayer() }
             c.restoreGState()
         }
-        if let chase {
+        if let chase, turnArt == nil {
             let nearSide = chase.nearSide
             if nearSide > 0 && nearSide < 1 {
                 // Blend the two narrow views in a single layer so overlapping
@@ -948,7 +957,7 @@ struct PuppyArt {
         case .lab, .goldenRetriever, .boxer, .dachshund, .mastiff, .greatDane:
             retrieverFace(c, look: look, blocky: breed == .lab || breed == .boxer || breed.largeDogGait != nil, closed: closed, eye: eye)
             nose = CGPoint(x: look.muzzle - 3, y: 0)
-        case .australianShepherd, .blueHeelerMix:
+        case .australianShepherd, .blueHeelerMix, .borderCollie:
             shepherdFace(c, look: look, closed: closed, eye: eye)
             nose = CGPoint(x: 26, y: 0)
         case .sheepdog:

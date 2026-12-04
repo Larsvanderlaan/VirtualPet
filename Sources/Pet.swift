@@ -30,6 +30,7 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
     case italianGreyhound = "italian-greyhound"
     case lab
     case australianShepherd = "australian-shepherd"
+    case borderCollie = "border-collie"
     case blueHeelerMix = "blue-heeler-mix"
     case sheepdog
     case corgi
@@ -50,6 +51,7 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
         case .pug: return DogGait(0.88, 9, 5, 24, 25)
         case .mixed: return DogGait(0.97, 11, 6, 30, 30)
         case .australianShepherd: return DogGait(1.00, 13, 7, 37, 34)
+        case .borderCollie: return DogGait(1.01, 16, 8, 44, 29)
         case .blueHeelerMix: return DogGait(1.00, 15, 7.5, 40, 23)
         case .goldenRetriever: return DogGait(1.04, 14, 7, 39, 37)
         case .lab: return DogGait(1.03, 13, 7, 37, 35)
@@ -97,6 +99,7 @@ enum Breed: String, CaseIterable, Codable, Identifiable {
         case .italianGreyhound: return "Italian Greyhound"
         case .lab: return "Labrador Retriever"
         case .australianShepherd: return "Australian Shepherd"
+        case .borderCollie: return "Border Collie"
         case .blueHeelerMix: return "Blue Heeler Mix"
         case .sheepdog: return "Old English Sheepdog"
         case .corgi: return "Pembroke Welsh Corgi"

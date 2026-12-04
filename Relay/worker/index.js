@@ -7,7 +7,7 @@ const pendingFor = 7 * 86400;
 const deliveryWindow = 15 * 60;
 const deliveryLease = 60;
 const pokeCooldown = 120;
-const breeds = ["mixed", "yorkie", "golden-retriever", "italian-greyhound", "lab", "australian-shepherd", "blue-heeler-mix", "sheepdog", "corgi", "pug", "boxer", "dachshund", "mastiff", "great-dane", "cat"];
+const breeds = ["mixed", "yorkie", "golden-retriever", "italian-greyhound", "lab", "australian-shepherd", "border-collie", "blue-heeler-mix", "sheepdog", "corgi", "pug", "boxer", "dachshund", "mastiff", "great-dane", "cat"];
 const starterTricks = ["come", "spin"];
 const specialtyTricks = ["bow", "high-five", "roll-over"];
 const temperamentLabels = new Set(["Shy", "Outgoing", "Gentle", "Curious", "Observant", "Playful", "Easygoing"]);
@@ -136,7 +136,7 @@ async function inbox(db, identity, now, addedFriend = null) {
     }
     return {
         liveSupported: true, collectibleTricks: true, catsSupported: true, visitCancellation: true,
-        expandedBreedsSupported: true, boxerSupported: true, dachshundSupported: true, largeDogsSupported: true, blueHeelerMixSupported: true, friendRequestsSupported: true, deliveriesSupported: true, backupsSupported: true, socialHistorySupported: true, addedFriend,
+        expandedBreedsSupported: true, boxerSupported: true, dachshundSupported: true, largeDogsSupported: true, blueHeelerMixSupported: true, borderCollieSupported: true, friendRequestsSupported: true, deliveriesSupported: true, backupsSupported: true, socialHistorySupported: true, addedFriend,
         deliveries: deliveries.map(d => ({
             id: d.id, note: d.note, opened: d.opened != null, recipientDogID: d.recipient_dog_id,
             recipientName: d.recipient_name,

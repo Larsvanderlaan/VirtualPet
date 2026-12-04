@@ -18,6 +18,7 @@ enum DogSleepPose: Int, CaseIterable {
         case .goldenRetriever: return [(.side, 54), (.looseCurl, 39), (.bellyUp, 7)]
         case .sheepdog: return [(.side, 42), (.chinOnPaws, 34), (.looseCurl, 24)]
         case .australianShepherd: return [(.chinOnPaws, 43), (.side, 32), (.looseCurl, 25)]
+        case .borderCollie: return [(.chinOnPaws, 47), (.side, 30), (.tightCurl, 19), (.bellyUp, 4)]
         case .blueHeelerMix: return [(.chinOnPaws, 41), (.side, 32), (.tightCurl, 23), (.bellyUp, 4)]
         case .italianGreyhound: return [(.tightCurl, 55), (.side, 37), (.looseCurl, 8)]
         case .cat: return [(.looseCurl, 100)]
@@ -69,6 +70,13 @@ struct DogRest {
 
     func wakingMotion(at elapsed: Double, breed: Breed, reduced: Bool, bedRise: CGFloat = 9) -> Motion {
         if reduced { return Motion(frame: .idle, rise: -bedRise) }
+        if breed == .borderCollie && pose == .tightCurl {
+            // Reverse the drawn curl through the low stretch before standing up.
+            let progress = min(1, max(0, elapsed / (wakeDuration - 0.65)))
+            let step = Int(((1 - progress) * Double(breed.curlFrameCount - 1)).rounded())
+            let rise = -bedRise * smooth((elapsed - 1.65) / (wakeDuration - 1.65))
+            return Motion(frame: .idle, rise: rise, curlStep: step > 0 ? step : nil)
+        }
         // Unroll using each breed's own artwork, then stretch and stand.
         let unroll = 1.0
         if elapsed < unroll {
@@ -177,7 +185,7 @@ extension Breed {
     var curlFrameCount: Int {
         switch self {
         case .dachshund: return 16
-        case .blueHeelerMix: return 24
+        case .blueHeelerMix, .borderCollie: return 24
         default: return 0
         }
     }
