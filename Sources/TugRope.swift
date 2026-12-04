@@ -7,13 +7,17 @@ struct TugStance {
     var height: CGFloat = 1
     var lift: CGFloat = 0
     var pitch: CGFloat = 0
+    var plant: CGFloat = 0
+    var jumpPhase: CGFloat?
 
-    func transform(keepingPawsAt line: CGFloat) -> CGAffineTransform {
+    func transform(rearPaw: CGPoint) -> CGAffineTransform {
         let cosine = cos(pitch), sine = sin(pitch)
         let shear = lean * cosine - height * sine
         let stretch = lean * sine + height * cosine
+        let pivot = CGPoint(x: rearPaw.x * plant, y: Self.pawLine + (rearPaw.y - Self.pawLine) * plant)
         return CGAffineTransform(a: cosine, b: sine, c: shear, d: stretch,
-                                 tx: -shear * line, ty: (1 - stretch) * line)
+                                 tx: (1 - cosine) * pivot.x - shear * pivot.y,
+                                 ty: (1 - stretch) * pivot.y - sine * pivot.x)
     }
 
     mutating func ease(toward goal: TugStance, dt: CGFloat) {
@@ -21,19 +25,31 @@ struct TugStance {
         lean += (goal.lean - lean) * blend
         height += (goal.height - height) * blend
         pitch += (goal.pitch - pitch) * blend
+        plant += (goal.plant - plant) * blend
         lift = goal.lift
+        jumpPhase = goal.jumpPhase
     }
 }
 
 struct TugRound {
     struct Dog {
-        let muzzle: CGPoint
-        let pawLine: CGFloat
+        let spriteMuzzle: CGPoint
+        let rearPaw: CGPoint
+        let spriteScale: CGSize
+        let artScale: CGFloat
         let jumpHeight: CGFloat
+
+        var muzzle: CGPoint { muzzle(in: TugStance()) }
+        var pawLine: CGFloat { TugStance.pawLine * artScale }
+
+        func muzzle(in stance: TugStance) -> CGPoint {
+            let point = spriteMuzzle.applying(stance.transform(rearPaw: rearPaw))
+            return CGPoint(x: point.x * spriteScale.width,
+                           y: pawLine + (point.y - TugStance.pawLine) * spriteScale.height + stance.lift)
+        }
     }
 
     private struct Jump {
-        static let duration = 0.46
         let startedAt: Double
         let origin: CGFloat
         let travel: CGFloat
@@ -75,10 +91,6 @@ struct TugRound {
         gripping || reachingSince != nil || crouchingSince != nil || watchingSince != nil
             || jump != nil || elapsed < landingUntil
     }
-    var airborneStep: Double? {
-        jump.map { 0.08 + 0.60 * (elapsed - $0.startedAt) / Jump.duration }
-    }
-
     var points: [CGPoint] { motion.points }
 
     init(startX: CGFloat, startsAt: Double, playfulness: Double) {
@@ -168,15 +180,13 @@ struct TugRound {
         }
 
         if let jump {
-            let progress = bounded(CGFloat((elapsed - jump.startedAt) / Jump.duration), 0...1)
-            let position = bounded(jump.origin + jump.travel * progress * (2 - progress), dogLimits)
+            let motion = TugJump(phase: bounded(CGFloat((elapsed - jump.startedAt) / TugJump.duration), 0...1))
+            let flight = motion.flight
+            let position = bounded(jump.origin + jump.travel * flight * (2 - flight), dogLimits)
             velocity = (position - x) / dt
             x = position
-            goal.lift = reducedMotion ? 0 : dog.jumpHeight * 4 * progress * (1 - progress)
-            goal.lean = 0.12
-            goal.height = 1.12
-            goal.pitch = 0.23 * sin(2 * .pi * progress)
-            if !gripping && !reducedMotion && elapsed >= mayBiteAt && (0.14...0.82).contains(progress) {
+            goal = motion.stance(jumpHeight: dog.jumpHeight)
+            if !gripping && !reducedMotion && elapsed >= mayBiteAt && (0.07...0.87).contains(flight) {
                 var reach = stance
                 reach.ease(toward: goal, dt: dt)
                 let jaw = mouth(at: floor, dog: dog, stance: reach)
@@ -184,10 +194,10 @@ struct TugRound {
                     catchRope(at: tip)
                 }
             }
-            if progress >= 1 || reducedMotion {
+            if motion.phase >= 1 || reducedMotion {
                 self.jump = nil
                 mayJumpAt = elapsed + 2.45 - 1.05 * playfulness
-                landingUntil = elapsed + 0.14
+                landingUntil = elapsed + 0.18
             }
         }
 
@@ -222,8 +232,10 @@ struct TugRound {
                 let line = motion.points[3]
                 let slope = bounded((line.y - jaw.y) / max(15, abs(line.x - jaw.x)), -1...1)
                 let load = bounded(tension / 36, 0...1)
-                goal.lean = -0.29 * load - min(0.11, retreat * 0.0011)
-                goal.height = 1 + 0.25 * slope - 0.09 * load
+                if goal.jumpPhase == nil {
+                    goal.lean = -0.29 * load - min(0.11, retreat * 0.0011)
+                    goal.height = 1 + 0.25 * slope - 0.09 * load
+                }
             }
         }
         if !gripping && jump == nil {
@@ -235,7 +247,10 @@ struct TugRound {
             move(at: speed, limits: dogLimits, dt: dt)
         }
 
-        if elapsed < landingUntil { goal.height -= 0.16 * CGFloat((landingUntil - elapsed) / 0.14) }
+        if elapsed < landingUntil {
+            let recovery = CGFloat(1 - (landingUntil - elapsed) / 0.18)
+            goal.height -= 0.18 * sin(.pi * recovery)
+        }
         stance.ease(toward: reducedMotion ? TugStance() : goal, dt: dt)
         var anchor: CGPoint?
         if gripping {
@@ -295,7 +310,7 @@ struct TugRound {
                 crouchingSince = nil
                 watchingSince = nil
             }
-            return TugStance(lean: -0.17 * prep, height: 1 - 0.18 * prep)
+            return TugStance(lean: -0.17 * prep, height: 1 - 0.18 * prep, plant: prep)
         }
 
         crouchingSince = nil
@@ -315,8 +330,8 @@ struct TugRound {
     }
 
     private func mouth(at floor: CGFloat, dog: Dog, stance: TugStance) -> CGPoint {
-        let offset = dog.muzzle.applying(stance.transform(keepingPawsAt: dog.pawLine))
-        return CGPoint(x: x + facing * offset.x, y: floor + offset.y + stance.lift)
+        let offset = dog.muzzle(in: stance)
+        return CGPoint(x: x + facing * offset.x, y: floor + offset.y)
     }
 }
 

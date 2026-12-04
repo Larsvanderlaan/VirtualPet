@@ -415,7 +415,7 @@ final class Desktop {
         if dogChanged {
             if case .walk = game { endSoloPlay() }
             stopVisitScene()
-            if refreshment?.contents == .water { clearDish() }
+            clearDish()
         }
         if pet.quiet || pet.kind != prior.kind || moveToPerch {
             scheduledRoutine = nil
@@ -434,7 +434,7 @@ final class Desktop {
         let relocated = screen != desired || moveToPerch
         if relocated {
             if case .walk = game { endSoloPlay() }
-            if refreshment?.contents == .water { clearDish() }
+            clearDish()
             clearCourier()
             stopVisitScene()
             clearVisitBall()
@@ -589,20 +589,20 @@ final class Desktop {
         endSoloPlay()
         clearDish()
         ledge = nil
-        if contents == .water { approachingLedge = nil }
+        approachingLedge = nil
         let direction: CGFloat = home.x < screen.visibleFrame.midX ? 1 : -1
         let bowlX = clamp(home.x + direction * (contents == .kibble ? 150 : 122), on: screen)
-        let water = contents == .water
-            ? PuppyArt.waterBowlLayout(breed: home.canvas.breed, stage: home.canvas.stage, in: home.canvas.artBounds) : nil
-        let bowlOffset = water?.forward
+        let layout = PuppyArt.diningBowlLayout(contents, breed: home.canvas.breed,
+                                              stage: home.canvas.stage, in: home.canvas.artBounds)
+        let bowlOffset = layout?.forward
             ?? (PuppyArt.diningMuzzle(breed: home.canvas.breed, stage: home.canvas.stage, in: home.canvas.artBounds) + 3)
         let stop = clamp(bowlX - direction * bowlOffset, on: screen)
         refreshment = Refreshment(contents: contents, direction: direction)
         home.canvas.showsBowl = false
         dish.show(contents, at: stop + direction * bowlOffset, floor: screen.visibleFrame.minY + 3,
-                  facing: direction, scale: water?.scale ?? 1)
-        home.move(to: stop, speed: contents == .kibble ? 220 : 98, then: .idle,
-                  traveling: contents == .water ? .walk : .run, facing: contents == .water ? direction : nil)
+                  scale: layout?.scale ?? 1)
+        let pace: CGFloat = pet.kind == .dog ? (contents == .kibble ? 112 : 98) : 220
+        home.move(to: stop, speed: pace, then: .idle, traveling: pet.kind == .dog ? .walk : .run, facing: direction)
         if contents == .kibble { noticeAttention(at: time) }
         nextWalk = time + 8
         nextWater = max(nextWater, time + 180)
@@ -610,13 +610,13 @@ final class Desktop {
 
     private func stepDish(at time: Double, floor: CGFloat) {
         guard var refreshment, home.target == nil else { return }
-        if refreshment.contents == .water && abs((homeFloor ?? floor) - floor) > 0.5 { return }
+        guard abs((homeFloor ?? floor) - floor) <= 0.5 else { return }
         let startedAt = refreshment.startedAt ?? time
         refreshment.startedAt = startedAt
         self.refreshment = refreshment
         let elapsed = time - startedAt
         let breed = home.canvas.breed
-        let duration = refreshment.contents == .water ? DrinkingMotion.duration(for: breed) : DishContents.mealDuration
+        let duration = refreshment.contents == .water ? DrinkingMotion.duration(for: breed) : MealMotion.duration
         if elapsed >= duration {
             clearDish()
             if refreshment.contents == .kibble {
@@ -631,22 +631,18 @@ final class Desktop {
             let motion = DrinkingMotion(elapsed: elapsed, breed: breed, reduced: reduced)
             home.canvas.drinking = motion
             if home.pose != .drink { home.act(.drink, for: duration - elapsed, now: time) }
-            dish.update(contactAge: motion.contactAge, remaining: 0, jaw: 0)
+            dish.update(contactAge: motion.contactAge)
             return
         }
-        let motion = DishContents.mealMotion(at: elapsed)
-        let pose: Pose
-        if motion.headDown {
-            pose = .eat
-        } else if pet.kind == .dog {
-            pose = motion.dip > 0.42 && !reduced ? .mealDip : .chew
+        let motion = MealMotion(elapsed: elapsed, reduced: reduced)
+        if pet.kind == .dog {
+            home.canvas.meal = motion
+            if home.pose != .eat { home.act(.eat, for: duration - elapsed, now: time) }
         } else {
-            pose = .idle
+            let pose: Pose = motion.lowering > 0.5 ? .eat : .idle
+            if home.pose != pose || home.until <= time { home.act(pose, for: 0.6, now: time) }
         }
-        home.canvas.bite = motion.jaw
-        home.canvas.diningDip = motion.dip
-        if home.pose != pose || home.until <= time { home.act(pose, for: 0.6, now: time) }
-        dish.update(motion)
+        dish.update(remaining: motion.remaining)
     }
 
     private func clearDish() {
@@ -656,6 +652,7 @@ final class Desktop {
         home.canvas.bite = 0
         home.canvas.diningDip = 0
         home.canvas.drinking = nil
+        home.canvas.meal = nil
         home.act(.idle, for: 0.6, now: now)
         dish.clear()
     }
@@ -1215,9 +1212,8 @@ final class Desktop {
         if round.gripping || round.stance.lift > 0 { playEffort += delta }
         canvas.facing = round.facing
         let moving = abs(round.velocity) > (home.pose == .run ? 12 : 20)
-        let stepping = !reduced && round.stance.lift == 0 && (round.gripping || (round.bracing && moving))
+        let stepping = !reduced && round.stance.jumpPhase == nil && (round.gripping || (round.bracing && moving))
         home.tugStep(to: round.x, moving: stepping)
-        if !reduced, let step = round.airborneStep { canvas.tugStep = step }
         canvas.tugStance = round.stance
         canvas.tugResting = round.resting
         let pose: Pose = round.bracing ? .tug : moving ? .run : .idle
@@ -1521,4 +1517,3 @@ private extension Trick {
         }
     }
 }
-

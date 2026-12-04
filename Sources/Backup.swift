@@ -85,7 +85,7 @@ extension Disk {
         } catch let error as CocoaError where [.fileNoSuchFile, .fileReadNoSuchFile].contains(error.code) {
             // A failed legacy import can leave only pet.json or social.json.
         }
-        try save(state, DogSave.fileName)
+        try save(state, DogSave.fileName, preservingPreviousSave: false)
     }
 }
 
@@ -203,7 +203,7 @@ struct DogBackup: Codable {
         return output
     }
 
-    private static func decode(_ data: Data) throws -> Self {
+    static func decode(_ data: Data) throws -> Self {
         guard data.count <= fileLimit,
               let archive = try? JSONDecoder().decode(Self.self, from: data) else { throw BackupError.invalid }
         guard archive.version == 1 || archive.version == 2 else { throw BackupError.version }

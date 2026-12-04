@@ -278,11 +278,12 @@ struct Pet: Codable {
     var spontaneousCursorChase: Bool?
 
     static let catsEnabled = false
+    static let adultExperience = 12
     var kind: PetKind { Self.catsEnabled ? selectedKind ?? .dog : .dog }
     var canChooseStartingBreed: Bool { needsBreedChoice == true && experience == 0 }
     var stage: Int {
         let progress = kind == .cat ? catExperience ?? 0 : experience
-        return progress >= 12 ? 2 : progress >= 5 ? 1 : 0
+        return progress >= Self.adultExperience ? 2 : progress >= 5 ? 1 : 0
     }
     var age: String { Self.ageLabel(stage, kind: kind) }
     static func ageLabel(_ stage: Int, kind: PetKind = .dog) -> String {
@@ -479,9 +480,10 @@ struct Disk {
         return try JSONDecoder().decode(type, from: bytes)
     }
 
-    func save<T: Encodable>(_ value: T, _ name: String) throws {
+    func save<T: Encodable>(_ value: T, _ name: String, preservingPreviousSave: Bool = true) throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
+        if name == DogSave.fileName && preservingPreviousSave { try preserveDogSaveIfNeeded() }
         let place = root.appendingPathComponent(name)
         try writePrivateFile(JSONEncoder().encode(value), to: place)
     }
