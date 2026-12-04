@@ -20,7 +20,8 @@ final class DogSprites {
     private let isLargeDog: Bool
     private let face: DogFace
     let drinkingMuzzle: CGPoint
-    private let drinkingFrames = NSCache<NSNumber, CGImage>()
+    private let bowls = NSCache<NSNumber, CGImage>()
+    private static let loweringSteps = 16
     private let yorkieJaw: YorkieJaw?
     private let boxerPant: CGImage?
     private let lookArt: DogLookArt?
@@ -74,7 +75,7 @@ final class DogSprites {
         self.breed = breed
         self.gait = breed.gait
         drinkingMuzzle = DrinkingArt.muzzle(for: breed, puppy: puppy)
-        drinkingFrames.countLimit = 20
+        bowls.countLimit = 24
         self.isLargeDog = breed.largeDogGait != nil
         yorkieJaw = breed == .yorkie ? YorkieJaw() : nil
         let styling = DogLookArt(breed: breed, puppy: puppy, look: look)
@@ -185,19 +186,34 @@ final class DogSprites {
     var standingMouth: CGPoint { face.standingMouth }
     var drawsCarriedBall: Bool { redraw != nil }
 
-    func drinkingArt(lowering: CGFloat, mouthRow: CGFloat) -> CGImage {
-        let levels = 16
+    func bowlArt(lowering: CGFloat, mouthRow: CGFloat) -> CGImage {
+        let levels = Self.loweringSteps
         let step = Int((lowering * CGFloat(levels)).rounded())
         guard step > 0 else { return self[.idle] }
         let row = Int(mouthRow.rounded())
         let key = NSNumber(value: row * (levels + 1) + step)
-        if let cached = drinkingFrames.object(forKey: key) { return cached }
+        if let cached = bowls.object(forKey: key) { return cached }
         guard let frame = DrinkingArt.lowering(self[.idle], from: standingMouth,
                                                to: self[.sniff], from: drinkingMuzzle,
                                                mouthRow: CGFloat(row), amount: CGFloat(step) / CGFloat(levels))
         else { return self[.sniff] }
-        drinkingFrames.setObject(frame, forKey: key)
+        bowls.setObject(frame, forKey: key)
         return frame
+    }
+
+    func mealArt(_ motion: MealMotion, mouthRow: CGFloat) -> CGImage {
+        let image = bowlArt(lowering: motion.lowering, mouthRow: mouthRow)
+        let jaw = Int((motion.jaw * 6).rounded())
+        guard jaw > 0 else { return image }
+        let level = Int((motion.lowering * CGFloat(Self.loweringSteps)).rounded())
+        let reach = CGFloat(level) / CGFloat(Self.loweringSteps)
+        let key = "\(name):meal:\(Int(mouthRow.rounded())):\(level):\(jaw)" as NSString
+        if let cached = Self.expressiveFrames.object(forKey: key) { return cached }
+        let mouth = CGPoint(x: standingMouth.x + reach * (drinkingMuzzle.x - standingMouth.x),
+                            y: standingMouth.y + reach * (mouthRow.rounded() - standingMouth.y))
+        guard let chewed = face.chewing(image, at: mouth, amount: CGFloat(jaw) / 6) else { return image }
+        Self.expressiveFrames.setObject(chewed, forKey: key, cost: chewed.bytesPerRow * chewed.height)
+        return chewed
     }
 
     func barkArt(at phase: Double, reduced: Bool) -> CGImage {

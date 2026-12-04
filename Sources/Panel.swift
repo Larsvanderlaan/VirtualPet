@@ -67,6 +67,7 @@ struct CarePanel: View {
             Text("VirtualPet couldn’t read your save. Restore a backup or start fresh. Your old save will be kept.")
                 .font(.system(size: 12))
                 .fixedSize(horizontal: false, vertical: true)
+            button("Open Automatic Backups…", icon: "folder") { app.openAutomaticBackups() }
             button("Restore from File…", icon: "doc", primary: true) { app.chooseDogBackup() }
             button("Restore from Link…", icon: "link") { app.pasteDogRestoreLink() }
             if app.canUndoRestore {
@@ -296,7 +297,10 @@ struct CarePanel: View {
     }
 
     private var firstPuppySetupButton: some View {
-        button("Set Up Puppy…", icon: "pawprint", primary: true) { app.chooseFirstPuppy() }
+        button("Set Up Puppy…", icon: "pawprint", primary: true) {
+            closePanel()
+            Task { @MainActor in app.chooseFirstPuppy() }
+        }
             .disabled(!app.canManageDogs)
     }
 
@@ -307,7 +311,10 @@ struct CarePanel: View {
                 Button("\(dog.pet.name) · \(dog.pet.breed.name)") { app.switchDog(to: dog.id) }
             }
             Divider()
-            Button("Adopt a Puppy…") { app.chooseNewPuppy() }
+            Button("Adopt a Dog…") {
+                closePanel()
+                Task { @MainActor in app.chooseNewDog() }
+            }
             if app.pet.experience > 0 {
                 Button("Start Over as a Puppy…") { app.restartDogGrowth() }
             }
@@ -1041,7 +1048,10 @@ struct CarePanel: View {
     private var settings: some View {
         Menu {
             if app.pet.kind == .dog {
-                Button("Edit Dog…") { app.editDogProfile() }
+                Button("Edit Dog…") {
+                    closePanel()
+                    Task { @MainActor in app.editDogProfile() }
+                }
                     .disabled(!app.canManageDogs)
                 Divider()
             }
@@ -1064,6 +1074,17 @@ struct CarePanel: View {
                     .disabled(app.busy)
             }
             Menu("Backup") {
+                Button("Open Automatic Backups…") { app.openAutomaticBackups() }
+                Divider()
+                Toggle("Daily relay backups", isOn: Binding(get: { app.dailyRelayBackups },
+                    set: { app.setDailyRelayBackups($0) }))
+                    .disabled(app.busy || app.relayBackupBusy || app.inbox.backupsSupported != true)
+                Text(app.relayBackupSummary)
+                Button("Back Up to Relay Now") { Task { await app.backUpDogsNow() } }
+                    .disabled(app.busy || app.relayBackupBusy || !app.dailyRelayBackups)
+                Button("Restore from Relay…") { Task { await app.restoreRelayBackup() } }
+                    .disabled(app.busy || app.relayBackupBusy || app.inbox.backupsSupported != true)
+                Divider()
                 Button("Save Backup File…") { app.saveDogBackup() }
                 Button("Copy Restore Link") { app.copyDogRestoreLink() }
                 Divider()

@@ -45,7 +45,7 @@ After verification passes, unzip `VirtualPet-source.zip` and run `bash install-v
 - **If you used Script Editor**, choose **Settings → Quit VirtualPet**, then open your saved **Install-VirtualPet.scpt** and click **Run** again.
 - **If you used Terminal**, choose **Settings → Quit VirtualPet**, grab a fresh [source ZIP](https://github.com/Larsvanderlaan/VirtualPet/archive/refs/heads/main.zip), and follow the Terminal installation steps again.
 
-Updating keeps your pet, progress, and friends.
+Updating keeps all your dogs, progress, and friends. The installer replaces the app; your save stays in `~/Library/Application Support/VirtualPet`. The app also keeps a private local snapshot before a new build or day first changes an existing save.
 
 ## Add friends
 
@@ -69,7 +69,7 @@ Updating keeps your pet, progress, and friends.
 
 - Click the paw in your menu bar to open the panel. Click **×** in the top-right corner to hide it.
 - When you first launch VirtualPet, choose your puppy’s breed, name, gender, and look. Click **Shuffle** for another name or type your own. If you choose **Later**, use **Care → Set Up Puppy…** before your puppy gains experience.
-- To adopt again, choose **Care → My Dogs → Adopt a Puppy…**. The same setup opens with a name suggestion. Switch dogs from **My Dogs**. Each dog has their own profile, personality, and progress. One dog appears on your desktop at a time.
+- To adopt again, choose **Care → My Dogs → Adopt a Dog…**. Choose a puppy or an adult dog, preview their appearance, and enter a name or shuffle the suggestion. Switch dogs from **My Dogs**. Each dog has their own profile, personality, and progress. One dog appears on your desktop at a time.
 - As your dog gains experience, they grow from a puppy to a young dog and then an adult, with a different look at each stage.
 - Choose **Care → My Dogs → Start Over as a Puppy…** to reset your active dog's growth and keep their training and bond. **Undo Growth Reset** brings back their previous growth.
 - Use **Care** to feed your dog or tuck them in. Dogs sometimes dream in bed.
@@ -80,6 +80,10 @@ Updating keeps your pet, progress, and friends.
 - Your dog may give a little woof when they come over for attention. Use **Settings → Behavior → Bark sounds** if you want to hear it.
 ## Back up and restore
 
+- **Settings → Backup → Open Automatic Backups…** opens up to 30 local snapshots, including snapshots from before updates. Restore one with **Restore from File…**. They include your relay accounts; keep these files private.
+- **Daily relay backups** asks once before uploading all your dogs, traits, training, and progress. When enabled, VirtualPet backs up once per UTC day while open and connected, and retries after an offline period. The relay keeps up to 30 snapshots and the menu shows the last successful backup. **Back Up to Relay Now** makes an extra snapshot.
+- **Restore from Relay…** lets you choose a dated snapshot and asks before replacing your dogs. Turning daily backups off queues deletion of your relay snapshots. Local saves remain on your Mac. Relay backups exclude account credentials and letters; the relay operator can read dog states. Copies already exported by the operator are separate.
+- If the relay backup controls are unavailable, the relay needs an update. Access to relay backups uses your existing relay account. Keep a backup file too, especially before moving to a new Mac.
 - **Settings → Backup → Save Backup File…** saves all your dogs and relay accounts. Choose **Restore from File…** and select the `.virtualpet` file to restore that collection and its saved relay accounts.
 - **Settings → Backup → Copy Restore Link** saves a portable copy of your active dog. Choose **Restore from Link…**, paste the link, and confirm to replace your active dog.
 - Use **Settings → Backup → Undo Last Restore…** to return to your previous save when the option is available.
