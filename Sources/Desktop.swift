@@ -1125,14 +1125,15 @@ final class Desktop {
                       dog: dog, delta: delta, reducedMotion: reduced)
         if round.gripping || round.stance.lift > 0 { playEffort += delta }
         canvas.facing = round.facing
-        home.tugStep(to: round.x, moving: round.gripping && round.stance.lift == 0 && !reduced)
+        let moving = abs(round.velocity) > (home.pose == .run ? 12 : 20)
+        let stepping = !reduced && round.stance.lift == 0 && (round.gripping || (round.bracing && moving))
+        home.tugStep(to: round.x, moving: stepping)
         if !reduced, let step = round.airborneStep { canvas.tugStep = step }
         canvas.tugStance = round.stance
         canvas.tugResting = round.resting
-        let moving = abs(round.velocity) > (home.pose == .run ? 12 : 20)
         let pose: Pose = round.bracing ? .tug : moving ? .run : .idle
         if home.pose != pose || home.until <= time { home.act(pose, for: round.endsAt - time, now: time) }
-        rope.draw(round.points, in: TugRound.drawingBounds(in: visible, floor: floor), below: home.window)
+        rope.draw(round.points, in: visible.integral, below: home.window)
         game = .tug(round)
     }
 

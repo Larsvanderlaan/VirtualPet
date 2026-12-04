@@ -510,7 +510,7 @@ struct CarePanel: View {
                 let (title, instructions) = switch game {
                 case .fetch: ("Fetch", "\(app.pet.name) is fetching the ball.")
                 case .cursor: ("Cursor chase", "Move your pointer and \(app.pet.name) will chase it.")
-                case .tug: ("Tug-of-war", "Swing the rope near your dog or hold it just above \(app.pet.objectPronoun) for a jump. Give it a firm pull to win it back.")
+                case .tug: ("Tug-of-war", "Bring the loose end to your dog. Hold the end just above \(app.pet.objectPronoun) for a jump. Give the rope a firm pull to win it back.")
                 case .bone: ("Chew time", "\(app.pet.name) is enjoying a bone.")
                 }
                 section(title)
