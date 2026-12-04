@@ -425,6 +425,7 @@ final class Desktop {
     private var scheduledRoutine: (activity: VisitActivity, at: Double)?
     private var departing = false
     private var timer: Timer?
+    private var clockGeneration = 0
     private var slowClock = false
     private var screen: NSScreen?
     private var ledge: WindowLedge? { didSet { approachingLedge = nil } }
@@ -622,9 +623,11 @@ final class Desktop {
         timer?.invalidate()
         slowClock = slow
         let interval = 1 / (slow ? 8 : framesPerSecond)
-        let clock = Timer(timeInterval: interval, repeats: true) { [weak self] clock in
-            Task { @MainActor [weak self, weak clock] in
-                guard let self, let clock, self.timer === clock else { return }
+        clockGeneration &+= 1
+        let generation = clockGeneration
+        let clock = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.timer != nil, self.clockGeneration == generation else { return }
                 self.step()
             }
         }

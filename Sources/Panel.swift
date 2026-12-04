@@ -885,49 +885,51 @@ struct CarePanel: View {
 
     private var friends: some View {
         Group {
-            if !app.network.isEmpty {
-                Text(app.network).font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(forest).fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            }
-            if app.pendingPostcardCount > 0 {
-                Text("\(app.pendingPostcardCount) postcard\(app.pendingPostcardCount == 1 ? "" : "s") waiting to sync")
-                    .font(.system(size: 11))
-                    .foregroundStyle(forest)
-            }
-            if app.relayNeedsReconnect != nil {
-                button("Reconnect Friends…", icon: "arrow.clockwise", primary: true) {
-                    Task { await app.reconnectRelay() }
+            Group {
+                if !app.network.isEmpty {
+                    Text(app.network).font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(forest).fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
-                .disabled(app.busy)
-            }
-            if let liveVisit = app.liveVisit, liveVisit.id != app.playing?.id {
-                card {
-                    section("Live with \(liveVisit.recipientName)")
-                    liveControls
+                if app.pendingPostcardCount > 0 {
+                    Text("\(app.pendingPostcardCount) postcard\(app.pendingPostcardCount == 1 ? "" : "s") waiting to sync")
+                        .font(.system(size: 11))
+                        .foregroundStyle(forest)
                 }
-            }
-            if let visit = app.playing { visitCard(visit) }
-            if !app.incoming.isEmpty {
-                ForEach(app.incoming.filter { $0.id != app.playing?.id }) { visit in
+                if app.relayNeedsReconnect != nil {
+                    button("Reconnect Friends…", icon: "arrow.clockwise", primary: true) {
+                        Task { await app.reconnectRelay() }
+                    }
+                    .disabled(app.busy)
+                }
+                if let liveVisit = app.liveVisit, liveVisit.id != app.playing?.id {
                     card {
-                        section("\(visit.senderName) wants to visit")
-                        HStack {
-                            if visit.isLegacyCatVisit {
-                                Text("This visit needs a dog.").font(.system(size: 10))
-                            } else {
-                                button(visit.status == "accepted" ? "Resume" : "Welcome", icon: "door.left.hand.open",
-                                       primary: true) { Task { await app.host(visit) } }
-                                    .disabled(app.busy)
+                        section("Live with \(liveVisit.recipientName)")
+                        liveControls
+                    }
+                }
+                if let visit = app.playing { visitCard(visit) }
+                if !app.incoming.isEmpty {
+                    ForEach(app.incoming.filter { $0.id != app.playing?.id }) { visit in
+                        card {
+                            section("\(visit.senderName) wants to visit")
+                            HStack {
+                                if visit.isLegacyCatVisit {
+                                    Text("This visit needs a dog.").font(.system(size: 10))
+                                } else {
+                                    button(visit.status == "accepted" ? "Resume" : "Welcome", icon: "door.left.hand.open",
+                                           primary: true) { Task { await app.host(visit) } }
+                                        .disabled(app.busy)
+                                }
+                                if visit.status == "pending" {
+                                    button("Decline", icon: nil) { Task { await app.decline(visit) } }
+                                        .disabled(app.busy)
+                                } else {
+                                    button("End visit", icon: "stop.circle") { app.closeAcceptedVisit(visit) }
+                                }
                             }
-                            if visit.status == "pending" {
-                                button("Decline", icon: nil) { Task { await app.decline(visit) } }
-                                    .disabled(app.busy)
-                            } else {
-                                button("End visit", icon: "stop.circle") { app.closeAcceptedVisit(visit) }
-                            }
+                            .disabled(app.isInVisit)
                         }
-                        .disabled(app.isInVisit)
                     }
                 }
             }
@@ -1460,19 +1462,21 @@ struct CarePanel: View {
                     .disabled(app.busy)
             }
             Menu("Backup") {
-                Button("Open Automatic Backups…") { app.openAutomaticBackups() }
-                Divider()
-                Toggle("Daily relay backups", isOn: Binding(get: { app.dailyRelayBackups },
-                    set: { app.setDailyRelayBackups($0) }))
-                    .disabled(app.busy || app.relayBackupBusy || app.inbox.backupsSupported != true)
-                Text(app.relayBackupSummary)
-                if app.inbox.backupsSupported == true && app.inbox.socialHistorySupported != true {
-                    Text("Update your relay to back up scrapbook and playdate history.")
+                Group {
+                    Button("Open Automatic Backups…") { app.openAutomaticBackups() }
+                    Divider()
+                    Toggle("Daily relay backups", isOn: Binding(get: { app.dailyRelayBackups },
+                        set: { app.setDailyRelayBackups($0) }))
+                        .disabled(app.busy || app.relayBackupBusy || app.inbox.backupsSupported != true)
+                    Text(app.relayBackupSummary)
+                    if app.inbox.backupsSupported == true && app.inbox.socialHistorySupported != true {
+                        Text("Update your relay to back up scrapbook and playdate history.")
+                    }
+                    Button("Back Up to Relay Now") { Task { await app.backUpDogsNow() } }
+                        .disabled(app.busy || app.relayBackupBusy || !app.dailyRelayBackups)
+                    Button("Restore from Relay…") { Task { await app.restoreRelayBackup() } }
+                        .disabled(app.busy || app.relayBackupBusy || app.inbox.backupsSupported != true)
                 }
-                Button("Back Up to Relay Now") { Task { await app.backUpDogsNow() } }
-                    .disabled(app.busy || app.relayBackupBusy || !app.dailyRelayBackups)
-                Button("Restore from Relay…") { Task { await app.restoreRelayBackup() } }
-                    .disabled(app.busy || app.relayBackupBusy || app.inbox.backupsSupported != true)
                 Divider()
                 Button("Save Backup File…") { app.saveDogBackup() }
                 Button("Copy Restore Link") { app.copyDogRestoreLink() }
