@@ -1,43 +1,11 @@
-use framework "AppKit"
+use framework "Foundation"
 
 property latestSource : "https://github.com/Larsvanderlaan/VirtualPet/archive/refs/heads/main.zip"
 property workerSource : "__VIRTUALPET_INSTALLER_WORKER__"
 
 on run
 	set destinationFolder to (current application's NSString's stringWithString:"~/Applications")'s stringByExpandingTildeInPath() as text
-	set minimumSystem to {majorVersion:13, minorVersion:0, patchVersion:0}
-	set supportsSystem to (current application's NSProcessInfo's processInfo()'s isOperatingSystemAtLeastVersion:minimumSystem) as boolean
-	if not supportsSystem then
-		my showAlert("VirtualPet needs macOS 13 or later.", "", "Close", "", true)
-		return
-	end if
-
-	if my commandStatus("/usr/bin/xcode-select", {"-p"}) is not 0 then
-		if my showAlert("Install Apple’s Command Line Tools", "VirtualPet needs these free Apple tools for setup. After Apple finishes, return here and click Run again.", "Install Apple Tools", "Cancel", false) then
-			if my commandStatus("/usr/bin/xcode-select", {"--install"}) is not 0 then
-				my showAlert("Check the Apple installer", "If the Apple installer is already open, let it finish and then click Run again.", "Close", "", true)
-			end if
-		end if
-		return
-	end if
-
-	set fileManager to current application's NSFileManager's defaultManager()
-	set appPath to destinationFolder & "/VirtualPet.app"
-	if (fileManager's fileExistsAtPath:appPath) as boolean then
-		set checkCommand to "/usr/bin/pgrep -u \"$(/usr/bin/id -u)\" -x VirtualPet"
-		if my commandStatus("/bin/sh", {"-c", checkCommand}) is 0 then
-			my showAlert("Quit VirtualPet first", "Choose Settings → Quit VirtualPet from the paw menu, then return here and click Run again.", "Close", "", true)
-			return
-		end if
-	end if
-
-	if my showAlert("Install VirtualPet?", "The installer window shows the download and build. You can close Script Editor while it works.", "Install", "Cancel", false) then
-		try
-			my startInstaller(latestSource, destinationFolder)
-		on error failure
-			my showAlert("VirtualPet couldn’t start installing", failure, "Close", "", true)
-		end try
-	end if
+	my startInstaller(latestSource, destinationFolder)
 end run
 
 on startInstaller(sourceURL, destinationFolder)
@@ -71,13 +39,3 @@ on commandStatus(programPath, programArguments)
 	processTask's waitUntilExit()
 	return (processTask's terminationStatus()) as integer
 end commandStatus
-
-on showAlert(heading, details, firstButton, secondButton, isWarning)
-	set installAlert to current application's NSAlert's alloc()'s init()
-	if isWarning then installAlert's setAlertStyle:(current application's NSAlertStyleWarning)
-	installAlert's setMessageText:heading
-	installAlert's setInformativeText:details
-	installAlert's addButtonWithTitle:firstButton
-	if secondButton is not "" then installAlert's addButtonWithTitle:secondButton
-	return ((installAlert's runModal()) as integer) is (current application's NSAlertFirstButtonReturn as integer)
-end showAlert
