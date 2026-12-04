@@ -11,10 +11,10 @@ VirtualPet is free and runs on macOS 13 or later on Apple silicon or Intel.
 **Install without Terminal**
 
 1. [Download Install-VirtualPet.scpt](https://github.com/Larsvanderlaan/VirtualPet/raw/refs/heads/main/Install-VirtualPet.scpt) and double-click it in Finder.
-2. Click **Run ▶** in Script Editor. If Apple asks to install its free Command Line Tools, let the installation finish, then click **Run** again.
+2. Click **Run ▶** in Script Editor, then click **Install**. If Apple asks to install its free Command Line Tools, let that finish, then click **Run** again.
 3. Once VirtualPet opens, click the paw in the menu bar to see your pet.
 
-The script downloads the latest source from GitHub and builds VirtualPet on your Mac.
+The download and build run in the background and can take several minutes. You can close Script Editor after clicking **Install**. VirtualPet opens when it is ready.
 
 **Install from Terminal**
 
@@ -42,7 +42,7 @@ After verification passes, unzip `VirtualPet-source.zip` and run `bash install-v
 ## Update VirtualPet
 
 - **If your menu has Check for Updates…**, open the paw menu, click the **Settings** gear, and choose **Check for Updates…**.
-- **If you used Script Editor**, choose **Settings → Quit VirtualPet**, then open your saved **Install-VirtualPet.scpt** and click **Run** again.
+- **If you used Script Editor**, choose **Settings → Quit VirtualPet**, then [download the current installer](https://github.com/Larsvanderlaan/VirtualPet/raw/refs/heads/main/Install-VirtualPet.scpt), open it, and click **Run → Install**.
 - **If you used Terminal**, choose **Settings → Quit VirtualPet**, grab a fresh [source ZIP](https://github.com/Larsvanderlaan/VirtualPet/archive/refs/heads/main.zip), and follow the Terminal installation steps again.
 
 Updating keeps all your dogs, progress, and friends. The installer replaces the app; your save stays in `~/Library/Application Support/VirtualPet`. The app also keeps a private local snapshot before a new build or day first changes an existing save.

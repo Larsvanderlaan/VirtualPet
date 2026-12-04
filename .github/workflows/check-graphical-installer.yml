@@ -1,0 +1,82 @@
+name: Check the graphical installer
+on:
+  pull_request:
+    paths:
+      - install-virtualpet.applescript
+      - Install-VirtualPet.scpt
+permissions:
+  contents: read
+jobs:
+  check:
+    name: Compile and run the installer on macOS
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Compile the downloadable installer
+        shell: bash
+        run: |
+          /usr/bin/osacompile -o "$RUNNER_TEMP/Install-VirtualPet.scpt" install-virtualpet.applescript
+          /usr/bin/osadecompile "$RUNNER_TEMP/Install-VirtualPet.scpt" > "$RUNNER_TEMP/installer.txt"
+          rg -q 'on startInstaller' "$RUNNER_TEMP/installer.txt"
+          python3 - "$RUNNER_TEMP/Install-VirtualPet.scpt" <<'PY'
+          from pathlib import Path
+          import base64, hashlib, sys
+          compiled = Path(sys.argv[1]).read_bytes()
+          print('COMPILED-SHA256:' + hashlib.sha256(compiled).hexdigest())
+          encoded = base64.b64encode(compiled).decode()
+          for index, offset in enumerate(range(0, len(encoded), 2048)):
+              print(f'COMPILED-SCPT:{index}:{encoded[offset:offset+2048]}')
+          PY
+      - name: Exercise the background launch and archive installation
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP" <<'PY'
+          from pathlib import Path
+          import re, subprocess, sys, time, zipfile
+          root = Path(sys.argv[1])
+          source = Path('install-virtualpet.applescript').read_text()
+          test = re.sub(r'(?ms)^on run\n.*?^end run$',
+                        'on run arguments\n\tmy startInstaller(item 1 of arguments, item 2 of arguments)\nend run',
+                        source, count=1)
+          test = test.replace("--proto '=https' --proto-redir '=https'", "--proto '=file'")
+          test = re.sub(r'(?ms)^\ton announce\(statusText\).*?^\tend announce$',
+                        '\ton announce(statusText)\n\tend announce', test, count=1)
+          test = test.replace('do shell script "/usr/bin/open " & quoted form of (destinationFolder & "/VirtualPet.app")',
+                              'do shell script "/usr/bin/touch " & quoted form of (destinationFolder & "/opened")')
+          test = test.replace('display alert "VirtualPet couldn\'t finish installing" message failure as warning',
+                              'do shell script "/bin/echo " & quoted form of failure & " > " & quoted form of (destinationFolder & "/failed")')
+          original_fixture = root / 'Fixture source.zip'
+          with zipfile.ZipFile(original_fixture, 'w') as archive:
+              archive.writestr('VirtualPet-fixture/install-virtualpet.sh',
+                               'set -eu\nsleep 5\nmkdir -p "$1/VirtualPet.app"\nprintf installed > "$1/VirtualPet.app/marker"\n')
+          launcher = root / 'background-check.applescript'
+          launcher.write_text(test)
+          compiled = root / 'background-check.scpt'
+          subprocess.run(['/usr/bin/osacompile', '-o', compiled, launcher], check=True)
+          destination = root / "Test Applications' folder"
+          destination.mkdir()
+          subprocess.run(['/usr/bin/osascript', compiled, original_fixture.as_uri(), destination], check=True, timeout=4)
+          assert not (destination / 'opened').exists(), 'Launcher waited for the build'
+          for _ in range(80):
+              if (destination / 'failed').exists():
+                  raise RuntimeError((destination / 'failed').read_text())
+              if (destination / 'opened').exists():
+                  break
+              time.sleep(0.25)
+          assert (destination / 'opened').is_file(), 'The detached worker did not finish'
+          assert (destination / 'VirtualPet.app/marker').read_text() == 'installed'
+          print('The compiled launcher returned while installation was running, then the worker completed.')
+          failed = root / 'Expected failure'
+          failed.mkdir()
+          subprocess.run(['/usr/bin/osascript', compiled, (root / 'missing.zip').as_uri(), failed], check=True, timeout=4)
+          for _ in range(80):
+              if (failed / 'failed').exists():
+                  break
+              time.sleep(0.25)
+          assert 'Check your internet connection' in (failed / 'failed').read_text()
+          assert not (failed / 'opened').exists()
+          print('The worker reports a failed download without opening VirtualPet.')
+          PY
