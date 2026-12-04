@@ -87,7 +87,8 @@ final class Controller: ObservableObject {
                    supportsExpandedBreeds: inbox.expandedBreedsSupported == true,
                    supportsBoxer: inbox.boxerSupported == true,
                    supportsDachshund: inbox.dachshundSupported == true,
-                   supportsLargeDogs: inbox.largeDogsSupported == true)
+                   supportsLargeDogs: inbox.largeDogsSupported == true,
+                   supportsBlueHeelerMix: inbox.blueHeelerMixSupported == true)
     }
     private var relayAppearance: [String: Any] {
         var values: [String: Any] = [
@@ -789,13 +790,14 @@ final class Controller: ObservableObject {
             latest = try await relay.request("friends", ["code": inviteCode])
         } else {
             if pet.breed.requiresExpandedRelay || [.boxer, .dachshund].contains(pet.breed)
-                || pet.breed.largeDogGait != nil {
+                || pet.breed.largeDogGait != nil || pet.breed == .blueHeelerMix {
                 let capabilities: Inbox = try await relay.request("inbox")
                 details = DogDetails(pet: pet, supportsCats: capabilities.catsSupported == true,
                                      supportsExpandedBreeds: capabilities.expandedBreedsSupported == true,
                                      supportsBoxer: capabilities.boxerSupported == true,
                                      supportsDachshund: capabilities.dachshundSupported == true,
-                                     supportsLargeDogs: capabilities.largeDogsSupported == true)
+                                     supportsLargeDogs: capabilities.largeDogsSupported == true,
+                                     supportsBlueHeelerMix: capabilities.blueHeelerMixSupported == true)
             }
             latest = try await updateProfile(on: relay, name: name, ownerName: ownerName, details: details)
         }

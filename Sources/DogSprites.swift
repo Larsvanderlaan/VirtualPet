@@ -71,12 +71,10 @@ final class DogSprites {
         guard let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "PetSprites"),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let atlas = CGImageSourceCreateImageAtIndex(source, 0, nil),
-              atlas.width == 5 * Self.tile, atlas.height == 4 * Self.tile,
-              let originalFace = DogFace(breed: breed, puppy: puppy) else { return nil }
+              atlas.width == 5 * Self.tile, atlas.height == 4 * Self.tile else { return nil }
         self.name = cacheName
         self.breed = breed
         self.gait = breed.gait
-        drinkingMuzzle = DrinkingArt.muzzle(for: breed, puppy: puppy)
         bowls.countLimit = 24
         self.isLargeDog = breed.largeDogGait != nil
         yorkieJaw = breed == .yorkie ? YorkieJaw() : nil
@@ -85,7 +83,10 @@ final class DogSprites {
         self.growthArt = growthArt
         let redraw = DogRedraw(name: name, look: styling, growthArt: growthArt)
         self.redraw = redraw
-        face = redraw.map { DogFace(landmarks: $0.landmarks, puppy: puppy) } ?? originalFace
+        guard let face = redraw.map({ DogFace(landmarks: $0.landmarks, puppy: puppy) })
+                ?? DogFace(breed: breed, puppy: puppy) else { return nil }
+        self.face = face
+        drinkingMuzzle = redraw?.landmarks.drinking?.value ?? DrinkingArt.muzzle(for: breed, puppy: puppy)
         restURL = Bundle.main.url(forResource: name + "-rest", withExtension: "png", subdirectory: "PetSprites")
         motionURL = Bundle.main.url(forResource: name + "-motion", withExtension: "png", subdirectory: "PetSprites")
         walkURL = Bundle.main.url(forResource: name + "-walk", withExtension: "png", subdirectory: "PetSprites")
@@ -267,6 +268,10 @@ final class DogSprites {
         if let redraw, let (mood, amount) = Self.drawnMood(for: pose, frame: frame, time: time, phase: phase) {
             return redraw.mood(mood, amount: amount) ?? self[frame]
         }
+        if pose == .yawn {
+            let amount = time == 1 ? 1 : Self.expressionPulse(at: phase, opening: (0.08, 0.40), closing: (0.55, 0.90))
+            if let yawn = redraw?.mood(.yawn, amount: amount) { return yawn }
+        }
         switch pose {
         case .petting where time != 1:
             let blink: Frame = sin(time * 4) > 0.25 ? .blinkStarting : .blinkClosed
@@ -375,12 +380,19 @@ final class DogSprites {
     }
 
     func curlArt(step: Int) -> CGImage? {
-        guard breed == .dachshund, (0..<16).contains(step) else { return nil }
+        guard (0..<curlFrameCount).contains(step) else { return nil }
+        let start = breed == .dachshund ? 48 : 2 * groundCycleLength
         let frame: Frame? = step < 2 ? .idle : step < 12 ? .sniff : nil
-        return motionArt(index: 48 + step, styledAs: frame)
+        return motionArt(index: start + step, styledAs: frame)
     }
 
+    private var curlFrameCount: Int { breed.curlFrameCount }
     private var groundCycleLength: Int { breed == .dachshund || isLargeDog ? 12 : 16 }
+
+    private var motionRows: Int {
+        if breed == .dachshund { return 16 }
+        return (2 * groundCycleLength + curlFrameCount) / 4
+    }
 
     // The large breeds and Boxer have a walk and a tug cycle. The dachshund adds a
     // trot, a second trot with a fixed mouth, and the turn into its tight curl.
@@ -395,7 +407,7 @@ final class DogSprites {
         } else {
             guard let source = CGImageSourceCreateWithURL(motionURL as CFURL, nil),
                   let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-                  image.width == size * 4, image.height == size * (breed == .dachshund ? 16 : groundCycleLength / 2) else { return nil }
+                  image.width == size * 4, image.height == size * motionRows else { return nil }
             atlas = image
             motionAtlas.setObject(image, forKey: "atlas")
         }
@@ -681,7 +693,7 @@ final class DogSprites {
         case .dachshund: centers = puppy ? ((158, 133), (158, 133)) : ((171, 125), (171, 125))
         case .mastiff: centers = puppy ? ((156, 99), (148, 120)) : ((161, 93), (166, 103))
         case .greatDane: centers = puppy ? ((161, 94), (142, 104)) : ((163, 95), (152, 76))
-        case .cat: return .zero
+        case .blueHeelerMix, .cat: return .zero
         }
         let (x, y) = frame == .runReach ? centers.reach : centers.gather
         return CGPoint(x: x / 2 - 48, y: 96 - y / 2)

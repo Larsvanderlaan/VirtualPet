@@ -32,6 +32,7 @@ struct DogTailChase {
         case .dachshund: return Style(17, 0.75, 2.85, 2.6)
         case .italianGreyhound: return Style(13, 1.16, 2.28, 1.9)
         case .australianShepherd: return Style(13, 1.05, 2.33, 2)
+        case .blueHeelerMix: return Style(13, 1.08, 2.39, 2.1)
         case .boxer: return Style(14, 0.92, 2.45, 2)
         case .mixed: return Style(13, 0.98, 2.48, 2)
         case .goldenRetriever: return Style(16, 1.02, 2.62, 1.9)

@@ -122,7 +122,7 @@ enum DogClothes {
             c.restoreGState()
         }
         if wardrobe.hat && frame != .sleep && frame != .roll {
-            let upright = breed == .corgi || breed == .yorkie
+            let upright = [.corgi, .yorkie, .blueHeelerMix].contains(breed)
             let tilt: CGFloat = frame == .sniff ? 0.37 : frame == .runReach ? -0.14 : -0.09
             c.saveGState()
             c.translateBy(x: crown.x, y: max(width * 0.62, crown.y))
@@ -173,6 +173,10 @@ enum DogClothes {
             case .dachshund: return puppy ? CGPoint(x: 133, y: 99) : CGPoint(x: 140, y: 85)
             case .mastiff: return puppy ? CGPoint(x: 131, y: 66) : CGPoint(x: 144, y: 39)
             case .greatDane: return puppy ? CGPoint(x: 131, y: 49) : CGPoint(x: 139, y: 14)
+            case .blueHeelerMix:
+                if let crown = DogRedraw.landmarks(for: breed, stage: puppy ? 0 : 2)?.crown?.value {
+                    return crown
+                }
             case .cat: break
             }
         default: break

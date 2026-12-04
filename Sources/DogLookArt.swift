@@ -53,6 +53,9 @@ struct DogLookArt {
         case "sheepdog":
             warmFur = boy ? Tint(0, -3, -5) : Tint(2, 4, 6)
             coolFur = boy ? Tint(-5, -5, -1) : Tint(5, 6, 8)
+        case "blue-heeler-mix":
+            warmFur = boy ? Tint(0, -3, -4) : Tint(4, 4, 2)
+            coolFur = boy ? Tint(-4, -3, 0) : Tint(4, 4, 5)
         case "australian-shepherd":
             warmFur = boy ? Tint(1, -4, -5) : Tint(3, 4, 3)
             coolFur = boy ? Tint(-6, -5, -1) : Tint(6, 6, 7)

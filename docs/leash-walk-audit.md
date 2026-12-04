@@ -17,7 +17,7 @@ In 250 seeded three-minute dachshund walks held at the grass, there were 16 bath
 
 ## Artwork
 
-The audit generates a sheet for each growth stage with all 13 breeds walking, sniffing, digging, and crouching. Review the sheets for paw placement, head lowering, and the collar and leash attachment.
+The audit generates a sheet for each growth stage with all dog breeds walking, sniffing, digging, and crouching. Review the sheets for paw placement, head lowering, and the collar and leash attachment.
 
 `leash-walk-motion.gif` shows the grass actions and their transitions for a Yorkie, Italian Greyhound, Dachshund, and Great Dane, facing both directions. The saved frames include opposite phases of the digging stroke.
 

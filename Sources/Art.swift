@@ -51,6 +51,9 @@ struct PuppyArt {
             case .australianShepherd:
                 return Look(fur: 0x8A98AB, dark: 0x555D76, light: 0xF8F1E5,
                             width: 67, depth: 29, legs: 18, muzzle: 28)
+            case .blueHeelerMix:
+                return Look(fur: 0x34363C, dark: 0x26272C, light: 0xE7D6B8,
+                            width: 69, depth: 29, legs: 16, muzzle: 28)
             case .sheepdog:
                 return Look(fur: 0x8995A4, dark: 0x687788, light: 0xFAF1E8,
                             width: 74, depth: 34, legs: 13, head: 1.02, muzzle: 23)
@@ -233,7 +236,7 @@ struct PuppyArt {
     }
 
     private static func bowMouth(breed: Breed, stage: Int) -> CGPoint {
-        if let mouth = DogRedraw.bowMouth(for: breed, stage: stage) { return mouth }
+        if let mouth = DogRedraw.landmarks(for: breed, stage: stage)?.bow.value { return mouth }
         // Mouth corners measured in the right-facing 192-point bow sprites.
         let puppy = stage <= 0
         switch breed {
@@ -242,7 +245,8 @@ struct PuppyArt {
         case .goldenRetriever: return puppy ? CGPoint(x: 131, y: 139) : CGPoint(x: 141, y: 123)
         case .italianGreyhound: return puppy ? CGPoint(x: 132, y: 139) : CGPoint(x: 147, y: 123)
         case .lab: return puppy ? CGPoint(x: 128, y: 136) : CGPoint(x: 143, y: 123)
-        case .australianShepherd: return puppy ? CGPoint(x: 126, y: 136) : CGPoint(x: 135, y: 127)
+        case .australianShepherd, .blueHeelerMix:
+            return puppy ? CGPoint(x: 126, y: 136) : CGPoint(x: 135, y: 127)
         case .sheepdog: return puppy ? CGPoint(x: 134, y: 138) : CGPoint(x: 143, y: 122)
         case .corgi: return puppy ? CGPoint(x: 130, y: 144) : CGPoint(x: 135, y: 140)
         case .pug: return puppy ? CGPoint(x: 126, y: 144) : CGPoint(x: 133, y: 138)
@@ -271,7 +275,7 @@ struct PuppyArt {
         let jump: CGFloat
         switch breed {
         case .dachshund, .corgi, .pug, .mastiff: jump = 29
-        case .italianGreyhound, .boxer, .australianShepherd: jump = 43
+        case .italianGreyhound, .boxer, .australianShepherd, .blueHeelerMix: jump = 43
         default: jump = 36
         }
         return TugRound.Dog(spriteMuzzle: CGPoint(x: mouth.x / 2 - 48, y: 96 - mouth.y / 2),
@@ -455,7 +459,7 @@ struct PuppyArt {
                 c.scaleBy(x: 0.5, y: -0.5)
                 let movingClothes = chase != nil || pose == .walk || running || pose == .play
                     || lowering != nil || grassMotion != nil || toyGesture != nil
-                    || tugStance?.jumpPhase != nil || breed == .dachshund || breed.largeDogGait != nil
+                    || tugStance?.jumpPhase != nil || tuck != nil || breed == .dachshund || breed.largeDogGait != nil
                 let clothingFrame: DogSprites.Frame = grassMotion.map { $0.lowering > 0.4 ? .sniff : .idle }
                     ?? toyGesture.map { $0.dip >= 0.4 ? .sniff : .idle }
                     ?? ((lowering ?? 1) < 0.4 ? .idle : frame)
@@ -767,7 +771,7 @@ struct PuppyArt {
                 p.closeSubpath()
             }
         default:
-            let length: CGFloat = breed == .australianShepherd || breed == .sheepdog ? 12 : breed == .yorkie ? 15 : 23
+            let length: CGFloat = [.australianShepherd, .blueHeelerMix, .sheepdog].contains(breed) ? 12 : breed == .yorkie ? 15 : 23
             path(c, fill: look.fur, stroke: ink) { p in
                 p.move(to: CGPoint(x: 3, y: 5))
                 p.addCurve(to: CGPoint(x: -length, y: -11),
@@ -935,7 +939,7 @@ struct PuppyArt {
         case .lab, .goldenRetriever, .boxer, .dachshund, .mastiff, .greatDane:
             retrieverFace(c, look: look, blocky: breed == .lab || breed == .boxer || breed.largeDogGait != nil, closed: closed, eye: eye)
             nose = CGPoint(x: look.muzzle - 3, y: 0)
-        case .australianShepherd:
+        case .australianShepherd, .blueHeelerMix:
             shepherdFace(c, look: look, closed: closed, eye: eye)
             nose = CGPoint(x: 26, y: 0)
         case .sheepdog:
