@@ -31,6 +31,7 @@ struct DogRoster: Codable {
     // Outgoing visits can finish after the dog that left has been swapped out.
     var visitDogs: [String: UUID] = [:]
     var localFriendships: [String: LocalDogFriendship]?
+    var deletedDogVisitIDs: Set<String>?
 
     func friendship(with dogID: UUID) -> LocalDogFriendship {
         localFriendships?[friendshipKey(with: dogID)] ?? LocalDogFriendship()
@@ -69,11 +70,44 @@ struct DogRoster: Codable {
         activeID = dog.id
     }
 
+    mutating func removeDog(id: UUID, activePet: Pet) -> Pet? {
+        let removed: Pet
+        var next = activePet
+        if id == activeID {
+            removed = activePet
+            if otherDogs.isEmpty {
+                activeID = UUID()
+                next = Pet(name: PuppyNames.suggestion(excluding: [removed.name]),
+                           adoptedAt: .now, needsBreedChoice: true)
+                next.startingTraits = next.traits
+                next.assignSpecialtyIfNeeded()
+            } else {
+                let replacement = otherDogs.removeFirst()
+                activeID = replacement.id
+                next = replacement.pet
+            }
+        } else {
+            guard let index = otherDogs.firstIndex(where: { $0.id == id }) else { return nil }
+            removed = otherDogs.remove(at: index).pet
+        }
+
+        // Keep visit IDs so replayed or pending visits cannot award progress to another dog.
+        let removedVisits = removed.processed.union(visitDogs.lazy.filter { $0.value == id }.map(\.key))
+        if !removedVisits.isEmpty {
+            deletedDogVisitIDs = (deletedDogVisitIDs ?? []).union(removedVisits)
+            visitDogs = visitDogs.filter { $0.value != id }
+        }
+        let removedKey = id.uuidString
+        localFriendships = localFriendships?.filter { !$0.key.split(separator: "/").contains(removedKey[...]) }
+        return next
+    }
+
     mutating func applyVisits(_ visits: [Visit], accountID: String?, pet: inout Pet) -> Bool {
         var changed = false
         var processed = pet.processed
         for dog in otherDogs { processed.formUnion(dog.pet.processed) }
         for visit in visits {
+            guard deletedDogVisitIDs?.contains(visit.id) != true else { continue }
             if visit.senderID == accountID, visit.status == "pending" || visit.status == "accepted" {
                 if visitDogs[visit.id] == nil {
                     visitDogs[visit.id] = activeID

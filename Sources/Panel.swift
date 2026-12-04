@@ -333,6 +333,17 @@ struct CarePanel: View {
             if app.pet.experienceBeforeReset != nil {
                 Button("Undo Growth Reset") { app.undoDogGrowthReset() }
             }
+            Divider()
+            Menu("Delete a Dog") {
+                let active = SavedDog(id: app.roster.activeID, pet: app.pet)
+                ForEach([active] + app.roster.otherDogs) { dog in
+                    let suffix = dog.id == active.id ? " (Active)" : ""
+                    Button("\(dog.pet.name) · \(dog.pet.breed.name)\(suffix)…", role: .destructive) {
+                        closePanel()
+                        Task { @MainActor in app.deleteDog(id: dog.id) }
+                    }
+                }
+            }
         } label: {
             Label("My Dogs", systemImage: "pawprint")
         }

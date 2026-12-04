@@ -73,6 +73,7 @@ Updating keeps all your dogs, progress, and friends. The installer replaces the 
 - Choose **Care → My Dogs → Playdate with…** to invite another dog you’ve adopted. Use **Play** to pick fetch, tug, or a shared nap, then choose **End playdate**. Both dogs remember the playdate and get more familiar over time. This works offline.
 - As your dog gains experience, they grow from a puppy to a young dog and then an adult, with a different look at each stage.
 - Choose **Care → My Dogs → Start Over as a Puppy…** to reset your active dog's growth and keep their training and bond. **Undo Growth Reset** brings back their previous growth.
+- To remove a puppy or adult dog from your current save, choose **Care → My Dogs → Delete a Dog**, select the dog, and confirm. Deleting the active dog switches to a remaining dog. Deleting your only dog opens puppy setup.
 - Use **Care** to feed your dog or tuck them in. Dogs sometimes dream in bed. Games and petting let them rest; choose **Wake up** to watch them stretch and get out of bed. Feeding also gives them time to get up first.
 - Between activities, dogs pause for a little while. Short naps, play, and quiet intervals vary with breed and personality.
 - Choose **Settings → Edit Dog…** to change the active dog’s name, breed, gender, or look at any age. They keep their age, training, and bond.
