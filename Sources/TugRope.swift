@@ -59,6 +59,8 @@ struct TugRound {
     private static let gripStretch: CGFloat = 25
 
     let endsAt: Double
+    private(set) var ending = false
+    private var releaseAt: Double?
     private let playfulness: Double
     private var elapsed = 0.0
     private var pendingTime = 0.0
@@ -92,6 +94,10 @@ struct TugRound {
             || jump != nil || elapsed < landingUntil
     }
     var points: [CGPoint] { motion.points }
+    var finished: Bool { releaseAt.map { elapsed - $0 >= 0.22 } ?? false }
+    var ropeOpacity: CGFloat { CGFloat(releaseAt.map { max(0, 1 - (elapsed - $0) / 0.22) } ?? 1) }
+
+    mutating func end() { ending = true }
 
     init(startX: CGFloat, startsAt: Double, playfulness: Double) {
         x = startX
@@ -144,7 +150,14 @@ struct TugRound {
         previousTip = tip
         var goal = TugStance()
         resting = false
-        if !gripping && jump == nil {
+        if ending && jump == nil && elapsed >= landingUntil {
+            if releaseAt == nil { releaseAt = elapsed }
+            gripping = false
+            reachingSince = nil
+            watchingSince = nil
+            crouchingSince = nil
+        }
+        if !ending && !gripping && jump == nil {
             let side = tip.x - x
             if abs(side) > 12 { facing = side < 0 ? -1 : 1 }
             let jaw = mouth(at: floor, dog: dog, stance: TugStance())
@@ -186,7 +199,7 @@ struct TugRound {
             velocity = (position - x) / dt
             x = position
             goal = motion.stance(jumpHeight: dog.jumpHeight)
-            if !gripping && !reducedMotion && elapsed >= mayBiteAt && (0.07...0.87).contains(flight) {
+            if !ending && !gripping && !reducedMotion && elapsed >= mayBiteAt && (0.07...0.87).contains(flight) {
                 var reach = stance
                 reach.ease(toward: goal, dt: dt)
                 let jaw = mouth(at: floor, dog: dog, stance: reach)
@@ -242,7 +255,7 @@ struct TugRound {
             let approach = watchingSince == nil ? jaw : mouth(at: floor, dog: dog, stance: TugStance())
             let gap = tip.x - approach.x
             let stride = min(330, max(0, abs(gap) - 4) * 8)
-            let holdingStill = crouchingSince != nil || elapsed < landingUntil
+            let holdingStill = ending || crouchingSince != nil || elapsed < landingUntil
             let speed = holdingStill ? 0 : gap < 0 ? -stride : stride
             move(at: speed, limits: dogLimits, dt: dt)
         }
@@ -469,8 +482,10 @@ final class TugRope {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenNone, .ignoresCycle]
     }
 
-    func draw(_ points: [CGPoint], in frame: CGRect, heldByDogs: Bool = false, below dog: NSWindow? = nil) {
+    func draw(_ points: [CGPoint], in frame: CGRect, heldByDogs: Bool = false, below dog: NSWindow? = nil,
+              opacity: CGFloat = 1) {
         guard !points.isEmpty else { return }
+        window.alphaValue = opacity
         let resized = window.frame != frame
         if resized { window.setFrame(frame, display: false) }
         let localPoints = points.map { CGPoint(x: $0.x - frame.minX, y: $0.y - frame.minY) }

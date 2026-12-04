@@ -12,9 +12,9 @@ VirtualPet is free and runs on macOS 13 or later on Apple silicon or Intel.
 
 1. [Download Install-VirtualPet.scpt](https://github.com/Larsvanderlaan/VirtualPet/raw/refs/heads/main/Install-VirtualPet.scpt) and double-click it in Finder.
 2. Click **Run ▶** in Script Editor, then click **Install**. If Apple asks to install its free Command Line Tools, let that finish, then click **Run** again.
-3. Once VirtualPet opens, click the paw in the menu bar to see your pet.
+3. When the installer finishes, click **Open VirtualPet**. Click the paw in the menu bar to see your pet.
 
-The download and build run in the background and can take several minutes. You can close Script Editor after clicking **Install**. VirtualPet opens when it is ready.
+The installer window shows which step is running. The download and build can take several minutes, and you can close Script Editor after clicking **Install**.
 
 **Install from Terminal**
 
@@ -61,28 +61,30 @@ Updating keeps all your dogs, progress, and friends. The installer replaces the 
 
 **Missing Copy invite?** First connect to a relay, the server your pets use to find each other. One person sets it up for the group. If you already have a relay address, use **Settings → Friends Settings → Relay Address… → Paste → Connect**. [Relay setup guide](docs/maintainers.md#run-a-shared-relay)
 
-**Send a quick hello or a note.** Open **Send** on a friend's card and choose **Poke** or **Send note…**. If their dog is free, yours stops by for a few seconds. For a note, click the dog carrying the envelope, or open **Friends → Mail → Read**. Opening it sends the courier home. Close the letter with **×** or **Esc** and read it again in **Mail**. These actions require a current relay.
+**Send a quick hello or a note.** Open **Send** on a friend's card and choose **Poke** or **Send note…**. If their dog is free, yours stops by for a few seconds. For a note, click the dog carrying the envelope, or open **Friends → Mail → Read**. Opening it sends the courier home. Close the letter with **×** or **Esc** and read it again in **Mail**. On an updated relay, **Send as** chooses a dog and **Sent mail & pokes** shows whether each delivery is queued, arrived, or expired. Pokes expire after 15 minutes. Unread letters stay in Mail and show the intended dog, even if another dog is active when a courier arrives.
 
 **Ready to visit?** Choose **Just visit** from your friend's menu. Your friend clicks **Welcome**, then chooses an activity. Two visiting dogs can play, tug on the same rope, or nap side by side on the host’s Mac. To take turns tossing the ball from both Macs, they choose **Start live playdate** and you choose **Join live**.
 
 ## Take care of your pet
 
 - Click the paw in your menu bar to open the panel. Click **×** in the top-right corner to hide it.
-- When you first launch VirtualPet, choose your puppy’s breed, name, gender, and look. Click **Shuffle** for another name or type your own. If you choose **Later**, use **Care → Set Up Puppy…** before your puppy gains experience.
-- To adopt again, choose **Care → My Dogs → Adopt a Dog…**. Choose a puppy or an adult dog, preview their appearance, and enter a name or shuffle the suggestion. Switch dogs from **My Dogs**. Each dog has their own profile, personality, and progress. One dog appears on your desktop at a time.
-- Choose **Care → My Dogs → Playdate with…** to invite another dog you’ve adopted. Use **Play** to pick fetch, tug, or a shared nap, then choose **End playdate**. Both dogs remember the playdate and get more familiar over time. This works offline.
+- When you first launch VirtualPet, choose your puppy’s breed, name, gender, and look. Click **Shuffle** for another name or type your own. If you choose **Later**, you can finish setup any time from **Care → Set Up Puppy…**.
+- To adopt again, choose **My Dogs → Adopt a Dog…**. Choose a puppy or an adult dog, preview their appearance, and enter a name or shuffle the suggestion. Switch dogs from **My Dogs**. Each dog has their own profile, personality, and progress. One dog appears on your desktop at a time.
+- Choose **My Dogs → a dog’s actions → Start playdate together** to invite another dog you’ve adopted. Use **Play** to pick fetch, tug, or a shared nap, then choose **End playdate**. Both dogs remember the playdate and get more familiar over time. This works offline.
 - As your dog gains experience, they grow from a puppy to a young dog and then an adult, with a different look at each stage.
-- Choose **Care → My Dogs → Start Over as a Puppy…** to reset your active dog's growth and keep their training and bond. **Undo Growth Reset** brings back their previous growth.
-- To remove a puppy or adult dog from your current save, choose **Care → My Dogs → Delete a Dog**, select the dog, and confirm. Deleting the active dog switches to a remaining dog. Deleting your only dog opens puppy setup.
+- Choose **My Dogs → the active dog’s actions → Start Over as a Puppy…** to reset your active dog's growth and keep their training and bond. **Undo Growth Reset** brings back their previous growth.
+- To remove a puppy or adult dog from your current save, choose **My Dogs**, open that dog’s actions, choose **Delete this dog…**, and confirm. Deleting the active dog switches to a remaining dog. Deleting your only dog opens puppy setup.
 - Use **Care** to feed your dog or tuck them in. Dogs sometimes dream in bed. Games and petting let them rest; choose **Wake up** to watch them stretch and get out of bed. Feeding also gives them time to get up first.
 - Between activities, dogs pause for a little while. Short naps, play, and quiet intervals vary with breed and personality.
 - Choose **Settings → Edit Dog…** to change the active dog’s name, breed, gender, or look at any age. They keep their age, training, and bond.
 - Open **Care → Customize** to change your dog’s bed or outfit. For a doghouse, expand **Bed** and choose **Doghouse** from the **Style** menu.
 - Open **Play** for fetch, cursor chase, tug-of-war, or a bone. Expand **Trick book** to practice tricks, including Tail chase. Playful dogs may also chase their tails on their own.
-- In **Play → Toys**, give your dog a tennis ball, knotted rope, or plush squirrel. Each dog has a favorite based on their personality. A dog can pick up a toy, carry it around, drop it, and come back to it later. Click a toy on the floor or use **Put away** to remove it.
+- In **Play → Toys**, give your dog a tennis ball, knotted rope, or plush squirrel. Each dog has a favorite based on their personality. A dog can pick up a toy, carry it around, drop it, and come back to it later. Drag a toy and release to toss it. Click a parked toy or use **Put away** to remove it.
 - Choose **Play → Take a walk** to clip on a leash held by your cursor. Move left or right to lead your dog; moving up never lifts them. Pause beside the grass for sniffing, an occasional short dig, or a rare bathroom stop. Click a little mess to clean it up (it also disappears after 18 seconds). Click **End walk** on the grass or in the paw panel to finish the current stop and unclip the leash. Walks last up to three minutes and keep other games from starting.
-- An idle dog may perk up or briefly chase a cursor that darts past near the bottom of the screen. Spontaneous chases are at least 15 minutes apart across your dogs. Change this in **Settings → Behavior → Occasional cursor chase**, or choose **Play → Chase cursor** for a game.
-- Choose **Play → Find a treat**, slide the marker to a hiding spot, then select **Hide treat**. Your dog follows the scent and eats the treat when they find it.
+- Use **Play → Auto-stroll** for a hands-free walk to the grass or **Play → Hide a treat** to pick a hiding spot. **Care → Pet** is available alongside mouse petting.
+- A quick cursor movement near an idle dog may get a glance or a brief floor-level chase. Spontaneous chases are at least 15 minutes apart. Use **Settings → Behavior → Occasional cursor chase** to turn off these reactions, or **Play → Chase cursor** to play on demand.
+- Choose **Focus time** in Care or Settings to settle your dog for 30 minutes, an hour, or until you wake them. Choose **Settings → Display** to pick a monitor.
+- Open **Scrapbook** from Care or My Dogs to see dated playdates, dog portraits, favorite activities, and postcards. The playdate bar lets you end a visit even while offline. Postcards send when Friends reconnects.
 - Your dog may give a little woof when they come over for attention. Use **Settings → Behavior → Bark sounds** if you want to hear it.
 ## Back up and restore
 

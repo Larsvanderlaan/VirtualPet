@@ -39,4 +39,9 @@ struct ActivityPacing {
     static func napDuration(activity: Double, unit: Double = .random(in: 0...1)) -> Double {
         min(100, max(35, (45 + 35 * min(1, max(0, unit))) / max(0.7, activity)))
     }
+
+    static func dogNapChance(activity: Double, hunger: Double) -> Double {
+        let hungerIncrease = 0.12 * min(1, max(0, (hunger - 0.62) / 0.38))
+        return 0.23 / max(0.7, activity) + hungerIncrease
+    }
 }

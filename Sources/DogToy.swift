@@ -111,19 +111,30 @@ extension Pet {
     }
 }
 
+enum ToyOfferStatus {
+    case offered, playing, leftForLater
+}
+
 struct ToyInterest {
     private(set) var nextCheck: Double
     private var encounters = 0
+    var isNewOffer: Bool { encounters == 0 }
 
     init(offeredAt time: Double) { nextCheck = time + 1.1 }
 
-    mutating func investigate(at time: Double, affinity: Double, roll: Double = .random(in: 0..<1)) -> Bool {
+    mutating func investigate(at time: Double, affinity: Double, roll: Double = .random(in: 0..<1),
+                              jitter: Double = .random(in: 0...1)) -> Bool {
         guard time >= nextCheck else { return false }
-        let firstOffer = encounters == 0
+        let firstOffer = isNewOffer
         let chance = firstOffer ? 0.70 + 0.27 * affinity : (0.15 + 0.68 * affinity) / Double(encounters)
+        let interested = roll < chance
         encounters += 1
-        deferUntil(at: time, affinity: affinity)
-        return roll < chance
+        if firstOffer && !interested {
+            nextCheck = time + (18 + 14 * jitter) * (1.10 - 0.36 * affinity)
+        } else {
+            deferUntil(at: time, affinity: affinity, jitter: jitter)
+        }
+        return interested
     }
 
     mutating func deferUntil(at time: Double, affinity: Double, jitter: Double = .random(in: 0...1)) {
@@ -191,6 +202,7 @@ struct ToyRound {
     let approachTo: CGFloat
     let facing: CGFloat
     let shouldShake: Bool
+    let invitingPlay: Bool
 
     mutating func begin(_ phase: Phase, at time: Double) {
         self.phase = phase
@@ -202,9 +214,23 @@ struct ToyRound {
 final class ToyWindow {
     private let panel: NSPanel
     private let canvas: ToyCanvas
-    private var landing: (from: CGPoint, to: CGFloat, at: Double)?
+    private struct Drag {
+        let origin: CGPoint
+        let offset: CGPoint
+        var point: CGPoint
+        var lastMotion: Double
+        var velocity: CGFloat = 0
+        var moved = false
+    }
+
+    private var landing: (from: CGPoint, to: CGFloat, at: Double, lift: CGFloat)?
+    private var drag: Drag?
+    private var playground: CGRect?
+    private var onGrab: (() -> Void)?
+    private var onToss: ((CGFloat) -> Void)?
     private var restAngle: CGFloat = 0
     private(set) var x: CGFloat = 0
+    var isParked: Bool { landing == nil && drag == nil && panel.isVisible }
 
     init() {
         let frame = NSRect(x: 0, y: 0, width: 38, height: 27)
@@ -220,13 +246,23 @@ final class ToyWindow {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenNone, .ignoresCycle]
     }
 
-    func offer(_ toy: DogToy, at x: CGFloat, floor: CGFloat, scale: CGFloat, remove: @escaping () -> Void) {
+    func offer(_ toy: DogToy, at x: CGFloat, floor: CGFloat, scale: CGFloat, playground: CGRect? = nil,
+               onGrab: (() -> Void)? = nil, onToss: ((CGFloat) -> Void)? = nil, remove: @escaping () -> Void) {
         self.x = x
+        drag = nil
+        self.playground = playground
+        self.onGrab = onGrab
+        self.onToss = onToss
         restAngle = 0
         canvas.toy = toy
         canvas.scale = scale
-        canvas.remove = remove
-        canvas.toolTip = "Click to put away the \(toy.label.lowercased())"
+        canvas.click = remove
+        canvas.startDrag = { [weak self] point, time in self?.beginDrag(at: point, time: time) }
+        canvas.updateDrag = { [weak self] point, time in self?.moveDrag(to: point, time: time) }
+        canvas.endDrag = { [weak self] time in self?.endDrag(at: time) }
+        canvas.toolTip = "Click to put away, or drag and release to toss"
+        canvas.setAccessibilityElement(true)
+        canvas.setAccessibilityRole(.button)
         canvas.setAccessibilityLabel(toy.label)
         park(floor: floor)
     }
@@ -240,9 +276,9 @@ final class ToyWindow {
 
     func hold() { panel.orderOut(nil) }
 
-    func drop(from point: CGPoint, to x: CGFloat, at time: Double) {
+    func drop(from point: CGPoint, to x: CGFloat, at time: Double, lift: CGFloat = 0) {
         self.x = x
-        landing = (point, x, time)
+        landing = (point, x, time, lift)
         restAngle = canvas.toy == .tennisBall ? (point.x - x) / (7 * canvas.scale) : 0
         panel.ignoresMouseEvents = true
     }
@@ -260,7 +296,8 @@ final class ToyWindow {
         let fall = min(1, t / 0.6)
         let bounce = max(0, (t - 0.6) / 0.4)
         let roll = ball ? sin(.pi * bounce) * 7 : sin(.pi * bounce) * 1.1
-        let y = rest + max(0, landing.from.y - rest) * (1 - fall * fall) + roll
+        let y = rest + max(0, landing.from.y - rest) * (1 - fall * fall)
+            + roll + landing.lift * sin(.pi * t)
         let traveled = CGFloat(1 - pow(1 - t, 2))
         draw(x: landing.from.x + (landing.to - landing.from.x) * traveled, y: y,
              angle: ball ? restAngle * traveled : -0.27 * sin(.pi * t), shadow: false)
@@ -269,8 +306,52 @@ final class ToyWindow {
 
     func clear() {
         landing = nil
-        canvas.remove = nil
+        drag = nil
+        canvas.click = nil
+        onGrab = nil
+        onToss = nil
         panel.orderOut(nil)
+    }
+
+    private func beginDrag(at pointer: CGPoint, time: Double) {
+        guard isParked else { return }
+        onGrab?()
+        let center = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
+        let offset = CGPoint(x: center.x - pointer.x, y: center.y - pointer.y)
+        drag = Drag(origin: center, offset: offset, point: center, lastMotion: time)
+    }
+
+    private func moveDrag(to pointer: CGPoint, time: Double) {
+        guard var drag, let playground else { return }
+        let center = CGPoint(x: boundedX(pointer.x + drag.offset.x, in: playground),
+                             y: max(playground.minY + 3 + canvas.toy.groundHeight * canvas.scale,
+                                    min(playground.maxY - 18, pointer.y + drag.offset.y)))
+        guard drag.moved || hypot(center.x - drag.origin.x, center.y - drag.origin.y) >= 5 else { return }
+        let delta = max(1.0 / 120, time - drag.lastMotion)
+        drag.velocity = min(740, max(-740, (center.x - drag.point.x) / delta))
+        drag.moved = true
+        drag.lastMotion = time
+        drag.point = center
+        self.drag = drag
+        draw(x: center.x, y: center.y, angle: -drag.velocity / 2300, shadow: false)
+    }
+
+    private func endDrag(at time: Double) {
+        guard let drag else { return }
+        self.drag = nil
+        guard drag.moved, let playground else {
+            canvas.click?()
+            return
+        }
+        let velocity = time - drag.lastMotion <= 0.14 ? drag.velocity : 0
+        let landing = boundedX(drag.point.x + 0.23 * velocity, in: playground)
+        drop(from: drag.point, to: landing, at: time, lift: min(25, abs(velocity) / 24))
+        onToss?(drag.point.x)
+    }
+
+    private func boundedX(_ x: CGFloat, in frame: CGRect) -> CGFloat {
+        let inset = min(60, frame.width * 0.5)
+        return min(frame.maxX - inset, max(frame.minX + inset, x))
     }
 
     private func draw(x: CGFloat, y: CGFloat, angle: CGFloat, shadow: Bool) {
@@ -287,10 +368,19 @@ private final class ToyCanvas: NSView {
     var scale: CGFloat = 1
     var angle: CGFloat = 0
     var showsGroundShadow = true
-    var remove: (() -> Void)?
+    var click: (() -> Void)?
+    var startDrag: ((CGPoint, Double) -> Void)?
+    var updateDrag: ((CGPoint, Double) -> Void)?
+    var endDrag: ((Double) -> Void)?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) { remove?() }
+    override func mouseDown(with event: NSEvent) { startDrag?(NSEvent.mouseLocation, event.timestamp) }
+    override func mouseDragged(with event: NSEvent) { updateDrag?(NSEvent.mouseLocation, event.timestamp) }
+    override func mouseUp(with event: NSEvent) { endDrag?(event.timestamp) }
+    override func accessibilityPerformPress() -> Bool {
+        click?()
+        return true
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }

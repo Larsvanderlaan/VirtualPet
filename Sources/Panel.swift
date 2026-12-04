@@ -10,7 +10,7 @@ private let rule = forest.opacity(0.17)
 private let moss = Color(red: 0.91, green: 0.94, blue: 0.88)
 
 private enum PanelPage: Hashable {
-    case care, play, friends, customize
+    case care, play, friends, customize, dogs, scrapbook
 }
 
 @MainActor
@@ -27,6 +27,9 @@ struct CarePanel: View {
     @State private var writingTo: Friend?
     @State private var draft = ""
     @State private var draftID = ""
+    @State private var draftDogID: UUID?
+    @State private var senderDogID: UUID?
+    @State private var scrapbookDogID: UUID?
     @State private var sendAttempted = false
     @State private var mailExpanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -55,6 +58,10 @@ struct CarePanel: View {
         .foregroundStyle(ink)
         .background(cream)
         .preferredColorScheme(.light)
+        .onChange(of: app.dogs.map(\.id)) { ids in
+            if let senderDogID, !ids.contains(senderDogID) { self.senderDogID = nil }
+            if let scrapbookDogID, !ids.contains(scrapbookDogID) { self.scrapbookDogID = nil }
+        }
     }
 
     private var saveRecovery: some View {
@@ -101,7 +108,12 @@ struct CarePanel: View {
                 .padding(.top, 18)
                 .padding(.bottom, 13)
             Group {
-                if page == .customize { customizeNavigation } else { tabs }
+                switch page {
+                case .customize: subpageNavigation("Customize")
+                case .dogs: subpageNavigation("My Dogs")
+                case .scrapbook: subpageNavigation("Scrapbook")
+                default: tabs
+                }
             }
             .padding(.horizontal, 19)
             .padding(.bottom, 12)
@@ -117,6 +129,7 @@ struct CarePanel: View {
                 .padding(.horizontal, 19)
                 .padding(.bottom, 5)
             }
+            if app.isInVisit { activeVisitBanner }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     switch page {
@@ -124,6 +137,8 @@ struct CarePanel: View {
                     case .play: play
                     case .friends: friends
                     case .customize: customize
+                    case .dogs: dogsPage
+                    case .scrapbook: scrapbook
                     }
                     if page != .friends && app.saveProblem == nil && !app.note.isEmpty && app.pendingTrick == nil {
                         Text(app.note)
@@ -145,10 +160,20 @@ struct CarePanel: View {
 
     private var header: some View {
         HStack(spacing: 11) {
-            decorPreview(.idle, width: 68, height: 54)
-                .background(moss, in: RoundedRectangle(cornerRadius: 15))
-                .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(rule) }
-                .clipShape(RoundedRectangle(cornerRadius: 15))
+            Button { open(.dogs) } label: {
+                VStack(spacing: 0) {
+                    decorPreview(.idle, width: 66, height: 46)
+                    Label("My Dogs", systemImage: "chevron.down")
+                        .font(.system(size: 9, weight: .medium))
+                        .labelStyle(.titleAndIcon)
+                        .padding(.bottom, 4)
+                }
+                .background(moss, in: RoundedRectangle(cornerRadius: 13))
+                .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(rule) }
+            }
+            .buttonStyle(.plain)
+            .help("Switch dogs, adopt, or start a playdate")
+            .accessibilityLabel("My Dogs")
             VStack(alignment: .leading, spacing: 4) {
                 Text(app.pet.name)
                     .font(.system(size: 27, weight: .regular, design: .serif))
@@ -248,13 +273,21 @@ struct CarePanel: View {
                 }
                 HStack(spacing: 8) {
                     quickAction("Feed", icon: "fork.knife", primary: true) { app.feed() }
-                    quickAction(app.waking ? "Waking up…" : app.pet.quiet || app.resting ? "Wake up" : "Bedtime",
-                                icon: app.pet.quiet || app.resting ? "sun.max" : "moon") {
-                        if app.pet.quiet || app.resting { app.wakeDog() } else { app.toggleQuiet() }
+                        .disabled(app.focusUntil != nil)
+                        .help("End focus time to feed your dog")
+                    quickAction(app.waking ? "Waking up…" : app.isQuiet || app.resting ? "Wake up" : "Bedtime",
+                                icon: app.isQuiet || app.resting ? "sun.max" : "moon") {
+                        if app.isQuiet || app.resting { app.wakeDog() } else { app.toggleQuiet() }
                     }
                     .disabled(app.waking)
                 }
                 .padding(.top, 3)
+                HStack {
+                    focusControl
+                    Spacer(minLength: 4)
+                    button("Pet", icon: "heart") { app.petDog() }
+                        .disabled(!app.canPlaySolo || app.aimingFetch)
+                }
             }
             card {
                 HStack {
@@ -293,7 +326,7 @@ struct CarePanel: View {
                     .accessibilityLabel("Customize")
                     .accessibilityHint("Change name, look, bed, or outfits")
                     Spacer(minLength: 3)
-                    myDogs
+                    button("Scrapbook", icon: "book.closed") { open(.scrapbook) }
                 }
             }
         }
@@ -307,49 +340,215 @@ struct CarePanel: View {
             .disabled(!app.canManageDogs)
     }
 
-    private var myDogs: some View {
-        Menu {
-            Text("\(app.pet.name) · \(app.pet.breed.name) (Active)")
-            ForEach(app.roster.otherDogs) { dog in
-                Button("\(dog.pet.name) · \(dog.pet.breed.name)") { app.switchDog(to: dog.id) }
+    private var focusControl: some View {
+        Group {
+            if let until = app.focusUntil {
+                button("Focus until \(until.formatted(date: .omitted, time: .shortened))", icon: "moon.circle") {
+                    app.clearFocus()
+                }
+                .help("End focus time")
+                .accessibilityHint("Ends focus time")
+            } else {
+                Menu("Focus time") {
+                    Button("30 minutes") { app.focus(for: 30) }
+                    Button("1 hour") { app.focus(for: 60) }
+                    Button("Until I wake my dog") { if !app.isQuiet { app.toggleQuiet() } }
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .font(.system(size: 11))
+                .disabled(app.isQuiet)
             }
-            if !app.localPlaymates.isEmpty {
-                Menu("Playdate with…") {
-                    ForEach(app.localPlaymates) { dog in
-                        Button("\(dog.pet.name) · \(dog.pet.breed.name)") {
-                            if app.startLocalPlaydate(with: dog.id) { open(.play) }
+        }
+    }
+
+    private var dogsPage: some View {
+        Group {
+            if app.isInVisit {
+                Text("End the playdate before switching, adopting, or deleting a dog.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(forest)
+            }
+            ForEach(app.dogs) { dog in
+                card {
+                    HStack(spacing: 10) {
+                        decorPreview(.idle, width: 70, height: 55, for: dog.pet)
+                            .background(moss, in: RoundedRectangle(cornerRadius: 9))
+                        VStack(alignment: .leading, spacing: 3) {
+                            section(dog.pet.name)
+                            Text(dogDetail(dog))
+                                .font(.system(size: 11))
+                                .foregroundStyle(forest)
+                            if dog.id == app.roster.activeID {
+                                Label("On your desktop", systemImage: "checkmark")
+                                    .font(.system(size: 10, weight: .medium))
+                            }
+                        }
+                        Spacer(minLength: 3)
+                        Menu {
+                            if dog.id == app.roster.activeID {
+                                Button("Edit Dog…") {
+                                    closePanel()
+                                    Task { @MainActor in app.editDogProfile() }
+                                }
+                                if app.pet.experience > 0 {
+                                    Button("Start Over as a Puppy…") { app.restartDogGrowth() }
+                                }
+                                if app.pet.experienceBeforeReset != nil {
+                                    Button("Undo Growth Reset") { app.undoDogGrowthReset() }
+                                }
+                            } else {
+                                Button("Switch to this dog") { app.switchDog(to: dog.id) }
+                                Button("Start playdate together") {
+                                    if app.startLocalPlaydate(with: dog.id) { open(.play) }
+                                }
+                                .disabled(app.isQuiet || app.resting)
+                            }
+                            Divider()
+                            Button("Delete this dog…", role: .destructive) {
+                                closePanel()
+                                Task { @MainActor in app.deleteDog(id: dog.id) }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .disabled(!app.canManageDogs)
+                        .accessibilityLabel("Actions for \(dog.pet.name), \(dogDetail(dog))")
+                    }
+                }
+            }
+            HStack {
+                button("Adopt a Dog…", icon: "plus", primary: true) {
+                    closePanel()
+                    Task { @MainActor in app.chooseNewDog() }
+                }
+                .disabled(!app.canManageDogs)
+                button("Scrapbook", icon: "book.closed") { open(.scrapbook) }
+            }
+        }
+    }
+
+    private func dogDetail(_ dog: SavedDog) -> String {
+        let duplicate = app.dogs.contains { $0.id != dog.id && $0.pet.name == dog.pet.name && $0.pet.breed == dog.pet.breed }
+        let identifier = duplicate ? " · \(dog.id.uuidString.suffix(4))" : ""
+        return "\(dog.pet.breed.name) · \(dog.pet.age)" + identifier
+    }
+
+    private var activeVisitBanner: some View {
+        let remote = app.playing ?? app.liveVisit
+        let remoteName = remote.map { $0.senderID == app.account?.id ? $0.recipientName : $0.senderName }
+        let partner = app.localPlaydate?.guest.pet.name ?? remoteName ?? "a friend"
+        return HStack(spacing: 6) {
+            Button {
+                open(app.localPlaydate != nil ? .play : .friends)
+            } label: {
+                Label("\(app.pet.name) & \(partner)", systemImage: "pawprint")
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens playdate controls")
+            Spacer(minLength: 2)
+            if app.resting {
+                button(app.waking ? "Waking…" : "Wake", icon: "sun.max") { app.wakeDog() }
+                    .disabled(app.waking)
+            }
+            button("End", icon: "stop.circle") {
+                if app.localPlaydate != nil { app.finishLocalPlaydate() }
+                else if app.playing != nil { app.endHostedVisit() }
+                else { app.leavePlaydate() }
+            }
+            .accessibilityLabel("End playdate")
+        }
+        .padding(.horizontal, 19)
+        .padding(.vertical, 7)
+        .background(moss)
+    }
+
+    private var scrapbook: some View {
+        let local = (app.roster.memories ?? []).filter {
+            scrapbookDogID == nil || $0.homeID == scrapbookDogID || $0.guestID == scrapbookDogID
+        }
+        let remote = app.postcards.filter {
+            scrapbookDogID == nil || $0.senderDogID == scrapbookDogID || $0.recipientDogID == scrapbookDogID
+        }
+        return Group {
+            Picker("Dog", selection: $scrapbookDogID) {
+                Text("All dogs").tag(nil as UUID?)
+                ForEach(app.dogs) { dog in Text("\(dog.pet.name) · \(dogDetail(dog))").tag(Optional(dog.id)) }
+            }
+            .font(.system(size: 11))
+            if local.isEmpty && remote.isEmpty {
+                Text("Playdates and postcards will appear here.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(forest)
+            }
+            ForEach(local) { memory in
+                card {
+                    HStack(spacing: 2) {
+                        scrapbookPortrait(memory.home)
+                        scrapbookPortrait(memory.guest)
+                        Spacer()
+                        Text(memory.date, format: .dateTime.month().day().year())
+                            .font(.system(size: 10))
+                            .foregroundStyle(forest)
+                    }
+                    section("\(memory.home.name) & \(memory.guest.name)")
+                    HStack {
+                        Text(memory.activity.label)
+                        if let favorite = app.roster.friendship(between: memory.homeID, and: memory.guestID).routine.favorite {
+                            Spacer()
+                            Label("Favorite: \(favorite.label)", systemImage: "heart.fill")
                         }
                     }
+                    .font(.system(size: 11))
+                    .foregroundStyle(forest)
                 }
             }
-            Divider()
-            Button("Adopt a Dog…") {
-                closePanel()
-                Task { @MainActor in app.chooseNewDog() }
-            }
-            if app.pet.experience > 0 {
-                Button("Start Over as a Puppy…") { app.restartDogGrowth() }
-            }
-            if app.pet.experienceBeforeReset != nil {
-                Button("Undo Growth Reset") { app.undoDogGrowthReset() }
-            }
-            Divider()
-            Menu("Delete a Dog") {
-                let active = SavedDog(id: app.roster.activeID, pet: app.pet)
-                ForEach([active] + app.roster.otherDogs) { dog in
-                    let suffix = dog.id == active.id ? " (Active)" : ""
-                    Button("\(dog.pet.name) · \(dog.pet.breed.name)\(suffix)…", role: .destructive) {
-                        closePanel()
-                        Task { @MainActor in app.deleteDog(id: dog.id) }
+            ForEach(remote.prefix(30)) { visit in
+                card {
+                    HStack {
+                        scrapbookPortrait(Playmate(visit: visit))
+                        if let date = visit.date {
+                            Spacer()
+                            Text(date, format: .dateTime.month().day().year()).font(.system(size: 10))
+                        }
                     }
+                    Text(postcardText(visit)).font(.system(size: 12, weight: .medium))
                 }
             }
-        } label: {
-            Label("My Dogs", systemImage: "pawprint")
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .disabled(!app.canManageDogs)
+    }
+
+    private func postcardText(_ visit: Visit) -> String {
+        let action = switch visit.scene {
+        case .tug: "played tug with"
+        case .nap: "napped with"
+        case .fetch: "played fetch with"
+        default: visit.playedFetch == true ? "played fetch with"
+            : visit.activity == .play ? "played with" : "visited"
+        }
+        if visit.senderDogID == nil {
+            let friend = visit.senderID == app.account?.id ? visit.recipientName : visit.senderName
+            return "\(visit.sticker?.icon ?? "") Playdate with \(friend)."
+        }
+        return "\(visit.sticker?.icon ?? "") \(visit.senderName) \(action) \(visit.recipientName)."
+    }
+
+    private func scrapbookPortrait(_ dog: Playmate) -> some View {
+        Canvas { graphics, size in
+            graphics.withCGContext { context in
+                let breed = dog.breed.flatMap(Breed.init(rawValue:)) ?? .mixed
+                PuppyArt.draw(in: context, rect: CGRect(origin: .zero, size: size).insetBy(dx: 4, dy: 4),
+                              coat: dog.coat, stage: dog.stage, pose: .idle, facing: 1, time: 1,
+                              phase: 0.5, visitor: false, breed: breed, dogLook: dog.dogLook ?? .classic)
+            }
+        }
+        .frame(width: 59, height: 43)
+        .background(moss, in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityLabel(dog.name)
     }
 
     private var play: some View {
@@ -374,6 +573,7 @@ struct CarePanel: View {
                                 button(app.pet.mastered(trick) ? "Cue" : "Practice",
                                        icon: trick == .come ? "hand.wave" : "arrow.clockwise") { app.cue(trick) }
                                     .accessibilityLabel("\(app.pet.mastered(trick) ? "Cue" : "Practice") \(trick.label)")
+                                    .disabled(!app.canPlaySolo || app.aimingFetch)
                             }
                         }
                         let collected = app.pet.availableTricks.filter(\.isCollectible).count
@@ -411,11 +611,11 @@ struct CarePanel: View {
         }
     }
 
-    private var customizeNavigation: some View {
+    private func subpageNavigation(_ title: String) -> some View {
         HStack(spacing: 8) {
             button("Care", icon: "chevron.left") { open(.care) }
                 .accessibilityLabel("Back to Care")
-            section("Customize")
+            section(title)
             Spacer()
         }
         .frame(minHeight: 39)
@@ -529,8 +729,9 @@ struct CarePanel: View {
         })
     }
 
-    private func decorPreview(_ pose: Pose, width: CGFloat = 91, height: CGFloat? = nil) -> some View {
-        let pet = app.pet
+    private func decorPreview(_ pose: Pose, width: CGFloat = 91, height: CGFloat? = nil,
+                              for profile: Pet? = nil) -> some View {
+        let pet = profile ?? app.pet
         let rest = pose == .sleep
             ? DogRest(pose: DogSleepPose.preview(for: pet.breed, stage: pet.stage))
                 .motion(at: 0, breed: pet.breed, reduced: true)
@@ -551,7 +752,7 @@ struct CarePanel: View {
 
     private var soloPlay: some View {
         VStack(spacing: 10) {
-            if app.pet.quiet || app.resting {
+            if app.isQuiet || app.resting {
                 card {
                     Text(app.waking ? "\(app.pet.name) is stretching and getting out of bed."
                          : "\(app.pet.name) is resting. Games can wait until after a nap.")
@@ -571,31 +772,29 @@ struct CarePanel: View {
                 case .fetch: ("Fetch", "\(app.pet.name) is fetching the ball.")
                 case .cursor: ("Cursor chase", "Move your pointer and \(app.pet.name) will chase it.")
                 case .tug: ("Tug-of-war", "Bring the loose end to your dog. Hold the end just above \(app.pet.objectPronoun) for a jump. Give the rope a firm pull to win it back.")
-                case .walk: ("On a walk", "Move your cursor to hold the leash. Lead \(app.pet.name) to the grass and pause to let \(app.pet.objectPronoun) sniff. Click any little mess to clean up; End walk finishes the current stop.")
+                case .walk: app.walkEnding
+                    ? ("Ending walk…", "\(app.pet.name) is finishing the current stop.")
+                    : ("On a walk", "Lead \(app.pet.name) to the grass and pause for a sniff. Click any little mess to clean up.")
                 case .bone: ("Chew time", "\(app.pet.name) is enjoying a bone.")
                 case .toy: ("Toy time", "\(app.pet.name) is playing on \(app.pet.possessivePronoun) own.")
-                case .hiddenTreat: ("Hidden treat", "\(app.pet.name) is sniffing for the treat.")
+                case .hiddenTreat: ("Treat hunt", "\(app.pet.name) is following the scent.")
                 }
                 section(title)
                 Text(instructions).fixedSize(horizontal: false, vertical: true)
-            } else if let item = app.playPlacement {
-                section(item == .ball ? "Aim your throw" : "Pick a hiding spot")
+            } else if let placement = app.playPlacement {
+                section(placement == .ball ? "Aim your throw" : "Pick a hiding spot")
                 Slider(value: $landing) {
-                    Text(item == .ball ? "Landing spot" : "Hiding spot")
+                    Text(placement == .ball ? "Landing spot" : "Hiding spot")
                 } minimumValueLabel: {
                     Image(systemName: "arrow.left")
                 } maximumValueLabel: {
                     Image(systemName: "arrow.right")
                 }
-                .onChange(of: landing) { app.aimPlay(item, at: $0) }
+                .onChange(of: landing) { app.aimPlay(placement, at: $0) }
                 HStack {
-                    if item == .ball {
-                        button("Throw", icon: "tennisball", primary: true) { app.throwBall(at: landing) }
-                    } else {
-                        button("Hide treat", icon: "magnifyingglass", primary: true) {
-                            app.hideTreat(at: landing)
-                            closePanel()
-                        }
+                    button(placement == .ball ? "Throw" : "Hide", icon: placement == .ball ? "tennisball" : "magnifyingglass", primary: true) {
+                        app.completePlayPlacement(at: landing)
+                        if placement == .treat { closePanel() }
                     }
                     button("Cancel", icon: nil) { app.clearPlayPlacement() }
                 }
@@ -616,8 +815,15 @@ struct CarePanel: View {
                         app.walkDog()
                         closePanel()
                     }
-                    quickAction("Find a treat", icon: "magnifyingglass") { app.aimPlay(.treat, at: landing) }
+                    quickAction("Auto-stroll", icon: "leaf") {
+                        app.walkDog(automatic: true)
+                        closePanel()
+                    }
                 }
+                quickAction("Hide a treat", icon: "magnifyingglass") { app.aimPlay(.treat, at: landing) }
+                Text("Lead to the grass and pause to sniff. Auto-stroll takes your dog there for you.")
+                    .foregroundStyle(forest)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("Move your mouse back and forth over your dog to pet \(app.pet.objectPronoun).")
                     .foregroundStyle(forest)
                     .fixedSize(horizontal: false, vertical: true)
@@ -643,7 +849,7 @@ struct CarePanel: View {
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
-                .disabled(!app.canPlaySolo || app.playPlacement != nil)
+                .disabled(!app.canPlaySolo || app.aimingFetch)
             }
             let favorite = app.pet.favoriteToy
             Label("\(app.pet.name)’s favorite is the \(favorite.label.lowercased()).", systemImage: "heart.fill")
@@ -656,6 +862,16 @@ struct CarePanel: View {
                     button("Put away", icon: nil) { app.putToyAway() }
                         .accessibilityLabel("Put away \(toy.label.lowercased())")
                 }
+                let status = switch app.toyOfferStatus {
+                case .offered: "\(app.pet.name) can check it out after the current activity."
+                case .playing: "\(app.pet.name) is playing with it."
+                case .leftForLater: "\(app.pet.name) left it for later."
+                case nil: ""
+                }
+                if !status.isEmpty {
+                    Text(status).foregroundStyle(forest).fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Drag to toss · Click to put away").foregroundStyle(forest)
             }
         }
         .font(.system(size: 11))
@@ -667,6 +883,11 @@ struct CarePanel: View {
                 Text(app.network).font(.system(size: 11, weight: .medium))
                     .foregroundStyle(forest).fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
+            }
+            if app.pendingPostcardCount > 0 {
+                Text("\(app.pendingPostcardCount) postcard\(app.pendingPostcardCount == 1 ? "" : "s") waiting to sync")
+                    .font(.system(size: 11))
+                    .foregroundStyle(forest)
             }
             if app.relayNeedsReconnect != nil {
                 button("Reconnect Friends…", icon: "arrow.clockwise", primary: true) {
@@ -691,23 +912,29 @@ struct CarePanel: View {
                             } else {
                                 button(visit.status == "accepted" ? "Resume" : "Welcome", icon: "door.left.hand.open",
                                        primary: true) { Task { await app.host(visit) } }
+                                    .disabled(app.busy)
                             }
                             if visit.status == "pending" {
                                 button("Decline", icon: nil) { Task { await app.decline(visit) } }
+                                    .disabled(app.busy)
+                            } else {
+                                button("End visit", icon: "stop.circle") { app.closeAcceptedVisit(visit) }
                             }
                         }
-                        .disabled(app.busy || app.isInVisit)
+                        .disabled(app.isInVisit)
                     }
                 }
             }
             if !app.friendRequests.isEmpty { friendRequestsCard }
             if !app.deliveries.isEmpty { mailCard }
+            if !app.deliveryOutbox.isEmpty { sentMailCard }
+            if app.dogs.count > 1 && app.inbox.socialHistorySupported == true { senderPicker }
             if let id = app.newFriendID, let friend = app.dogFriends.first(where: { $0.id == id }),
                !app.outgoing.contains(where: { $0.recipientID == id }) {
                 card {
                     section("Meet \(friend.name)")
                     button("Send first visit", icon: "paperplane", primary: true) {
-                        Task { await app.send(friend, trick: nil) }
+                        Task { await app.send(friend, trick: nil, dogID: senderDogID) }
                     }
                     .disabled(app.busy)
                 }
@@ -722,23 +949,41 @@ struct CarePanel: View {
                     friendCard(friend)
                 }
             }
-            if !app.postcards.isEmpty {
-                card {
-                    DisclosureGroup {
-                        VStack(alignment: .leading, spacing: 5) {
-                            ForEach(app.postcards.prefix(12)) { visit in
-                                let visitText = visit.playedFetch == true ? "played fetch with" : visit.activity == .play ? "played with" : "visited"
-                                Text("\(visit.sticker?.icon ?? "")  \(app.pet.name) \(visitText) \(visit.recipientName).")
-                            }
+            if !app.postcards.isEmpty || !(app.roster.memories ?? []).isEmpty {
+                button("Scrapbook", icon: "book.closed") { open(.scrapbook) }
+            }
+        }
+    }
+
+    private var senderPicker: some View {
+        card {
+            Picker("Send as", selection: $senderDogID) {
+                Text("Active dog · \(app.pet.name)").tag(nil as UUID?)
+                ForEach(app.dogs) { dog in Text("\(dog.pet.name) · \(dogDetail(dog))").tag(Optional(dog.id)) }
+            }
+            .font(.system(size: 11))
+        }
+    }
+
+    private var sentMailCard: some View {
+        card {
+            DisclosureGroup("Sent mail & pokes") {
+                ForEach(app.deliveryOutbox.prefix(12)) { item in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(item.senderName) → \(item.recipientName)")
+                            Text(item.isNote ? "Letter" : "Poke")
+                                .foregroundStyle(forest)
                         }
-                        .font(.system(size: 11))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 6)
-                    } label: {
-                        section("Postcards")
+                        Spacer()
+                        Text(item.status.rawValue.capitalized)
+                            .foregroundStyle(item.status == .expired ? clay : forest)
                     }
+                    .font(.system(size: 11))
+                    .padding(.top, 5)
                 }
             }
+            .font(.system(size: 12, weight: .medium))
         }
     }
 
@@ -843,6 +1088,9 @@ struct CarePanel: View {
     private func readLetter(_ letter: DogDelivery, note: String) -> some View {
         VStack(alignment: .leading, spacing: 15) {
             letterHeader("From \(letter.dog.name)", icon: "envelope.open.fill") { app.closeLetter() }
+            if let recipient = letter.recipientName {
+                Text("For \(recipient)").font(.system(size: 11)).foregroundStyle(forest)
+            }
             Divider()
             ScrollView {
                 Text(note)
@@ -860,6 +1108,9 @@ struct CarePanel: View {
         let valid = DogDelivery.valid(cleaned)
         return VStack(alignment: .leading, spacing: 10) {
             letterHeader("To \(friend.name)", icon: "envelope") { writingTo = nil }
+            Text("From \(app.sendingDog(draftDogID).pet.name)")
+                .font(.system(size: 11))
+                .foregroundStyle(forest)
             TextEditor(text: $draft)
                 .font(letterFont)
                 .scrollContentBackground(.hidden)
@@ -882,7 +1133,7 @@ struct CarePanel: View {
                 button("Send note", icon: "envelope", primary: true) {
                     sendAttempted = true
                     Task {
-                        if await app.sendDelivery(to: friend, id: draftID, note: cleaned) { writingTo = nil }
+                        if await app.sendDelivery(to: friend, id: draftID, note: cleaned, dogID: draftDogID) { writingTo = nil }
                     }
                 }
                 .disabled(!valid || app.busy)
@@ -892,10 +1143,13 @@ struct CarePanel: View {
     }
 
     @ViewBuilder private func deliveryCommands(to friend: Friend) -> some View {
-        Button("Poke") { Task { _ = await app.sendDelivery(to: friend, id: DogDelivery.newID()) } }
+        Button("Poke") {
+            Task { _ = await app.sendDelivery(to: friend, id: DogDelivery.newID(), dogID: senderDogID) }
+        }
         Button("Send note…") {
             draft = ""
             draftID = DogDelivery.newID()
+            draftDogID = app.sendingDog(senderDogID).id
             sendAttempted = false
             writingTo = friend
         }
@@ -1037,9 +1291,9 @@ struct CarePanel: View {
             }
         } else {
             Menu {
-                Button("Just visit") { Task { await app.send(friend, trick: nil) } }
-                ForEach(app.tricksToShow) { trick in
-                    Button("Show \(trick.label.lowercased())") { Task { await app.send(friend, trick: trick) } }
+                Button("Just visit") { Task { await app.send(friend, trick: nil, dogID: senderDogID) } }
+                ForEach(app.tricksToShow(for: senderDogID)) { trick in
+                    Button("Show \(trick.label.lowercased())") { Task { await app.send(friend, trick: trick, dogID: senderDogID) } }
                 }
                 if app.inbox.deliveriesSupported == true {
                     Divider()
@@ -1104,13 +1358,12 @@ struct CarePanel: View {
                 Text("Send home with").font(.system(size: 10))
                 Spacer(minLength: 0)
                 ForEach(Sticker.allCases) { sticker in
-                    Button(sticker.icon) { Task { await app.finish(sticker) } }
+                    Button(sticker.icon) { app.endHostedVisit(sticker) }
                         .buttonStyle(.bordered)
                         .help("Send \(sticker.rawValue) sticker")
                         .accessibilityLabel("Send \(sticker.rawValue) sticker")
                 }
             }
-            .disabled(app.busy)
         }
     }
 
@@ -1141,7 +1394,9 @@ struct CarePanel: View {
                 button("Give a treat", icon: "gift", primary: true) { app.reward() }
             }
             if app.soloPlay != nil {
-                button(app.soloPlay == .walk ? "End walk" : "End play", icon: "stop.circle") { app.endSoloPlay() }
+                button(app.walkEnding ? "Ending…" : app.soloPlay == .walk ? "End walk" : "End play",
+                       icon: "stop.circle") { app.endSoloPlay() }
+                    .disabled(app.walkEnding)
             }
         }
         .padding(.horizontal, 19)
@@ -1160,9 +1415,20 @@ struct CarePanel: View {
                     .disabled(!app.canManageDogs)
                 Divider()
             }
+            Menu("Focus time") {
+                if app.focusUntil != nil {
+                    Button("End focus time") { app.clearFocus() }
+                } else {
+                    Button("30 minutes") { app.focus(for: 30) }
+                    Button("1 hour") { app.focus(for: 60) }
+                    Button(app.isQuiet ? "Wake dog" : "Until I wake my dog") {
+                        if app.isQuiet { app.wakeDog() } else { app.toggleQuiet() }
+                    }
+                }
+            }
             Menu("Behavior") {
                 Button("Make this \(app.pet.possessivePronoun) favorite spot") { app.favoriteHere() }
-                    .disabled(app.pet.quiet)
+                    .disabled(app.isQuiet)
                 Toggle("Window perches", isOn: Binding(get: { app.pet.exploresWindows },
                                                       set: { if app.pet.exploresWindows != $0 { app.toggleWindowPerches() } }))
                 Toggle("Show pet and bed at bedtime", isOn: Binding(get: { app.pet.showsBedtimePet },
@@ -1172,6 +1438,15 @@ struct CarePanel: View {
                 Toggle("Occasional cursor chase", isOn: Binding(get: { app.pet.chasesCursorAutomatically },
                                                                 set: { app.setSpontaneousCursorChase($0) }))
             }
+            Menu("Display") {
+                Button(app.pet.display == nil ? "✓ Default display" : "Default display") { app.chooseDisplay(nil) }
+                ForEach(app.displayedScreens, id: \.id) { screen in
+                    Button((app.pet.display == screen.id ? "✓ " : "") + screen.name) {
+                        app.chooseDisplay(screen.id)
+                    }
+                }
+            }
+            .disabled(!app.canChooseDisplay)
             Menu("Friends Settings") {
                 Button("Relay Address…") { app.configureFriendsRelay() }
                     .disabled(app.busy)
@@ -1185,6 +1460,9 @@ struct CarePanel: View {
                     set: { app.setDailyRelayBackups($0) }))
                     .disabled(app.busy || app.relayBackupBusy || app.inbox.backupsSupported != true)
                 Text(app.relayBackupSummary)
+                if app.inbox.backupsSupported == true && app.inbox.socialHistorySupported != true {
+                    Text("Update your relay to back up scrapbook and playdate history.")
+                }
                 Button("Back Up to Relay Now") { Task { await app.backUpDogsNow() } }
                     .disabled(app.busy || app.relayBackupBusy || !app.dailyRelayBackups)
                 Button("Restore from Relay…") { Task { await app.restoreRelayBackup() } }

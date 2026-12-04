@@ -34,6 +34,8 @@ Copy an invite from one pet and paste it in the other pet's Friends panel. **Set
 
 ## Give the relay its own HTTPS address
 
+Apply `Relay/drizzle/0007_social_history.sql` before deploying a Worker that supports dog-specific visits and delivery status. The desktop app can continue using older Workers. Updated Workers preserve the sender and host recorded at the time of the visit, and retain local playdate memories in relay backups.
+
 The relay can also run as a Cloudflare Worker with a D1 database. Use the source checkout for this setup. In the Relay folder, run `npx wrangler d1 create virtualpet-relay`. Copy `wrangler.example.jsonc` to `wrangler.jsonc` and replace the database ID with the one Wrangler prints. Then run:
 
 ```sh
@@ -52,6 +54,10 @@ App data lives under `~/Library/Application Support/VirtualPet`. Feeding, traini
 ## Verify a source download
 
 The [Verified source download workflow](https://github.com/Larsvanderlaan/VirtualPet/actions/workflows/verified-source.yml) archives the checked-out commit and builds the archive on a GitHub-hosted Mac. For runs on `main`, the workflow attests the exact ZIP after the Mac build passes. See [Verify your source download](../README.md#verify-your-source-download) for the verification command. The attestation uses GitHub-hosted runners for this public repository and requires no Apple signing credentials.
+
+## Update the graphical installer
+
+On macOS, run `python3 scripts/compile-graphical-installer.py Install-VirtualPet.scpt` whenever you change `install-virtualpet.applescript` or `installer-worker.applescript`. Commit the regenerated script with the source changes so the download works as a single file.
 
 ## Package a notarized release
 

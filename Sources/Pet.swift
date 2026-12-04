@@ -283,7 +283,7 @@ struct Pet: Codable {
     static let catsEnabled = false
     static let adultExperience = 12
     var kind: PetKind { Self.catsEnabled ? selectedKind ?? .dog : .dog }
-    var canChooseStartingBreed: Bool { needsBreedChoice == true && experience == 0 }
+    var canChooseStartingBreed: Bool { needsBreedChoice == true }
     var stage: Int {
         let progress = kind == .cat ? catExperience ?? 0 : experience
         return progress >= Self.adultExperience ? 2 : progress >= 5 ? 1 : 0
@@ -312,7 +312,6 @@ struct Pet: Codable {
     mutating func restartGrowth() {
         experienceBeforeReset = max(experienceBeforeReset ?? 0, experience)
         experience = 0
-        needsBreedChoice = false
     }
 
     mutating func undoGrowthReset() {

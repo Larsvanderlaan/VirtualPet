@@ -1,115 +1,82 @@
-use scripting additions
+use framework "AppKit"
 
 property latestSource : "https://github.com/Larsvanderlaan/VirtualPet/archive/refs/heads/main.zip"
+property workerSource : "__VIRTUALPET_INSTALLER_WORKER__"
 
 on run
-	set destinationFolder to (POSIX path of (path to home folder)) & "Applications"
+	set destinationFolder to (current application's NSString's stringWithString:"~/Applications")'s stringByExpandingTildeInPath() as text
+	set installedSystem to current application's NSProcessInfo's processInfo()'s operatingSystemVersion()
+	if item 1 of installedSystem is less than 13 then
+		my showAlert("VirtualPet needs macOS 13 or later.", "", "Close", "", true)
+		return
+	end if
+
+	if my commandStatus("/usr/bin/xcode-select", {"-p"}) is not 0 then
+		if my showAlert("Install Apple’s Command Line Tools", "VirtualPet needs these free Apple tools for setup. After Apple finishes, return here and click Run again.", "Install Apple Tools", "Cancel", false) then
+			if my commandStatus("/usr/bin/xcode-select", {"--install"}) is not 0 then
+				my showAlert("Check the Apple installer", "If the Apple installer is already open, let it finish and then click Run again.", "Close", "", true)
+			end if
+		end if
+		return
+	end if
+
+	set fileManager to current application's NSFileManager's defaultManager()
 	set appPath to destinationFolder & "/VirtualPet.app"
-
-	set macVersion to do shell script "/usr/bin/sw_vers -productVersion | /usr/bin/cut -d. -f1"
-	if (macVersion as integer) is less than 13 then
-		display alert "VirtualPet needs macOS 13 or later." as warning
-		return
+	if (fileManager's fileExistsAtPath:appPath) as boolean then
+		set checkCommand to "/usr/bin/pgrep -u \"$(/usr/bin/id -u)\" -x VirtualPet"
+		if my commandStatus("/bin/sh", {"-c", checkCommand}) is 0 then
+			my showAlert("Quit VirtualPet first", "Choose Settings → Quit VirtualPet from the paw menu, then return here and click Run again.", "Close", "", true)
+			return
+		end if
 	end if
 
-	try
-		do shell script "/usr/bin/xcode-select -p"
-	on error
-		display alert "Install Apple's Command Line Tools" message "VirtualPet needs these free Apple tools the first time you install it. After Apple finishes, return here and click Run again." buttons {"Cancel", "Install Apple Tools"} default button "Install Apple Tools" cancel button "Cancel"
+	if my showAlert("Install VirtualPet?", "The installer window shows the download and build. You can close Script Editor while it works.", "Install", "Cancel", false) then
 		try
-			do shell script "/usr/bin/xcode-select --install"
-		on error
-			display alert "Check the Apple installer" message "If the Apple installer is already open, let it finish and then click Run again." as warning
+			my startInstaller(latestSource, destinationFolder)
+		on error failure
+			my showAlert("VirtualPet couldn’t start installing", failure, "Close", "", true)
 		end try
-		return
-	end try
-
-	set runningApp to do shell script "if [ -e " & quoted form of appPath & " ] && /usr/bin/pgrep -u \"$(/usr/bin/id -u)\" -x VirtualPet >/dev/null; then printf yes; fi"
-	if runningApp is "yes" then
-		display alert "Quit VirtualPet first" message "Click the paw in your menu bar, quit VirtualPet, then return here and click Run again." as warning
-		return
 	end if
-
-	try
-		display alert "Install VirtualPet?" message "The download and build will run in the background and can take several minutes. You can close Script Editor after clicking Install. VirtualPet opens when it’s ready." buttons {"Cancel", "Install"} default button "Install" cancel button "Cancel"
-	on error number -128
-		return
-	end try
-
-	try
-		my startInstaller(latestSource, destinationFolder)
-	on error failure
-		display alert "VirtualPet couldn't start installing" message failure as warning
-	end try
 end run
 
 on startInstaller(sourceURL, destinationFolder)
-	set scratchFolder to do shell script "/usr/bin/mktemp -d /tmp/VirtualPet-install.XXXXXXXX"
-	set workerPath to scratchFolder & "/install.scpt"
+	set fileManager to current application's NSFileManager's defaultManager()
+	set scratchFolder to (current application's NSTemporaryDirectory() as text) & "VirtualPet-install." & (current application's NSUUID's UUID()'s UUIDString() as text)
+	set privateAttributes to current application's NSDictionary's dictionaryWithObject:448 forKey:(current application's NSFilePosixPermissions)
+	set madeFolder to fileManager's createDirectoryAtPath:scratchFolder withIntermediateDirectories:false attributes:privateAttributes |error|:(missing value)
+	if not (madeFolder as boolean) then error "The installer couldn’t make a temporary folder. Check the available disk space and try again."
+
 	try
-		set worker to my makeWorker()
-		store script worker in (POSIX file workerPath) replacing yes
-		do shell script "/usr/bin/nohup /usr/bin/osascript " & quoted form of workerPath & " " & quoted form of sourceURL & " " & quoted form of destinationFolder & " " & quoted form of scratchFolder & " </dev/null >/dev/null 2>&1 &"
+		set workerPath to scratchFolder & "/installer-worker.applescript"
+		set scriptText to current application's NSString's stringWithString:workerSource
+		set wroteScript to scriptText's writeToFile:workerPath atomically:true encoding:(current application's NSUTF8StringEncoding) |error|:(missing value)
+		if not (wroteScript as boolean) then error "The installer couldn’t prepare its worker. Try running the installer again."
+		set detachCommand to "/usr/bin/nohup /usr/bin/osascript " & quoted form of workerPath & " " & quoted form of sourceURL & " " & quoted form of destinationFolder & " " & quoted form of scratchFolder & " </dev/null >/dev/null 2>&1 &"
+		if my commandStatus("/bin/sh", {"-c", detachCommand}) is not 0 then error "The installation worker couldn’t start. Try running the installer again."
 	on error failure number code
-		do shell script "/bin/rm -rf " & quoted form of scratchFolder
+		fileManager's removeItemAtPath:scratchFolder |error|:(missing value)
 		error failure number code
 	end try
 end startInstaller
 
-on makeWorker()
-	script BackgroundInstaller
-		on run arguments
-			set sourceURL to item 1 of arguments
-			set destinationFolder to item 2 of arguments
-			set scratchFolder to item 3 of arguments
-			try
-				my announce("Downloading the latest source from GitHub.")
-				my installFromGitHub(sourceURL, destinationFolder, scratchFolder)
-			on error failure
-				do shell script "/bin/rm -rf " & quoted form of scratchFolder
-				if failure contains "Quit VirtualPet from the paw menu" then
-					display alert "Quit VirtualPet first" message "Click the paw in your menu bar, quit VirtualPet, then open this installer and click Run again." as warning
-				else
-					display alert "VirtualPet couldn't finish installing" message failure as warning
-				end if
-				return
-			end try
+on commandStatus(programPath, programArguments)
+	set processTask to current application's NSTask's alloc()'s init()
+	set discardOutput to current application's NSFileHandle's fileHandleWithNullDevice()
+	processTask's setLaunchPath:programPath
+	processTask's setArguments:programArguments
+	processTask's setStandardOutput:discardOutput
+	processTask's setStandardError:discardOutput
+	processTask's |launch|()
+	processTask's waitUntilExit()
+	return (processTask's terminationStatus()) as integer
+end commandStatus
 
-			do shell script "/bin/rm -rf " & quoted form of scratchFolder
-			try
-				do shell script "/usr/bin/open " & quoted form of (destinationFolder & "/VirtualPet.app")
-			on error
-				display alert "VirtualPet is installed" message "Open Finder, go to your home folder, then open Applications and double-click VirtualPet."
-			end try
-		end run
-
-		on announce(statusText)
-			try
-				display notification statusText with title "VirtualPet Installer"
-			end try
-		end announce
-
-		on installFromGitHub(sourceURL, destinationFolder, scratchFolder)
-			set sourceFolder to scratchFolder & "/source"
-			set archivePath to scratchFolder & "/VirtualPet.zip"
-			try
-				with timeout of 210 seconds
-					do shell script "/usr/bin/curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 180 --retry 2 --retry-max-time 30 --output " & quoted form of archivePath & " " & quoted form of sourceURL
-					do shell script "/usr/bin/ditto -x -k " & quoted form of archivePath & " " & quoted form of sourceFolder
-				end timeout
-			on error failure
-				error "The source download from GitHub couldn’t be opened. Check your internet connection and run the installer again." & return & return & failure
-			end try
-
-			my announce("Building VirtualPet on your Mac. It will open when it’s ready.")
-			set installCommand to "set -- " & quoted form of sourceFolder & "/VirtualPet-*" & linefeed & ¬
-				"if [ \"$#\" -ne 1 ] || [ ! -f \"$1/install-virtualpet.sh\" ]; then " & ¬
-				"printf '%s\\n' 'The GitHub download was incomplete. Run the installer again.' >&2; exit 1; fi" & linefeed & ¬
-				"/bin/bash \"$1/install-virtualpet.sh\" " & quoted form of destinationFolder
-			with timeout of 900 seconds
-				do shell script installCommand
-			end timeout
-		end installFromGitHub
-	end script
-	return BackgroundInstaller
-end makeWorker
+on showAlert(heading, details, firstButton, secondButton, isWarning)
+	set installAlert to current application's NSAlert's alloc()'s init()
+	if isWarning then installAlert's setAlertStyle:(current application's NSAlertStyleWarning)
+	installAlert's setMessageText:heading
+	installAlert's setInformativeText:details
+	installAlert's addButtonWithTitle:firstButton
+	if secondButton is not "" then installAlert's addButtonWithTitle:secondButton
+	return ((installAlert's runModal()) as integer) is (current application's NSAlertFirstButtonReturn as integer)
+end showAlert

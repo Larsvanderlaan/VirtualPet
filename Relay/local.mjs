@@ -36,6 +36,9 @@ try {
         sqlite.exec(readFileSync(new URL("drizzle/0005_delivery_dog_looks.sql", import.meta.url), "utf8"));
     }
     sqlite.exec(readFileSync(new URL("drizzle/0006_dog_backups.sql", import.meta.url), "utf8"));
+    if (!sqlite.prepare("SELECT 1 FROM pragma_table_info('deliveries') WHERE name = 'claim_token'").get()) {
+        sqlite.exec(readFileSync(new URL("drizzle/0007_social_history.sql", import.meta.url), "utf8"));
+    }
     sqlite.exec("COMMIT");
 } catch (error) {
     sqlite.exec("ROLLBACK");

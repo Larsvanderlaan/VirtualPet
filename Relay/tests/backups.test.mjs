@@ -1,33 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DatabaseSync} from 'node:sqlite';
-import {readFileSync, readdirSync} from 'node:fs';
-import worker from '../worker/index.js';
 import {backupLimit} from '../worker/backups.js';
+import {fixture} from './fixture.mjs';
 
-function fixture() {
-    const sqlite = new DatabaseSync(':memory:');
-    sqlite.exec('PRAGMA foreign_keys = ON');
-    for (const file of readdirSync(new URL('../drizzle/', import.meta.url)).filter(x => x.endsWith('.sql')).sort()) {
-        sqlite.exec(readFileSync(new URL('../drizzle/' + file, import.meta.url), 'utf8'));
-    }
-    function wrap(statement, values = []) {
-        return {bind: (...args) => wrap(statement, args), first: async () => statement.get(...values) ?? null,
-            all: async () => ({results: statement.all(...values)}), run: async () => statement.run(...values)};
-    }
-    const env = {DB: {prepare: sql => wrap(sqlite.prepare(sql)), batch: async commands => {
-        sqlite.exec('BEGIN');
-        try { const results = []; for (const c of commands) results.push(await c.run()); sqlite.exec('COMMIT'); return results; }
-        catch (error) { sqlite.exec('ROLLBACK'); throw error; }
-    }}, BACKUP_ADMIN_TOKEN: 'f'.repeat(64)};
-    const call = async (path, token, body, method) => worker.fetch(new Request('https://relay.test' + path, {
-        method: method ?? (body === undefined ? 'GET' : 'POST'),
-        headers: {'Authorization': token ? 'Bearer ' + token : '', 'Content-Type': 'application/json'},
-        body: body === undefined ? undefined : JSON.stringify(body)
-    }), env);
-    const profile = async name => (await call('/v1/profiles', null, {name})).json();
-    return {sqlite, env, call, profile};
-}
 function backup(name = 'Nori') {
     return {version: 2, savedAt: 800000000, pet: {name, lastMeal: 800000000, traits: {social: 0.5, curious: 0.4, playful: 0.6}, coat: 1,
         experience: 19, practice: {come: 3}, processed: ['a-finished-visit'], quiet: false, perch: 0.7, chosenBreed: 'yorkie', dogGender: 'girl'},
@@ -35,6 +10,36 @@ function backup(name = 'Nori') {
         pet: {name: 'Maple', lastMeal: 800000000, traits: {social: 0.8, curious: 0.3, playful: 0.5}, coat: 0, experience: 3,
             practice: {}, processed: [], quiet: false, perch: 0.3, chosenBreed: 'boxer'}}], visitDogs: {}}};
 }
+
+test('local friendships, deleted dog visit IDs, and scrapbook memories round-trip privately', async () => {
+    const f = fixture(), owner = await f.profile('Nori');
+    const state = backup();
+    const {activeID: homeID, otherDogs: [{id: guestID}]} = state.roster;
+    const memory = {id: '00000000-0000-0000-0000-000000000003', homeID, guestID, date: 800000000,
+        home: {name: 'Nori', social: 0.5, playful: 0.6, coat: 1, stage: 2, breed: 'yorkie', dogLook: 'girl', dogID: homeID},
+        guest: {name: 'Maple', social: 0.8, playful: 0.5, coat: 0, stage: 0, breed: 'boxer', dogLook: 'classic'},
+        activity: 'nap', receptive: true};
+    state.roster.localFriendships = {[homeID + '/' + guestID]: {bond: 2, routine: {visits: {nap: 2}}}};
+    state.roster.deletedDogVisitIDs = ['deleted-dog-visit'];
+    state.roster.memories = [memory];
+    const response = await f.call('/v1/backups', owner.token, {backup: state, manual: true});
+    assert.equal(response.status, 200);
+    const uploaded = await response.json();
+    assert.deepEqual((await (await f.call('/v1/backups/' + uploaded.id, owner.token)).json()).backup, state);
+
+    for (const modify of [
+        roster => roster.memories.push(memory),
+        roster => { roster.memories[0].home.token = 'unexpected credential'; },
+        roster => { roster.memories[0].guestID = homeID; },
+        roster => { roster.localFriendships[homeID + '/' + guestID].routine.visits.invalid = 1; },
+        roster => { roster.deletedDogVisitIDs = [{id: 'invalid'}]; }
+    ]) {
+        const invalid = structuredClone(state);
+        modify(invalid.roster);
+        assert.equal((await f.call('/v1/backups', owner.token, {backup: invalid, manual: true})).status, 400);
+    }
+    f.sqlite.close();
+});
 
 test('private roster round-trip, immutable daily uploads, and manual snapshots', async () => {
     const f = fixture(), a = await f.profile('Nori'), b = await f.profile('Other');

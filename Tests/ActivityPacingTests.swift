@@ -31,6 +31,9 @@ struct ActivityPacingTests {
             let short = ActivityPacing.napDuration(activity: activity, unit: 0)
             let long = ActivityPacing.napDuration(activity: activity, unit: 1)
             precondition((35...100).contains(short) && (35...100).contains(long) && long >= short)
+            let fed = ActivityPacing.dogNapChance(activity: activity, hunger: 0)
+            let overdueMeal = ActivityPacing.dogNapChance(activity: activity, hunger: 1)
+            precondition(fed > 0 && overdueMeal > fed && overdueMeal < 0.5)
         }
         // A deliberate interaction can start during the ambient pause.
         clock.begin(.interaction)
@@ -65,6 +68,14 @@ struct ActivityPacingTests {
         precondition(sample(470, at: 85) == nil && sample(490, at: 85.03) == .glance && rolls == 3)
         precondition(sample(470, at: 900) == nil && sample(490, at: 900.03) == .glance && rolls == 4)
         precondition(sample(470, at: 902) == nil && sample(490, at: 902.05) == .chase && rolls == 5)
+
+        var waiting = CursorAmbush()
+        let stationary = CGPoint(x: 470, y: 85)
+        let dart = CGPoint(x: 490, y: 85)
+        precondition(waiting.reaction(to: stationary, near: floorDog, at: 9.97,
+                                      canReact: false, chaseChance: 1) == nil)
+        precondition(waiting.reaction(to: dart, near: floorDog, at: 10, chaseChance: 1) == .chase,
+                     "The first ready tick must still see a pointer sample from cooldown")
 
         let pointer = CGPoint(x: 480, y: 85)
         var round = CursorAmbush.Round(pointer: pointer, at: 100, duration: 4)

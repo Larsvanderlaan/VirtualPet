@@ -11,10 +11,10 @@ struct CursorAmbush {
     private var nextGlanceAt = 0.0
 
     mutating func reaction(to pointer: CGPoint?, near dog: CGPoint, at time: Double,
-                           chaseChance: @autoclosure () -> Double,
+                           canReact: Bool = true, chaseChance: @autoclosure () -> Double,
                            roll: () -> Double = { .random(in: 0..<1) }) -> Reaction? {
         defer { previous = pointer.map { ($0, time) } }
-        guard let pointer, let previous else { return nil }
+        guard canReact, let pointer, let previous else { return nil }
         let interval = time - previous.time
         guard interval > 0, interval <= 0.12,
               abs(pointer.x - previous.point.x) >= 260 * interval else { return nil }

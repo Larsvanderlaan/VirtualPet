@@ -169,7 +169,7 @@ jobs:
             --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
 
   backups:
-    name: Check private relay backups and exports
+    name: Check relay visits, deliveries, and backups
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -179,5 +179,5 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
-      - run: node --test Relay/tests/backups.test.mjs
+      - run: node --test Relay/tests/*.test.mjs
       - run: python3 -m unittest discover -s tests -p 'test_*.py'

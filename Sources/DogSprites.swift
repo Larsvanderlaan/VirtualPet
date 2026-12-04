@@ -239,7 +239,7 @@ final class DogSprites {
     }
 
     func mealArt(_ motion: MealMotion, mouthRow: CGFloat) -> CGImage {
-        let image = bowlArt(lowering: motion.lowering, mouthRow: mouthRow)
+        let image = bowlArt(lowering: motion.lowering, mouthRow: mouthRow, plantsPaws: true)
         let jaw = Int((motion.jaw * 6).rounded())
         guard jaw > 0 else { return image }
         let level = Int((motion.lowering * CGFloat(Self.loweringSteps)).rounded())

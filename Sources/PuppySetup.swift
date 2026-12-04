@@ -54,6 +54,7 @@ final class PuppySetup: NSObject, NSWindowDelegate {
         let title: String
         let confirmTitle: String
         let cancelTitle: String
+        let setupHint: NSTextField?
         let canChooseAge: Bool
         switch mode {
         case .firstPuppy(let dog):
@@ -61,18 +62,21 @@ final class PuppySetup: NSObject, NSWindowDelegate {
             title = "Set Up Your Puppy"
             confirmTitle = "Meet Your Puppy"
             cancelTitle = "Later"
+            setupHint = NSTextField(wrappingLabelWithString: "Click the paw in your Mac’s menu bar for Care, Play, and Friends. If you choose Later, you can finish setup from Care any time.")
             canChooseAge = false
         case .adoption(let breed):
             puppy = Pet(name: PuppyNames.suggestion(excluding: namesInUse), chosenBreed: breed.rawValue)
             title = "Adopt a Dog"
             confirmTitle = "Adopt"
             cancelTitle = "Cancel"
+            setupHint = nil
             canChooseAge = true
         case .edit(let dog):
             puppy = dog
             title = "Edit Dog"
             confirmTitle = "Save Changes"
             cancelTitle = "Cancel"
+            setupHint = nil
             canChooseAge = false
         }
         suggestedName = puppy.name
@@ -140,7 +144,7 @@ final class PuppySetup: NSObject, NSWindowDelegate {
         cancel.keyEquivalent = "\u{1b}"
         let buttons = NSStackView(views: [cancel, confirm])
         buttons.alignment = .centerY
-        let content = NSStackView(views: [portrait, form, buttons])
+        let content = NSStackView(views: [portrait, form] + (setupHint.map { [$0] } ?? []) + [buttons])
         content.orientation = .vertical
         content.alignment = .trailing
         content.spacing = 18
@@ -159,6 +163,10 @@ final class PuppySetup: NSObject, NSWindowDelegate {
             portrait.heightAnchor.constraint(equalToConstant: portraitSize.height),
             form.widthAnchor.constraint(equalTo: portrait.widthAnchor)
         ])
+        if let setupHint {
+            setupHint.textColor = .secondaryLabelColor
+            setupHint.widthAnchor.constraint(equalTo: portrait.widthAnchor).isActive = true
+        }
         updateAppearance()
         let size = content.fittingSize
         window.setContentSize(NSSize(width: size.width + 2 * padding, height: size.height + 2 * padding))

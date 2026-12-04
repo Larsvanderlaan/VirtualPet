@@ -5,6 +5,10 @@ const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{1
 const petKeys = new Set(('name adoptedAt lastMeal lastGrowthMeal traits startingTraits coat experience experienceBeforeReset practice processed quiet perch display habits windowPerches chosenBreed needsBreedChoice dogGender chosenDogLook hideBedtimePet specialtyTrick collectedTricks selectedKind catExperience catLastMeal catLastGrowthMeal trustByKind allowCatOutings chosenBed chosenBedColor wearsSweater wearsHat chosenOutfitColor barkSounds spontaneousCursorChase').split(' '));
 const boolKeys = 'quiet windowPerches needsBreedChoice hideBedtimePet allowCatOutings wearsSweater wearsHat barkSounds spontaneousCursorChase'.split(' ');
 const stringKeys = 'chosenBreed chosenDogLook specialtyTrick chosenBed chosenBedColor chosenOutfitColor'.split(' ');
+const visitActivities = new Set(['space', 'sniff', 'play', 'tug', 'nap', 'fetch']);
+const rosterKeys = new Set(['activeID', 'otherDogs', 'visitDogs', 'localFriendships', 'deletedDogVisitIDs', 'memories']);
+const memoryKeys = new Set(['id', 'homeID', 'guestID', 'date', 'home', 'guest', 'activity', 'receptive']);
+const playmateKeys = new Set(['name', 'social', 'playful', 'coat', 'stage', 'breed', 'dogLook', 'dogID']);
 
 export class BackupProblem extends Error {
     constructor(status, message) { super(message); this.status = status; }
@@ -20,9 +24,14 @@ function scores(value) {
     return keys(value, new Set(['social', 'curious', 'playful'])) && ['social', 'curious', 'playful'].every(k => number(value[k], 0, 1));
 }
 function dictionary(value, predicate) { return object(value) && Object.values(value).every(predicate); }
+function dogName(value) {
+    return typeof value === 'string' && value.trim().length > 0 && [...value].length <= 28 && !/\p{Cc}|\p{Zl}|\p{Zp}/u.test(value);
+}
+function visitID(value) { return typeof value === 'string' && value.length > 0 && value.length <= 128; }
+function rosterDog(value, ids) { return typeof value === 'string' && ids.has(value.toLowerCase()); }
 function validatePet(pet) {
     check(keys(pet, petKeys));
-    check(typeof pet.name === 'string' && pet.name.trim().length > 0 && [...pet.name].length <= 28 && !/\p{Cc}|\p{Zl}|\p{Zp}/u.test(pet.name));
+    check(dogName(pet.name));
     check(number(pet.lastMeal) && scores(pet.traits) && integer(pet.coat, 3) && integer(pet.experience));
     check(typeof pet.quiet === 'boolean' && number(pet.perch, 0, 1));
     check(dictionary(pet.practice, value => integer(value, 3)));
@@ -39,21 +48,59 @@ function validatePet(pet) {
     if (pet.trustByKind != null) check(dictionary(pet.trustByKind, value => number(value, 0, 1)));
     if (pet.collectedTricks != null) check(Array.isArray(pet.collectedTricks) && pet.collectedTricks.every(value => typeof value === 'string' && value.length <= 128));
 }
+function validatePlaymate(pet, dogID) {
+    check(keys(pet, playmateKeys) && dogName(pet.name));
+    check(number(pet.social, 0, 1) && number(pet.playful, 0, 1) && integer(pet.coat, 3) && integer(pet.stage, 2));
+    if (pet.breed != null) check(typeof pet.breed === 'string' && /^[a-z-]{1,64}$/.test(pet.breed));
+    if (pet.dogLook != null) check(['classic', 'boy', 'girl'].includes(pet.dogLook));
+    if (pet.dogID != null) check(typeof pet.dogID === 'string' && pet.dogID.toLowerCase() === dogID.toLowerCase());
+}
+function validateRosterHistory(roster, ids) {
+    if (roster.localFriendships != null) {
+        check(object(roster.localFriendships));
+        for (const [key, friendship] of Object.entries(roster.localFriendships)) {
+            const pair = key.toLowerCase().split('/');
+            check(pair.length === 2 && pair[0] !== pair[1] && pair.every(id => ids.has(id)));
+            check(keys(friendship, new Set(['bond', 'routine'])) && integer(friendship.bond, 12));
+            check(keys(friendship.routine, new Set(['visits'])) && keys(friendship.routine.visits, visitActivities));
+            check(Object.values(friendship.routine.visits).every(count => integer(count, 12)));
+        }
+    }
+    if (roster.deletedDogVisitIDs != null) {
+        check(Array.isArray(roster.deletedDogVisitIDs) && roster.deletedDogVisitIDs.every(visitID));
+    }
+    if (roster.memories != null) {
+        check(Array.isArray(roster.memories) && roster.memories.length <= 100);
+        const memoryIDs = new Set();
+        for (const memory of roster.memories) {
+            check(keys(memory, memoryKeys) && typeof memory.id === 'string' && uuidPattern.test(memory.id));
+            const id = memory.id.toLowerCase();
+            check(!memoryIDs.has(id));
+            memoryIDs.add(id);
+            check(rosterDog(memory.homeID, ids) && rosterDog(memory.guestID, ids)
+                && memory.homeID.toLowerCase() !== memory.guestID.toLowerCase());
+            check(number(memory.date) && visitActivities.has(memory.activity) && typeof memory.receptive === 'boolean');
+            validatePlaymate(memory.home, memory.homeID);
+            validatePlaymate(memory.guest, memory.guestID);
+        }
+    }
+}
 export function validateBackup(backup) {
     check(keys(backup, new Set(['version', 'savedAt', 'pet', 'roster'])));
     check([1, 2].includes(backup.version) && number(backup.savedAt));
     validatePet(backup.pet);
     if (backup.version === 1) { check(backup.roster == null); return 1; }
     const roster = backup.roster;
-    check(keys(roster, new Set(['activeID', 'otherDogs', 'visitDogs'])) && uuidPattern.test(roster.activeID));
+    check(keys(roster, rosterKeys) && typeof roster.activeID === 'string' && uuidPattern.test(roster.activeID));
     check(Array.isArray(roster.otherDogs) && roster.otherDogs.length <= 100);
     const ids = new Set([roster.activeID.toLowerCase()]);
     for (const dog of roster.otherDogs) {
-        check(keys(dog, new Set(['id', 'pet'])) && uuidPattern.test(dog.id) && !ids.has(dog.id.toLowerCase()));
+        check(keys(dog, new Set(['id', 'pet'])) && typeof dog.id === 'string' && uuidPattern.test(dog.id) && !ids.has(dog.id.toLowerCase()));
         ids.add(dog.id.toLowerCase());
         validatePet(dog.pet);
     }
-    check(dictionary(roster.visitDogs, value => typeof value === 'string' && ids.has(value.toLowerCase())));
+    check(dictionary(roster.visitDogs, value => rosterDog(value, ids)));
+    validateRosterHistory(roster, ids);
     return ids.size;
 }
 export async function readBackupBody(request) {
