@@ -239,12 +239,18 @@ final class Controller: ObservableObject {
         desktop.playTug()
     }
 
+    func walkDog() {
+        guard canPlaySolo else { return }
+        desktop.walkDog()
+        note = "Move your cursor to lead \(pet.name). Pause at the grass to explore."
+    }
+
     func giveBone() {
         guard canPlaySolo else { return }
         desktop.giveBone()
     }
 
-    func endSoloPlay() { desktop.endSoloPlay() }
+    func endSoloPlay() { desktop.requestEndSoloPlay() }
 
     func reward() {
         guard let deadline, Date() <= deadline else { clearReward(); return }
@@ -1215,3 +1221,4 @@ extension Controller {
         liveMessage = ""
     }
 }
+

@@ -21,6 +21,7 @@ final class DogSprites {
     private let face: DogFace
     let drinkingMuzzle: CGPoint
     private let drinkingFrames = NSCache<NSNumber, CGImage>()
+    private let grassFrames = NSCache<NSString, CGImage>()
     private let yorkieJaw: YorkieJaw?
     private let boxerPant: CGImage?
     private let lookArt: DogLookArt?
@@ -192,6 +193,19 @@ final class DogSprites {
         else { return self[.sniff] }
         drinkingFrames.setObject(frame, forKey: key)
         return frame
+    }
+
+    func grassArt(_ motion: GrassMotion) -> CGImage {
+        let level = Int((motion.amount * 16).rounded())
+        let scrape = Int((motion.scrape * 8).rounded())
+        let key = "\(motion.kind.rawValue):\(level):\(scrape)" as NSString
+        if let cached = grassFrames.object(forKey: key) { return cached }
+        let base = motion.kind == .bathroom ? self[.idle]
+            : drinkingArt(lowering: CGFloat(level) / 16, mouthRow: drinkingMuzzle.y)
+        let image = WalkDogArt.shape(base, motion: motion, breed: breed)
+        grassFrames.countLimit = 70
+        grassFrames.setObject(image, forKey: key)
+        return image
     }
 
     func barkArt(at phase: Double, reduced: Bool) -> CGImage {
@@ -636,3 +650,4 @@ final class DogSprites {
         return .idle
     }
 }
+

@@ -521,6 +521,7 @@ struct CarePanel: View {
                 case .fetch: ("Fetch", "\(app.pet.name) is fetching the ball.")
                 case .cursor: ("Cursor chase", "Move your pointer and \(app.pet.name) will chase it.")
                 case .tug: ("Tug-of-war", "Bring the loose end to your dog. Hold the end just above \(app.pet.objectPronoun) for a jump. Give the rope a firm pull to win it back.")
+                case .walk: ("On a walk", "Move your cursor to hold the leash. Lead \(app.pet.name) to the grass and pause to let \(app.pet.objectPronoun) sniff. Click any little mess to clean up; End walk finishes the current stop.")
                 case .bone: ("Chew time", "\(app.pet.name) is enjoying a bone.")
                 }
                 section(title)
@@ -552,6 +553,10 @@ struct CarePanel: View {
                 HStack(spacing: 8) {
                     quickAction("Tug-of-war", icon: "hand.draw") { app.playTug() }
                     quickAction("Give bone", icon: "gift") { app.giveBone() }
+                }
+                quickAction("Take a walk", icon: "figure.walk") {
+                    app.walkDog()
+                    closePanel()
                 }
                 Text("Move your mouse back and forth over your dog to pet \(app.pet.objectPronoun).")
                     .foregroundStyle(forest)
@@ -1029,7 +1034,7 @@ struct CarePanel: View {
                 button("Give a treat", icon: "gift", primary: true) { app.reward() }
             }
             if app.soloPlay != nil {
-                button("End play", icon: "stop.circle") { app.endSoloPlay() }
+                button(app.soloPlay == .walk ? "End walk" : "End play", icon: "stop.circle") { app.endSoloPlay() }
             }
         }
         .padding(.horizontal, 19)
@@ -1149,3 +1154,4 @@ private struct PetButton: ButtonStyle {
             .opacity(enabled ? configuration.isPressed ? 0.70 : 1 : 0.42)
     }
 }
+

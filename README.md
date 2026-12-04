@@ -76,6 +76,7 @@ Updating keeps your pet, progress, and friends.
 - Choose **Settings → Edit Dog…** to change the active dog’s name, breed, gender, or look at any age. They keep their age, training, and bond.
 - Open **Care → Customize** to change your dog’s bed or outfit. For a doghouse, expand **Bed** and choose **Doghouse** from the **Style** menu.
 - Open **Play** for fetch, cursor chase, tug-of-war, or a bone. Expand **Trick book** to practice tricks, including Tail chase. Playful dogs may also chase their tails on their own.
+- Choose **Play → Take a walk** to clip on a leash held by your cursor. Move left or right to lead your dog; moving up never lifts them. Pause beside the grass for sniffing, an occasional short dig, or a rare bathroom stop. Click a little mess to clean it up (it also disappears after 18 seconds). Click **End walk** on the grass or in the paw panel to finish the current stop and unclip the leash. Walks last up to three minutes and keep other games from starting.
 - Playful dogs sometimes chase the cursor near the bottom of the screen. Use **Settings → Behavior → Occasional cursor chase** to turn that off, or **Play → Chase cursor** to start one yourself.
 - Your dog may give a little woof when they come over for attention. Use **Settings → Behavior → Bark sounds** if you want to hear it.
 ## Back up and restore
@@ -85,3 +86,4 @@ Updating keeps your pet, progress, and friends.
 - Use **Settings → Backup → Undo Last Restore…** to return to your previous save when the option is available.
 
 [Hosting, building, and releasing VirtualPet](docs/maintainers.md)
+
