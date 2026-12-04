@@ -158,6 +158,16 @@ struct CarePanel: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(forest)
                     .lineLimit(2)
+                if app.pet.adoptedAt != nil {
+                    TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                        if let adoption = app.pet.adoptionLabel(at: timeline.date) {
+                            Text(adoption)
+                                .font(.system(size: 11))
+                                .foregroundStyle(forest)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
             }
             Spacer(minLength: 2)
             HStack(spacing: 4) {

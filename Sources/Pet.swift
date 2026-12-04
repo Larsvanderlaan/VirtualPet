@@ -241,6 +241,7 @@ struct Temperament: Codable {
 
 struct Pet: Codable {
     var name = "Sprig"
+    var adoptedAt: Date?
     var lastMeal = Date().addingTimeInterval(-3 * 3600)
     var lastGrowthMeal: Date?
     var traits = Temperament()
@@ -287,6 +288,21 @@ struct Pet: Codable {
     static func ageLabel(_ stage: Int, kind: PetKind = .dog) -> String {
         let labels = kind == .cat ? ["Kitten", "Young cat", "Adult cat"] : ["Puppy", "Young dog", "Adult dog"]
         return labels[min(2, max(0, stage))]
+    }
+
+    func adoptionLabel(at date: Date, calendar: Calendar = .current) -> String? {
+        guard let adoptedAt else { return nil }
+        let adoptionDay = calendar.startOfDay(for: adoptedAt)
+        let today = calendar.startOfDay(for: date)
+        guard adoptionDay < today else { return "Adopted today" }
+
+        let formatter = DateComponentsFormatter()
+        formatter.calendar = calendar
+        formatter.allowedUnits = [.year, .month, .day]
+        formatter.unitsStyle = .full
+        formatter.zeroFormattingBehavior = .dropAll
+        let elapsed = calendar.dateComponents([.year, .month, .day], from: adoptionDay, to: today)
+        return formatter.string(from: elapsed).map { "Adopted \($0) ago" }
     }
 
     mutating func restartGrowth() {
