@@ -81,6 +81,9 @@ enum MealAudit {
             for stage in 0...2 {
                 let sprites = DogSprites.forPet(breed, stage: stage)!
                 let layout = PuppyArt.diningBowlLayout(.kibble, breed: breed, stage: stage, in: viewport)!
+                let heightScale = PuppyArt.spriteHeightGrowth(for: breed, stage: stage)
+                let biteHeight = 7 + (89 - layout.mouthRow.rounded() / 2) * heightScale
+                precondition(abs(biteHeight - (DiningBowlLayout.surface + 2.8) * layout.scale) < 0.5)
                 let atBite = MealMotion(elapsed: 0.465)
                 let closed = MealMotion(elapsed: 0.52)
                 precondition(atBite.lowering == 1 && closed.lowering == 1 && atBite.jaw > 0.9)
