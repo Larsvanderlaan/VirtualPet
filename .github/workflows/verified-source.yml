@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   walk-audit:
-    name: Check leash walks and render every breed
+    name: Check leash walks and toy play across breeds
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -20,6 +20,21 @@ jobs:
           persist-credentials: false
       - name: Check movement and render walk artwork
         run: bash scripts/check-leash-walk.sh "$RUNNER_TEMP/walk-audit"
+      - name: Check toy favorites and render pickups
+        shell: bash
+        run: |
+          bundle="$RUNNER_TEMP/ToyAudit.app/Contents"
+          mkdir -p "$bundle/MacOS"
+          cp Info.plist "$bundle/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable ToyAudit' "$bundle/Info.plist"
+          ln -s "$PWD/Resources" "$bundle/Resources"
+          sources=()
+          for source in Sources/*.swift; do
+            [[ "$source" == Sources/App.swift ]] || sources+=("$source")
+          done
+          xcrun swiftc -O -whole-module-optimization -j 2 -swift-version 5 -target "$(uname -m)-apple-macos13.0" \
+            "${sources[@]}" Tests/ToyAudit.swift -o "$bundle/MacOS/ToyAudit"
+          "$bundle/MacOS/ToyAudit" "$RUNNER_TEMP/walk-audit"
       - name: Show rendered audit previews
         shell: bash
         run: |
@@ -32,7 +47,8 @@ jobs:
               data = base64.b64encode(image.read_bytes()).decode("ascii")
               chunks = [data[i:i+8192] for i in range(0, len(data), 8192)]
               for index, chunk in enumerate(chunks):
-                  print(f"WALK_PREVIEW:{image.name}:{index}:{len(chunks)}:{chunk}")
+                  prefix = "TOY_PREVIEW" if image.stem.startswith("toy-preview-") else "WALK_PREVIEW"
+                  print(f"{prefix}:{image.name}:{index}:{len(chunks)}:{chunk}")
           PY
       - name: Upload walk artwork
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
