@@ -248,8 +248,11 @@ struct CarePanel: View {
                 }
                 HStack(spacing: 8) {
                     quickAction("Feed", icon: "fork.knife", primary: true) { app.feed() }
-                    quickAction(app.pet.quiet ? "Wake up" : "Bedtime",
-                                icon: app.pet.quiet ? "sun.max" : "moon") { app.toggleQuiet() }
+                    quickAction(app.waking ? "Waking up…" : app.pet.quiet || app.resting ? "Wake up" : "Bedtime",
+                                icon: app.pet.quiet || app.resting ? "sun.max" : "moon") {
+                        if app.pet.quiet || app.resting { app.wakeDog() } else { app.toggleQuiet() }
+                    }
+                    .disabled(app.waking)
                 }
                 .padding(.top, 3)
             }
@@ -536,6 +539,21 @@ struct CarePanel: View {
     }
 
     private var soloPlay: some View {
+        VStack(spacing: 10) {
+            if app.pet.quiet || app.resting {
+                card {
+                    Text(app.waking ? "\(app.pet.name) is stretching and getting out of bed."
+                         : "\(app.pet.name) is resting. Games can wait until after a nap.")
+                        .font(.system(size: 11))
+                    button(app.waking ? "Waking up…" : "Wake up", icon: "sun.max") { app.wakeDog() }
+                        .disabled(app.waking)
+                }
+            }
+            soloPlayControls
+        }
+    }
+
+    private var soloPlayControls: some View {
         card {
             if let game = app.soloPlay {
                 let (title, instructions) = switch game {

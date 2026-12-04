@@ -64,6 +64,26 @@ struct DogRest {
         }
     }
 
+    var wakeDuration: Double { pose == .tightCurl || pose == .bellyUp ? 2.6 : 2.3 }
+
+    func wakingMotion(at elapsed: Double, breed: Breed, reduced: Bool, bedRise: CGFloat = 9) -> Motion {
+        if reduced { return Motion(frame: .idle, rise: -bedRise) }
+        // Unroll using each breed's own artwork, then stretch and stand.
+        let unroll = 1.0
+        if elapsed < unroll {
+            return motion(at: settleDuration * max(0, 1 - elapsed / unroll), breed: breed, reduced: false)
+        }
+        let endsStanding = breed.largeDogGait != nil || (breed == .dachshund && pose == .tightCurl)
+        let initialRise: CGFloat = endsStanding ? 0 : -8
+        let stretch = smooth((elapsed - unroll) / 0.30)
+        let stand = smooth((elapsed - (wakeDuration - 0.38)) / 0.38)
+        return Motion(frame: stand > 0 ? .idle : .stretch,
+                      height: 1 + 0.025 * sin(.pi * stretch) * (1 - stand),
+                      rise: initialRise + (-bedRise - initialRise) * smooth((elapsed - unroll) / (wakeDuration - unroll)),
+                      fadingFrom: stand > 0 ? .stretch : stretch < 1 ? (endsStanding ? .idle : .sniff) : nil,
+                      blend: stand > 0 ? stand : stretch)
+    }
+
     struct Motion {
         var frame = DogSprites.Frame.sleep
         var sleepPose: DogSleepPose?

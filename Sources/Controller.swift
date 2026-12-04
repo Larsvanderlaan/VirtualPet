@@ -44,6 +44,8 @@ final class Controller: ObservableObject {
     @Published private(set) var soloPlay: SoloPlay?
     @Published private(set) var aimingFetch = false
     @Published private(set) var deskToy: DogToy?
+    @Published private(set) var resting = false
+    @Published private(set) var waking = false
 
     let desktop = Desktop()
     private let disk = Disk()
@@ -99,11 +101,11 @@ final class Controller: ObservableObject {
         pet.masteredTricks.filter { $0 != .tailChase && (!$0.isCollectible || inbox.collectibleTricks == true) }
     }
     var canToss: Bool {
-        guard let playdate, playdate.status == "accepted" else { return false }
+        guard !pet.quiet, !resting, let playdate, playdate.status == "accepted" else { return false }
         return playdate.otherOnline && playdate.turnID == account?.id && !tossBusy
     }
     var isInVisit: Bool { playing != nil || liveVisit != nil || localPlaydate != nil }
-    var canPlaySolo: Bool { !pet.quiet && !isInVisit && soloPlay == nil }
+    var canPlaySolo: Bool { !pet.quiet && !desktop.isResting && !isInVisit && soloPlay == nil }
     var incoming: [Visit] {
         inbox.visits.filter {
             $0.recipientID == account?.id && ($0.status == "pending" || $0.status == "accepted" && !$0.isLegacyCatVisit)
@@ -137,6 +139,11 @@ final class Controller: ObservableObject {
         clickAction = openMenu
         desktop.home.canvas.click = { [weak self] in self?.clickDog() }
         desktop.home.canvas.contextClick = openMenu
+        desktop.onRestState = { [weak self] resting, waking in
+            self?.resting = resting
+            self?.waking = waking
+            if resting { self?.clearReward() }
+        }
         desktop.onHabit = { [weak self] habit in self?.notice(habit) }
         desktop.onSoloPlay = { [weak self] game in self?.soloPlay = game }
         desktop.onFetchAim = { [weak self] aiming in self?.aimingFetch = aiming }
@@ -217,9 +224,12 @@ final class Controller: ObservableObject {
     }
 
     func cue(_ trick: Trick) {
+        guard !pet.quiet, !desktop.isResting else {
+            note = "Let \(pet.name) rest, or choose Wake up first."
+            return
+        }
         guard pet.canPractice(trick) else { return }
         desktop.comeHome()
-        if pet.quiet { toggleQuiet() }
         clearReward()
         let learned = pet.mastered(trick)
         desktop.cue(trick, learned: learned)
@@ -275,6 +285,7 @@ final class Controller: ObservableObject {
     func endSoloPlay() { desktop.requestEndSoloPlay() }
 
     func reward() {
+        guard !pet.quiet, !desktop.isResting else { clearReward(); return }
         guard let deadline, Date() <= deadline else { clearReward(); return }
         let trick = pendingTrick
         let habit = pendingHabit
@@ -290,6 +301,11 @@ final class Controller: ObservableObject {
         }
         save()
         desktop.react(.play, "♥")
+    }
+
+    func wakeDog() {
+        if pet.quiet { toggleQuiet() }
+        else { desktop.wakeFromNap() }
     }
 
     func toggleQuiet() {
@@ -579,6 +595,10 @@ final class Controller: ObservableObject {
     func host(_ visit: Visit) async {
         guard !visit.isLegacyCatVisit, let relay = client, liveVisit == nil, localPlaydate == nil,
               playing == nil || playing?.id == visit.id else { return }
+        guard !pet.quiet, !desktop.isResting else {
+            network = "Choose Wake up before starting a playdate."
+            return
+        }
         await run {
             if visit.status == "pending" {
                 let updated: Inbox = try await relay.request("visits/\(visit.id)/accept", [:])
@@ -587,7 +607,10 @@ final class Controller: ObservableObject {
             guard let active = self.incoming.first(where: { $0.id == visit.id && $0.status == "accepted" }) else {
                 return
             }
-            if self.pet.quiet { self.toggleQuiet() }
+            guard !self.pet.quiet, !self.desktop.isResting else {
+                self.network = "Choose Wake up before welcoming \(active.senderName)."
+                return
+            }
             self.playing = active
             self.selectedActivity = nil
             self.chosenVisitScene = nil
@@ -650,7 +673,10 @@ final class Controller: ObservableObject {
         } else {
             return
         }
-        if pet.quiet { toggleQuiet() }
+        guard !pet.quiet, !desktop.isResting else {
+            note = "Let the dogs finish resting, or choose Wake up."
+            return
+        }
         let warmedUp = selectedActivity == .space || selectedActivity == .sniff || selectedActivity == .nap
         selectedActivity = activity
         let receptive = temperament.isReceptive(afterWarmup: warmedUp)
@@ -878,7 +904,7 @@ final class Controller: ObservableObject {
     }
 
     private func clickDog() {
-        if !pet.quiet && !isInVisit && pendingHabit == nil
+        if !pet.quiet && !desktop.isResting && !isInVisit && pendingHabit == nil
             && pendingTrick == nil && soloPlay == nil && !aimingFetch {
             cue(.come)
         }
@@ -909,7 +935,10 @@ extension Controller {
             message = "\(guest.pet.name) is here to play."
         }
         let visit = LocalPlaydate(guest: guest, companion: companion, bond: friendship.bond, message: message)
-        if pet.quiet { toggleQuiet() }
+        guard !pet.quiet, !desktop.isResting else {
+            note = "Choose Wake up before starting a playdate."
+            return false
+        }
         guard desktop.greet(companion, id: visit.id.uuidString, bond: friendship.bond,
                             favorite: friendship.routine.favorite?.relayActivity,
                             routine: friendship.routine.favorite, wardrobe: guest.pet.wardrobe) else {
@@ -1246,6 +1275,10 @@ extension Controller {
     func joinPlaydate(_ visit: Visit) async {
         guard !visit.isLegacyCatVisit, let relay = client, liveVisit == nil, localPlaydate == nil,
               playing == nil || playing?.id == visit.id else { return }
+        guard !pet.quiet, !desktop.isResting else {
+            network = "Choose Wake up before starting a playdate."
+            return
+        }
         await run {
             let room: Playdate = try await relay.request("visits/\(visit.id)/live/join", self.relayAppearance)
             guard room.status == "accepted" else {
@@ -1257,7 +1290,11 @@ extension Controller {
                 self.network = "This playdate needs two dogs."
                 return
             }
-            if self.pet.quiet { self.toggleQuiet() }
+            guard !self.pet.quiet, !self.desktop.isResting else {
+                let _: Playdate? = try? await relay.request("visits/\(visit.id)/live/leave", [:])
+                self.network = "Choose Wake up before starting a playdate."
+                return
+            }
             self.clearReward()
             self.liveVisit = visit
             self.lastToss = room.sequence
