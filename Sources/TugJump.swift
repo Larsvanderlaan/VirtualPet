@@ -35,7 +35,7 @@ struct TugJump {
         case .goldenRetriever: pixel = puppy ? CGPoint(x: 49, y: 173) : CGPoint(x: 40, y: 171)
         case .italianGreyhound: pixel = puppy ? CGPoint(x: 60, y: 175) : CGPoint(x: 42, y: 174)
         case .lab: pixel = puppy ? CGPoint(x: 52, y: 176) : CGPoint(x: 34, y: 175)
-        case .australianShepherd, .blueHeelerMix: pixel = puppy ? CGPoint(x: 52, y: 174) : CGPoint(x: 30, y: 172)
+        case .australianShepherd, .blueHeelerMix, .borderCollie: pixel = puppy ? CGPoint(x: 52, y: 174) : CGPoint(x: 30, y: 172)
         case .sheepdog: pixel = puppy ? CGPoint(x: 38, y: 176) : CGPoint(x: 27, y: 175)
         case .corgi: pixel = puppy ? CGPoint(x: 45, y: 173) : CGPoint(x: 26, y: 171)
         case .pug: pixel = puppy ? CGPoint(x: 44, y: 175) : CGPoint(x: 20, y: 174)

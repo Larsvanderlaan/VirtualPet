@@ -94,7 +94,7 @@ enum DrinkingArt {
         case .dachshund: location = puppy ? (148, 174) : (162, 174)
         case .mastiff: location = puppy ? (158, 174) : (177, 175)
         case .greatDane: location = puppy ? (167, 174) : (177, 173)
-        case .blueHeelerMix, .borzoi, .cat: location = (0, 0)
+        case .blueHeelerMix, .borzoi, .borderCollie, .cat: location = (0, 0)
         }
         return CGPoint(x: location.0, y: location.1)
     }

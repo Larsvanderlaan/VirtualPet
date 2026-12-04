@@ -9,6 +9,7 @@ struct DogTailChase {
     let stepping: CGFloat
     let offset: CGPoint
     let radius: CGFloat
+    private let turnWidthSquared: CGFloat
 
     private struct Style {
         let radius: CGFloat
@@ -32,6 +33,7 @@ struct DogTailChase {
         case .dachshund: return Style(17, 0.75, 2.85, 2.6)
         case .italianGreyhound: return Style(13, 1.16, 2.28, 1.9)
         case .australianShepherd: return Style(13, 1.05, 2.33, 2)
+        case .borderCollie: return Style(15, 0.62, 2.35, 2.0)
         case .blueHeelerMix: return Style(13, 1.08, 2.39, 2.1)
         case .boxer: return Style(14, 0.92, 2.45, 2)
         case .mixed: return Style(13, 0.98, 2.48, 2)
@@ -62,6 +64,8 @@ struct DogTailChase {
         let angle = CGFloat(turn * 2 * .pi)
         yaw = cos(angle)
         radius = style.radius
+        // Keep the Collie's ruff and long head readable at the side of the turn.
+        turnWidthSquared = breed == .borderCollie ? 0.16 : 0.075
         curl = style.bend * Self.envelope(phase, start: 0.01, peak: 0.20, release: 0.76, end: 1)
         stepping = Self.envelope(phase, start: 0.16, peak: 0.31, release: 0.77, end: 0.94)
         stride = turn * style.strides
@@ -70,7 +74,7 @@ struct DogTailChase {
         offset = CGPoint(x: sin(angle) * radius, y: (1 - yaw) * -radius * 0.16)
     }
 
-    var width: CGFloat { sqrt(0.075 + 0.925 * yaw * yaw) }
+    var width: CGFloat { sqrt(turnWidthSquared + (1 - turnWidthSquared) * yaw * yaw) }
     var nearSide: CGFloat { CGFloat(Self.ease(Double((yaw + 0.15) / 0.30))) }
 
     private static func ease(_ value: Double) -> Double {

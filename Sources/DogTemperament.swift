@@ -50,6 +50,9 @@ extension Breed {
             // Alert, active herder that often takes its time with strangers.
             return BreedTemperament(sociability: -0.04, curiosity: 0.08, playfulness: 0.06,
                                     activity: 1.25, chasing: 1.20)
+        case .borderCollie:
+            return BreedTemperament(sociability: -0.03, curiosity: 0.10, playfulness: 0.07,
+                                    activity: 1.27, retrieving: 1.12, chasing: 1.30)
         case .blueHeelerMix:
             return BreedTemperament(sociability: -0.03, curiosity: 0.09, playfulness: 0.04,
                                     activity: 1.17, chasing: 1.16)
