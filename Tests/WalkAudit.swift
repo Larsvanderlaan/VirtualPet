@@ -20,6 +20,7 @@ enum WalkAudit {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         print("Checking walk movement and activity timing...")
         try checkMotion()
+        checkPull()
         checkAttachmentAfterLanding()
         try checkStops()
         try checkBlueHeeler()
@@ -86,6 +87,40 @@ enum WalkAudit {
         for i in 1...600 {
             offset.advance(pointer: CGPoint(x: -100, y: 200), visible: negative, limits: -1040 ... -60, at: Double(i) / 60)
             precondition((-1040 ... -60).contains(offset.x))
+        }
+    }
+
+    static func checkPull() {
+        for breed in Breed.allCases where breed != .cat {
+            for age in 0...2 {
+                var speeds: [CGFloat] = []
+                for lead: CGFloat in [0, 58, 85, 112, 350] {
+                    var walk = make(breed, stage: age)
+                    for i in 1...90 {
+                        let pointer = CGPoint(x: walk.x + lead, y: 780)
+                        walk.advance(pointer: pointer, visible: visible, limits: limits, at: Double(i) / 60)
+                    }
+                    speeds.append(walk.velocity / walk.pace)
+                }
+                precondition(speeds[0] == 0, "A vertical pull should not move \(breed).")
+                precondition((0.42...0.60).contains(speeds[1]) && speeds[2] > speeds[1] && speeds[2] < 0.95,
+                             "A gentle lead should build speed gradually for \(breed).")
+                precondition(abs(speeds[3] - 1) < 0.001 && abs(speeds[4] - speeds[3]) < 0.001,
+                             "A strong lead should stay at \(breed)'s maximum walking pace.")
+            }
+        }
+        let anchor = CGPoint(x: -74, y: 50)
+        for pointer in [anchor, CGPoint(x: -12, y: 11), CGPoint(x: -600, y: 340), CGPoint(x: -74, y: 900)] {
+            let leash = WalkLeash(anchor: anchor, pointer: pointer)
+            let control = leash.control, handle = leash.handle
+            let lengthBound = hypot(control.x - anchor.x, control.y - anchor.y)
+                + hypot(handle.x - control.x, handle.y - control.y)
+            precondition(lengthBound <= WalkLeash.length + 0.001, "Leash stretched beyond its length.")
+            if hypot(pointer.x - anchor.x, pointer.y - anchor.y) > WalkLeash.length {
+                precondition(leash.sag < 0.001 && abs(lengthBound - WalkLeash.length) < 0.001)
+            } else {
+                precondition(leash.handle == pointer && leash.sag > 0)
+            }
         }
     }
 
@@ -181,12 +216,8 @@ enum WalkAudit {
                 WalkGrassCanvas.paint(in: c, motion: motion, pawX: 126, facing: 1, waste: j == 3 ? CGPoint(x: 78, y: 13) : nil)
                 c.restoreGState()
                 renderDog(c, breed: breed, stage: stage, center: center, floor: floor, motion: motion,
-                          walking: j == 0, cycle: 0.38, facing: 1, wardrobe: DogWardrobe())
-                guard let sprites = DogSprites.forPet(breed, stage: stage) else { preconditionFailure("missing \(breed)") }
-                let p = WalkDogArt.collar(mouth: sprites.standingMouth, lowered: sprites.drinkingMuzzle, amount: motion?.lowering ?? 0)
-                let anchor = CGPoint(x: center + ((p.x - 7) / 2 - 48) * PuppyArt.spriteGrowth(for: breed, stage: stage),
-                                     y: floor + 7 + (89 - (p.y - 8) / 2) * PuppyArt.spriteHeightGrowth(for: breed, stage: stage))
-                WalkLeashCanvas.paint(in: c, anchor: anchor, hand: CGPoint(x: center - 68, y: floor + 103), opacity: 1)
+                          walking: j == 0, cycle: 0.38, facing: 1, wardrobe: DogWardrobe(),
+                          pointer: CGPoint(x: center - 61, y: floor + 92))
             }
         }
         NSGraphicsContext.restoreGraphicsState()
@@ -217,7 +248,8 @@ enum WalkAudit {
                                           waste: kind == .bathroom && motion.elapsed > 2.5 ? CGPoint(x: 78, y: 13) : nil)
                     c.restoreGState()
                     renderDog(c, breed: breed, stage: 2, center: center, floor: floor, motion: motion,
-                              walking: false, cycle: t, facing: j % 2 == 0 ? 1 : -1, wardrobe: DogWardrobe())
+                              walking: false, cycle: t, facing: j % 2 == 0 ? 1 : -1, wardrobe: DogWardrobe(),
+                              pointer: CGPoint(x: center + (j % 2 == 0 ? -60 : 60), y: floor + 93))
                 }
             }
             NSGraphicsContext.restoreGraphicsState()
@@ -260,14 +292,8 @@ enum WalkAudit {
                 c.restoreGState()
                 renderDog(c, breed: breed, stage: 2, center: walk.x, floor: floor, motion: walk.motion,
                           walking: abs(walk.velocity) > 1, cycle: walk.cycle, facing: walk.facing,
-                          wardrobe: DogWardrobe(), leashOpacity: walk.opacity)
-                let sprites = DogSprites.forPet(breed, stage: 2)!
-                let p = WalkDogArt.collar(mouth: sprites.standingMouth, lowered: sprites.drinkingMuzzle,
-                                         amount: walk.motion?.lowering ?? 0)
-                let anchor = CGPoint(x: walk.x + walk.facing * ((p.x - 7) / 2 - 48) * PuppyArt.spriteGrowth(for: breed, stage: 2),
-                                     y: floor + 7 + (89 - (p.y - 8) / 2) * PuppyArt.spriteHeightGrowth(for: breed, stage: 2))
-                WalkLeashCanvas.paint(in: c, anchor: anchor,
-                                      hand: CGPoint(x: walk.hand.x, y: floor + walk.hand.y), opacity: walk.opacity)
+                          wardrobe: DogWardrobe(), leashOpacity: walk.opacity,
+                          pointer: CGPoint(x: walk.pointer.x, y: floor + walk.pointer.y))
             }
             NSGraphicsContext.restoreGraphicsState()
             if [4, 45, 90, 150, 168, 195, 240, 269].contains(frame) {
@@ -279,7 +305,14 @@ enum WalkAudit {
     }
 
     static func renderDog(_ c: CGContext, breed: Breed, stage: Int, center: CGFloat, floor: CGFloat,
-                          motion: GrassMotion?, walking: Bool, cycle: Double, facing: CGFloat, wardrobe: DogWardrobe, leashOpacity: CGFloat = 1) {
+                          motion: GrassMotion?, walking: Bool, cycle: Double, facing: CGFloat, wardrobe: DogWardrobe,
+                          leashOpacity: CGFloat = 1, pointer: CGPoint) {
+        guard let sprites = DogSprites.forPet(breed, stage: stage) else { preconditionFailure("missing \(breed)") }
+        let collar = WalkCollar(breed: breed, mouth: sprites.standingMouth, lowered: sprites.drinkingMuzzle,
+                                amount: motion?.lowering ?? 0)
+        let rect = CGRect(x: center - 72, y: floor, width: 144, height: 98)
+        let anchor = collar.leashAnchor(in: rect, facing: facing, breed: breed, stage: stage)
+        WalkLeashCanvas.paint(in: c, leash: WalkLeash(anchor: anchor, pointer: pointer), opacity: leashOpacity)
         c.saveGState()
         c.translateBy(x: center - 72, y: floor + 128); c.scaleBy(x: 1, y: -1)
         PuppyArt.draw(in: c, rect: CGRect(x: 0, y: 30, width: 144, height: 98), coat: 0, stage: stage,
