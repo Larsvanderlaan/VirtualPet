@@ -480,9 +480,10 @@ struct Disk {
         return try JSONDecoder().decode(type, from: bytes)
     }
 
-    func save<T: Encodable>(_ value: T, _ name: String) throws {
+    func save<T: Encodable>(_ value: T, _ name: String, preservingPreviousSave: Bool = true) throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
+        if name == DogSave.fileName && preservingPreviousSave { try preserveDogSaveIfNeeded() }
         let place = root.appendingPathComponent(name)
         try writePrivateFile(JSONEncoder().encode(value), to: place)
     }
