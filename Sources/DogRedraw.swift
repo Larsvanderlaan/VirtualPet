@@ -4,7 +4,7 @@ import ImageIO
 
 final class DogRedraw {
     enum Mood: Int {
-        case happy, happyOpen, excited, tired, curious, shy, surprised
+        case happy, happyOpen, excited, tired, curious, shy, surprised, yawn
     }
 
     struct Point: Decodable {
@@ -30,6 +30,9 @@ final class DogRedraw {
         let sniff: Point
         let eyes: [Point]?
         let run: [Point]?
+        let drinking: Point?
+        let bowRearPaw: Point?
+        let crown: Point?
     }
 
     private static let catalog: [String: Landmarks] = {
@@ -58,10 +61,9 @@ final class DogRedraw {
         cells.countLimit = 60
     }
 
-    static func bowMouth(for breed: Breed, stage: Int) -> CGPoint? {
+    static func landmarks(for breed: Breed, stage: Int) -> Landmarks? {
         let name = breed.rawValue
-        let landmarks = stage <= 0 ? catalog[name + "-puppy"] ?? catalog[name] : catalog[name]
-        return landmarks?.bow.value
+        return stage <= 0 ? catalog[name + "-puppy"] ?? catalog[name] : catalog[name]
     }
 
     func mood(_ mood: Mood, amount: Double) -> CGImage? {
@@ -69,11 +71,12 @@ final class DogRedraw {
         let level = max(0, min(columns, Int((amount * Double(columns)).rounded())))
         guard level > 0 else { return nil }
         let index = mood.rawValue * columns + level - 1
-        return cell(in: "moods", index: index, columns: columns, rows: 7)
+        return cell(in: "moods", index: index, columns: columns, rows: 7...8)
     }
 
     func running(at time: Double) -> CGImage? {
-        cell(in: "run", index: runStep(at: time), columns: 4, rows: Self.runSteps / 4)
+        let rows = Self.runSteps / 4
+        return cell(in: "run", index: runStep(at: time), columns: 4, rows: rows...rows)
     }
 
     func runningGrip(at time: Double, frame: DogSprites.Frame) -> CGPoint {
@@ -88,7 +91,7 @@ final class DogRedraw {
         return min(Self.runSteps - 1, Int((cycle < 0 ? cycle + 1 : cycle) * Double(Self.runSteps)))
     }
 
-    private func cell(in suffix: String, index: Int, columns: Int, rows: Int) -> CGImage? {
+    private func cell(in suffix: String, index: Int, columns: Int, rows: ClosedRange<Int>) -> CGImage? {
         let cacheKey = NSNumber(value: (suffix == "run" ? 100 : 0) + index)
         if let cached = cells.object(forKey: cacheKey) { return cached }
         let atlasKey = suffix as NSString
@@ -101,10 +104,12 @@ final class DogRedraw {
                                             subdirectory: "PetSprites"),
                   let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-                  image.width == columns * size, image.height == rows * size else { return nil }
+                  image.width == columns * size, image.height.isMultiple(of: size),
+                  rows.contains(image.height / size) else { return nil }
             atlas = image
             atlases.setObject(image, forKey: atlasKey)
         }
+        guard index < columns * (atlas.height / size) else { return nil }
         let bounds = CGRect(x: index % columns * size, y: index / columns * size, width: size, height: size)
         guard let original = atlas.cropping(to: bounds) else { return nil }
         let decorated = look?.apply(to: original) ?? original

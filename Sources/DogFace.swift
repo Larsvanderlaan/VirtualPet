@@ -78,7 +78,7 @@ struct DogFace {
             self.init(Feature(153, 75, 9, 6), [Feature(135, 58, 7, 7)], 147, 169)
         case (.greatDane, false):
             self.init(Feature(165, 48, 10, 7), [Feature(145, 25, 7, 7)], 164, 168)
-        case (.cat, _):
+        case (.blueHeelerMix, _), (.cat, _):
             return nil
         }
     }

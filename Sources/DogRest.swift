@@ -18,6 +18,7 @@ enum DogSleepPose: Int, CaseIterable {
         case .goldenRetriever: return [(.side, 54), (.looseCurl, 39), (.bellyUp, 7)]
         case .sheepdog: return [(.side, 42), (.chinOnPaws, 34), (.looseCurl, 24)]
         case .australianShepherd: return [(.chinOnPaws, 43), (.side, 32), (.looseCurl, 25)]
+        case .blueHeelerMix: return [(.chinOnPaws, 41), (.side, 32), (.tightCurl, 23), (.bellyUp, 4)]
         case .italianGreyhound: return [(.tightCurl, 55), (.side, 37), (.looseCurl, 8)]
         case .cat: return [(.looseCurl, 100)]
         }
@@ -73,7 +74,7 @@ struct DogRest {
         if elapsed < unroll {
             return motion(at: settleDuration * max(0, 1 - elapsed / unroll), breed: breed, reduced: false)
         }
-        let endsStanding = breed.largeDogGait != nil || (breed == .dachshund && pose == .tightCurl)
+        let endsStanding = breed.largeDogGait != nil || (breed.curlFrameCount > 0 && pose == .tightCurl)
         let initialRise: CGFloat = endsStanding ? 0 : -8
         let stretch = smooth((elapsed - unroll) / 0.30)
         let stand = smooth((elapsed - (wakeDuration - 0.38)) / 0.38)
@@ -100,8 +101,8 @@ struct DogRest {
     func motion(at elapsed: Double, breed: Breed, reduced: Bool) -> Motion {
         if reduced { return Motion(sleepPose: pose) }
         let progress = min(1, max(0, elapsed / settleDuration))
-        if breed == .dachshund && pose == .tightCurl && progress < 1 {
-            return Motion(curlStep: Int(progress * 16))
+        if breed.curlFrameCount > 0 && pose == .tightCurl && progress < 1 {
+            return Motion(curlStep: Int(progress * Double(breed.curlFrameCount)))
         }
         if breed.largeDogGait != nil && progress < 0.72 {
             if progress < 0.28 {
@@ -169,5 +170,15 @@ struct DogRest {
     private func smooth(_ value: Double) -> CGFloat {
         let t = CGFloat(min(1, max(0, value)))
         return t * t * (3 - 2 * t)
+    }
+}
+
+extension Breed {
+    var curlFrameCount: Int {
+        switch self {
+        case .dachshund: return 16
+        case .blueHeelerMix: return 24
+        default: return 0
+        }
     }
 }

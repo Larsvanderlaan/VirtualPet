@@ -9,7 +9,7 @@ struct DogGrowthArt {
         guard stage == 1 else { return 1 }
         switch breed {
         case .boxer, .greatDane, .italianGreyhound, .mastiff: return 1.08
-        case .australianShepherd, .goldenRetriever, .lab, .mixed, .pug: return 1.06
+        case .australianShepherd, .blueHeelerMix, .goldenRetriever, .lab, .mixed, .pug: return 1.06
         case .corgi, .dachshund, .sheepdog: return 1.035
         case .yorkie: return 1.025
         case .cat: return 1
@@ -26,6 +26,9 @@ struct DogGrowthArt {
         case .sheepdog:
             darkening = puppy ? 0.42 : 0.19
             softening = puppy ? 0.38 : 0.20
+        case .blueHeelerMix:
+            darkening = 0
+            softening = puppy ? 0.20 : 0.10
         case .australianShepherd, .corgi, .goldenRetriever, .mixed:
             darkening = 0
             softening = puppy ? 0.32 : 0.17
