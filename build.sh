@@ -1,6 +1,28 @@
 #!/bin/bash
 set -euo pipefail
 
+# Temporary CI smoke check; do not merge this branch.
+if [[ "${GITHUB_ACTIONS:-}" == true && "${2:-}" == --universal ]]; then
+    installer="$(cd "$(dirname "$0")" && pwd)/Install-VirtualPet.scpt"
+    clean="$(mktemp -d "${RUNNER_TEMP}/VirtualPet-clean-install.XXXXXXXX")"
+    /usr/bin/sw_vers
+    /usr/bin/xcrun swiftc --version
+    test ! -e "$clean/VirtualPet.app"
+    /usr/bin/time /usr/bin/osascript - "$installer" "https://github.com/Larsvanderlaan/VirtualPet/archive/beb5ce7fd83014fe6dd707b05129f8e207bdb3c7.zip" "$clean" <<'APPLESCRIPT'
+on run argv
+    set installerScript to load script (POSIX file (item 1 of argv))
+    set sourceURL to item 2 of argv
+    set destinationFolder to item 3 of argv
+    tell installerScript to installFromGitHub(sourceURL, destinationFolder)
+    return "Compiled AppleScript installer completed"
+end run
+APPLESCRIPT
+    test -x "$clean/VirtualPet.app/Contents/MacOS/VirtualPet"
+    /usr/bin/codesign --verify --deep --strict "$clean/VirtualPet.app"
+    /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$clean/VirtualPet.app/Contents/Info.plist"
+    echo "Clean AppleScript installer smoke check passed."
+fi
+
 project="$(cd "$(dirname "$0")" && pwd)"
 destination="${1:-$project/build/VirtualPet.app}"
 architecture="$(uname -m)"
