@@ -471,6 +471,7 @@ final class Desktop {
     private var lastRestState = (resting: false, waking: false)
     private var nextCursorChase = 0.0
     private var cursorAmbush = CursorAmbush()
+    private var cursorGlanceEndsAt: Double?
     private var nextNap = 0.0
     private var nextHabit = 0.0
     private var nextBark = 0.0
@@ -1826,25 +1827,33 @@ final class Desktop {
     }
 
     private func reactToCursor(on screen: NSScreen, floor: CGFloat, at time: Double,
-                               idle: Bool, canReact: Bool) -> Bool {
-        let pointer = NSEvent.mouseLocation
-        let eligible = idle && game == nil && home.pose == .idle && time - home.until >= 3
+                               available: Bool, ambientReady: Bool) -> Bool {
+        let mouse = NSEvent.mouseLocation
+        let pointer = screen.visibleFrame.contains(mouse) ? mouse : nil
+        let canReact = available && game == nil && home.target == nil
             && pet.kind == .dog && pet.chasesCursorAutomatically
-            && ledge == nil && approachingLedge == nil && abs((homeFloor ?? floor) - floor) <= 0.5
-            && courier == nil && screen.visibleFrame.contains(pointer) && NSEvent.pressedMouseButtons == 0
+            && courier == nil && NSEvent.pressedMouseButtons == 0
+        let canGlance = canReact && home.pose == .idle && time >= home.until
+        let looking = home.pose == .curious && home.until == cursorGlanceEndsAt
+        let canInvite = canReact && (canGlance || looking) && homeHasLanded(on: floor)
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let reaction = cursorAmbush.reaction(to: eligible ? pointer : nil, near: CGPoint(x: home.x, y: floor),
-                                             at: time, canReact: canReact, chaseChance: (0.035 + 0.16 * pet.temperament.playful)
-                                                * pet.appearance.temperament.chasing)
+        let support = homeFloor ?? targetHeight(on: floor)
+        guard let reaction = cursorAmbush.reaction(
+            to: pointer, near: CGPoint(x: home.x, y: support), at: time,
+            canGlance: canGlance, canInvite: canInvite,
+            canChase: canInvite && ambientReady && time - home.until >= 3,
+            chaseChance: (0.035 + 0.16 * pet.temperament.playful) * pet.appearance.temperament.chasing
+        ), let pointer else { return false }
         switch reaction {
         case .glance:
-            home.act(.curious, for: 0.7, now: time)
-        case .chase:
-            let round = CursorAmbush.Round(pointer: pointer, at: time)
-            start(.cursorAmbush(round), kind: .cursor, countsAsAttention: false)
+            if abs(pointer.x - home.x) >= 12 { home.canvas.facing = pointer.x < home.x ? -1 : 1 }
+            home.act(.curious, for: 1.25, now: time)
+            cursorGlanceEndsAt = home.until
+        case .chase(let invited):
+            let round = CursorAmbush.Round(pointer: pointer, at: time, invited: invited)
+            start(.cursorAmbush(round), kind: .cursor, countsAsAttention: invited)
             home.canvas.facing = pointer.x < home.x ? -1 : 1
             home.act(.bow, for: CursorAmbush.Round.bowDuration, now: time)
-        case nil: return false
         }
         return true
     }
@@ -2140,9 +2149,10 @@ final class Desktop {
             && home.target == nil && timestamp >= home.until {
             serveMeal()
         }
-        let busy = home.target != nil || timestamp < home.until || home.isResting
+        let engaged = home.target != nil || home.isResting
             || approachingLedge != nil || !homeIsAtSupport(on: floor)
             || guest != nil || outingEnds != nil || game != nil || refreshment != nil || placement != nil
+        let busy = engaged || timestamp < home.until
         if let finished = pacing.update(at: timestamp, busy: busy, activity: pet.ambientActivity) {
             switch finished {
             case .habit:
@@ -2160,7 +2170,7 @@ final class Desktop {
             considerToy(on: screen, floor: floor, at: timestamp)
         }
         let ambientReady = pacing.canStart(at: timestamp, busy: busy)
-        if !reactToCursor(on: screen, floor: floor, at: timestamp, idle: !busy, canReact: ambientReady),
+        if !reactToCursor(on: screen, floor: floor, at: timestamp, available: !engaged, ambientReady: ambientReady),
            timestamp >= nextWalk && game == nil && ambientReady {
             let height = pet.hunger()
             let temperament = pet.temperament
