@@ -1,0 +1,48 @@
+name: Check the published source with Swift 5.8
+
+on:
+  push:
+    branches: [release/ventura-verified-preview]
+    paths:
+      - .github/workflows/check-ventura-preview.yml
+
+permissions:
+  contents: read
+
+jobs:
+  ventura:
+    name: Check all Swift sources with the Ventura compiler
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: 80fe403f868dc17d9336ceb285e84334c0a5258b
+      - name: Type-check with Swift 5.8.1 and the macOS 13.3 SDK
+        shell: bash
+        run: |
+          legacy="$RUNNER_TEMP/ventura-clt"
+          mkdir "$legacy"
+          swift_package="$legacy/swift.pkg"
+          /usr/bin/curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --connect-timeout 20 --max-time 240 --retry 2 --output "$swift_package" \
+            https://download.swift.org/swift-5.8.1-release/xcode/swift-5.8.1-RELEASE/swift-5.8.1-RELEASE-osx.pkg
+          /usr/sbin/pkgutil --check-signature "$swift_package"
+          /usr/sbin/pkgutil --expand-full "$swift_package" "$legacy/toolchain"
+          /usr/bin/curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --connect-timeout 20 --max-time 240 --retry 2 --output "$legacy/MacOSX13.3.sdk.tar.xz" \
+            https://github.com/joseluisq/macosx-sdks/releases/download/13.3/MacOSX13.3.sdk.tar.xz
+          (
+            cd "$legacy"
+            printf '%s  %s\n' '518e35eae6039b3f64e8025f4525c1c43786cc5cf39459d609852faf091e34be' MacOSX13.3.sdk.tar.xz | /usr/bin/shasum -a 256 -c
+            /usr/bin/tar -xf MacOSX13.3.sdk.tar.xz
+          )
+          swiftc="$(find "$legacy/toolchain" -name swiftc -path '*/usr/bin/swiftc' -print -quit)"
+          sdk="$legacy/MacOSX13.3.sdk"
+          test -x "$swiftc"
+          test -d "$sdk"
+          "$swiftc" -version | tee "$legacy/compiler.txt"
+          grep -F 'Swift version 5.8.1' "$legacy/compiler.txt"
+          "$swiftc" -typecheck -swift-version 5 -sdk "$sdk" -target arm64-apple-macos13.0 \
+            -module-cache-path "$legacy/modules" Sources/*.swift
