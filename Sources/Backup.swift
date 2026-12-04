@@ -72,7 +72,7 @@ extension Disk {
         if let current = try read(DogSave.self, DogSave.fileName) { return (current, false) }
         let savedPet = try read(Pet.self, "pet.json")
         let social = try read(SocialSettings.self, "social.json") ?? SocialSettings()
-        let pet = savedPet ?? Pet(name: PuppyNames.suggestion(), needsBreedChoice: true)
+        let pet = savedPet ?? Pet(name: PuppyNames.suggestion(), adoptedAt: .now, needsBreedChoice: true)
         return (DogSave(pet: pet, social: social), savedPet == nil)
     }
 
