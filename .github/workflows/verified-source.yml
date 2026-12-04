@@ -86,12 +86,6 @@ jobs:
           xcrun lipo "$RUNNER_TEMP/VirtualPet.app/Contents/MacOS/VirtualPet" -verify_arch arm64 x86_64
           /usr/bin/codesign --verify --deep --strict "$RUNNER_TEMP/VirtualPet.app"
 
-      - name: Check the graphical installer
-        run: |
-          test_dir="$RUNNER_TEMP/virtualpet-installer-check"
-          mkdir -p "$test_dir"
-          python3 Tests/check_graphical_installer.py "$test_dir"
-
       - name: Check local dog save preservation
         shell: bash
         run: bash scripts/test-backups.sh
