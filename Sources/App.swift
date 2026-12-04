@@ -10,6 +10,7 @@ import Sparkle
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let controller = Controller()
     private let popover = NSPopover()
+    private var receivedOpenURL = false
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     #if VIRTUALPET_SPARKLE
     private var updateController: SPUStandardUpdaterController?
@@ -46,11 +47,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         controller.launch { [weak self] in self?.show() }
         if controller.showingFriends || controller.recoveryRequired { show() }
+        if controller.shouldOfferFirstPuppySetup {
+            Task { [weak self] in
+                guard let self, !self.receivedOpenURL else { return }
+                self.controller.chooseFirstPuppy()
+            }
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(displayChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        receivedOpenURL = true
         if let file = urls.first(where: { $0.isFileURL && $0.pathExtension == DogBackup.fileExtension }) {
             Task { controller.openDogBackupFile(file) }
             return

@@ -3,27 +3,24 @@ import AppKit
 enum DishContents {
     case kibble, water
 
-    var duration: Double { self == .kibble ? 5.0 : 3.15 }
-
+    static let mealDuration = 5.0
     private static let bites = [0.45, 0.88, 1.31, 1.74, 2.76, 3.19, 3.62, 4.05]
-    private static let sips = [0.38, 0.66, 0.94, 1.22, 1.89, 2.17, 2.45, 2.73]
 
-    func motion(at elapsed: Double) -> DiningMotion {
-        let eating = self == .kibble
-        let contacts = eating ? Self.bites : Self.sips
-        let lowered: [ClosedRange<Double>] = eating ? [0.25...1.94, 2.57...4.23] : [0.22...1.35, 1.75...2.83]
+    static func mealMotion(at elapsed: Double) -> DiningMotion {
+        let contacts = bites
+        let lowered = [0.25...1.94, 2.57...4.23]
         let headDown = lowered.contains { $0.contains(elapsed) }
         let last = contacts.last { $0 <= elapsed }
         let next = contacts.first { $0 > elapsed }
         let since = last.map { elapsed - $0 } ?? .infinity
         let lead = next.map { $0 - elapsed } ?? .infinity
         let contact = max(0, 1 - min(lead, since) / 0.15)
-        let chewing = eating && (0...0.72).contains(since)
+        let chewing = (0...0.72).contains(since)
             ? 0.64 * abs(sin(since * 22)) * (1 - since / 0.86) : 0
         let edge = lowered.map { min(abs($0.lowerBound - elapsed), abs($0.upperBound - elapsed)) }.min() ?? 0
         return DiningMotion(headDown: headDown, jaw: CGFloat(headDown ? contact : chewing),
                             dip: CGFloat(headDown ? 0 : max(0, 1 - edge / 0.22)),
-                            remaining: eating ? contacts.count { $0 > elapsed } : 0,
+                            remaining: contacts.count { $0 > elapsed },
                             contactAge: since)
     }
 }
@@ -53,18 +50,25 @@ final class DiningBowl {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenNone, .ignoresCycle]
     }
 
-    func show(_ contents: DishContents, at x: CGFloat, floor: CGFloat, facing: CGFloat) {
+    func show(_ contents: DishContents, at x: CGFloat, floor: CGFloat, facing: CGFloat, scale: CGFloat) {
         canvas.contents = contents
         canvas.facing = facing
-        update(contents.motion(at: 0))
-        window.setFrameOrigin(CGPoint(x: x - canvas.bounds.midX, y: floor + 3))
+        window.setContentSize(CGSize(width: 34 * scale, height: 29 * scale))
+        canvas.bowlScale = scale
+        update(contactAge: .infinity, remaining: DishContents.mealMotion(at: 0).remaining, jaw: 0)
+        window.setFrameOrigin(CGPoint(x: x - 17 * scale, y: floor + (contents == .water ? 0 : 3)))
         window.orderFrontRegardless()
     }
 
     func update(_ motion: DiningMotion) {
-        canvas.remaining = motion.remaining
-        canvas.contactAge = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .infinity : motion.contactAge
-        canvas.nudge = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : motion.jaw
+        update(contactAge: motion.contactAge, remaining: motion.remaining, jaw: motion.jaw)
+    }
+
+    func update(contactAge: Double, remaining: Int, jaw: CGFloat) {
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        canvas.remaining = remaining
+        canvas.contactAge = reduced ? .infinity : contactAge
+        canvas.nudge = reduced ? 0 : jaw
         canvas.needsDisplay = true
     }
 
@@ -77,11 +81,13 @@ private final class DishCanvas: NSView {
     var contactAge = Double.infinity
     var facing: CGFloat = 1
     var nudge: CGFloat = 0
+    var bowlScale: CGFloat = 1
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.saveGState()
         defer { context.restoreGState() }
+        context.scaleBy(x: bowlScale, y: bowlScale)
         context.translateBy(x: 0.65 * nudge * facing, y: -0.45 * nudge)
         let lip = NSBezierPath(ovalIn: CGRect(x: 2.5, y: 8, width: 29, height: 9))
         let base = NSBezierPath()
@@ -125,7 +131,7 @@ private final class DishCanvas: NSView {
         } else if (0...0.35).contains(contactAge) {
             let ripple = contactAge / 0.35
             let width = 4 + 16 * ripple
-            let crest = NSBezierPath(ovalIn: CGRect(x: 17 - width / 2, y: 11.5 - width / 9,
+            let crest = NSBezierPath(ovalIn: CGRect(x: 17 - width / 2, y: WaterBowlLayout.surface - width / 9,
                                                      width: width, height: width * 2 / 9))
             NSColor(srgbRed: 0.34, green: 0.62, blue: 0.71, alpha: (1 - ripple) * 0.8).setStroke()
             crest.lineWidth = 1.1

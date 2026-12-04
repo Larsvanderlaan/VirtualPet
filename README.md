@@ -68,8 +68,9 @@ Updating keeps your pet, progress, and friends.
 ## Take care of your pet
 
 - Click the paw in your menu bar to open the panel. Click **×** in the top-right corner to hide it.
-- Your first puppy starts as a Yorkie. Use **Care → Choose Breed** to select their breed before they gain experience. As your dog gains experience, they grow from a puppy to a young dog and then an adult, with a different look at each stage.
-- Open **Care → My Dogs** to adopt a puppy or switch dogs. Each dog keeps their breed, personality, and progress. One dog appears on your desktop at a time.
+- When you first launch VirtualPet, choose your puppy’s breed, name, gender, and look. Click **Shuffle** for another name or type your own. If you choose **Later**, use **Care → Set Up Puppy…** before your puppy gains experience.
+- To adopt again, choose **Care → My Dogs → Adopt a Puppy…**. The same setup opens with a name suggestion. Switch dogs from **My Dogs**. Each dog keeps their breed, personality, and progress. One dog appears on your desktop at a time.
+- As your dog gains experience, they grow from a puppy to a young dog and then an adult, with a different look at each stage.
 - Choose **Care → My Dogs → Start Over as a Puppy…** to reset your active dog's growth and keep their training and bond. **Undo Growth Reset** brings back their previous growth.
 - Use **Care** to feed your dog or tuck them in. Dogs sometimes dream in bed.
 - Open **Care → Customize** to change your dog’s name, look, bed, or outfit. For a doghouse, expand **Bed** and choose **Doghouse** from the **Style** menu.

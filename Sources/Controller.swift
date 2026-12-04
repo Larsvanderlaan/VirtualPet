@@ -27,6 +27,7 @@ final class Controller: ObservableObject {
     @Published var showingFriends = false
     @Published var inviteText = ""
     @Published private(set) var recoveryRequired = false
+    private(set) var shouldOfferFirstPuppySetup = false
     @Published private(set) var soloPlay: SoloPlay?
     @Published private(set) var aimingFetch = false
 
@@ -103,7 +104,8 @@ final class Controller: ObservableObject {
 
     init() {
         do {
-            let current = try disk.readDogSave()
+            let (current, isNewDog) = try disk.readDogSave()
+            shouldOfferFirstPuppySetup = isNewDog
             pet = current.pet
             social = current.social
             if let savedRoster = current.roster { roster = savedRoster }
@@ -495,8 +497,12 @@ final class Controller: ObservableObject {
         guard inbox.friendRequestsSupported == true, let relay = client else { return }
         await run {
             let connections: [FriendConnection] = try await relay.request("friends/\(friend.id)/connections")
-            self.friendConnections[friend.id] = connections
+            self.setConnections(connections, for: friend.id)
         }
+    }
+
+    private func setConnections(_ connections: [FriendConnection], for friendID: String) {
+        friendConnections[friendID] = connections
     }
 
     func changeFriendRequest(_ action: FriendRequestAction, for id: String, name: String) async {
@@ -826,47 +832,36 @@ final class Controller: ObservableObject {
 extension Controller {
     var canManageDogs: Bool { !recoveryRequired && !busy && !tossBusy && playing == nil && liveVisit == nil }
 
-    func chooseStartingBreed(_ breed: Breed) {
-        guard canManageDogs, pet.canChooseStartingBreed, breed != .cat else { return }
+    func chooseFirstPuppy() {
+        guard canManageDogs, pet.canChooseStartingBreed else { return }
+        let dogID = roster.activeID
+        let setup = PuppySetup(defaultBreed: pet.breed, existingPuppy: pet, namesInUse: otherDogNames)
+        guard let selection = setup.run(), canManageDogs, roster.activeID == dogID,
+              pet.canChooseStartingBreed else { return }
         var puppy = pet
-        puppy.chosenBreed = breed.rawValue
+        let name = Self.cleanedPetName(selection.name)
+        if !name.isEmpty { puppy.name = name }
+        puppy.chosenBreed = selection.breed.rawValue
+        puppy.dogGender = selection.gender
+        puppy.chosenDogLook = selection.look
         puppy.needsBreedChoice = false
         saveAndShowDog(puppy, roster: roster, message: "Meet \(puppy.name)!")
     }
 
+    private var otherDogNames: [String] { roster.otherDogs.map(\.pet.name) }
+
     func chooseNewPuppy() {
         guard canManageDogs else { return }
-        let alert = NSAlert()
-        alert.messageText = "Adopt a puppy"
-        alert.informativeText = "Choose a breed and name. Your other dogs will be ready to come back anytime from My Dogs."
-        alert.addButton(withTitle: "Adopt")
-        alert.addButton(withTitle: "Cancel")
-
-        let breeds = Breed.allCases.filter { $0 != .cat }
-        let breed = NSPopUpButton(frame: .zero, pullsDown: false)
-        breed.addItems(withTitles: breeds.map(\.name))
-        breed.selectItem(withTitle: pet.breed.name)
-        breed.setAccessibilityLabel("Breed")
-        let name = NSTextField()
-        name.placeholderString = "Puppy \(roster.otherDogs.count + 2)"
-        name.setAccessibilityLabel("Puppy name")
-        name.widthAnchor.constraint(greaterThanOrEqualToConstant: 185).isActive = true
-        alert.accessoryView = NSGridView(views: [
-            [NSTextField(labelWithString: "Breed"), breed],
-            [NSTextField(labelWithString: "Name"), name]
-        ])
-        alert.window.initialFirstResponder = name
-        NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn,
-              breeds.indices.contains(breed.indexOfSelectedItem) else { return }
-        adoptPuppy(breed: breeds[breed.indexOfSelectedItem], name: name.stringValue)
+        let setup = PuppySetup(defaultBreed: pet.breed, namesInUse: otherDogNames + [pet.name])
+        guard let selection = setup.run() else { return }
+        adoptPuppy(breed: selection.breed, name: selection.name, gender: selection.gender, look: selection.look)
     }
 
-    func adoptPuppy(breed: Breed, name: String) {
+    func adoptPuppy(breed: Breed, name: String, gender: DogGender? = nil, look: DogLook? = nil) {
         guard canManageDogs, breed != .cat else { return }
         let cleaned = Self.cleanedPetName(name)
-        var puppy = Pet(name: cleaned.isEmpty ? "Puppy \(roster.otherDogs.count + 2)" : cleaned,
-                        chosenBreed: breed.rawValue)
+        let puppyName = cleaned.isEmpty ? PuppyNames.suggestion(excluding: otherDogNames + [pet.name]) : cleaned
+        var puppy = Pet(name: puppyName, chosenBreed: breed.rawValue, dogGender: gender, chosenDogLook: look)
         puppy.startingTraits = puppy.traits
         puppy.assignSpecialtyIfNeeded()
         var updatedRoster = roster
@@ -997,8 +992,10 @@ extension Controller {
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         do {
-            try installRestoredSave(DogBackup(pet: Pet(needsBreedChoice: true)))
+            let puppy = Pet(name: PuppyNames.suggestion(), needsBreedChoice: true)
+            try installRestoredSave(DogBackup(pet: puppy))
             note = "Meet \(pet.name)!"
+            chooseFirstPuppy()
         } catch {
             reportBackupError(error)
         }

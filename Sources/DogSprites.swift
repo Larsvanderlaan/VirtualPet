@@ -19,6 +19,8 @@ final class DogSprites {
     private let gait: DogGait
     private let isLargeDog: Bool
     private let face: DogFace
+    let drinkingMuzzle: CGPoint
+    private let drinkingFrames = NSCache<NSNumber, CGImage>()
     private let yorkieJaw: YorkieJaw?
     private let boxerPant: CGImage?
     private let lookArt: DogLookArt?
@@ -65,6 +67,8 @@ final class DogSprites {
         self.name = cacheName
         self.breed = breed
         self.gait = breed.gait
+        drinkingMuzzle = DrinkingArt.muzzle(for: breed, puppy: puppy)
+        drinkingFrames.countLimit = 20
         self.isLargeDog = breed.largeDogGait != nil
         yorkieJaw = breed == .yorkie ? YorkieJaw() : nil
         let styling = DogLookArt(breed: breed, puppy: puppy, look: look)
@@ -174,6 +178,21 @@ final class DogSprites {
     var diningMuzzle: CGPoint { face.diningMuzzle }
     var standingMouth: CGPoint { face.standingMouth }
     var drawsCarriedBall: Bool { redraw != nil }
+
+    func drinkingArt(lowering: CGFloat, mouthRow: CGFloat) -> CGImage {
+        let levels = 16
+        let step = Int((lowering * CGFloat(levels)).rounded())
+        guard step > 0 else { return self[.idle] }
+        let row = Int(mouthRow.rounded())
+        let key = NSNumber(value: row * (levels + 1) + step)
+        if let cached = drinkingFrames.object(forKey: key) { return cached }
+        guard let frame = DrinkingArt.lowering(self[.idle], from: standingMouth,
+                                               to: self[.sniff], from: drinkingMuzzle,
+                                               mouthRow: CGFloat(row), amount: CGFloat(step) / CGFloat(levels))
+        else { return self[.sniff] }
+        drinkingFrames.setObject(frame, forKey: key)
+        return frame
+    }
 
     func barkArt(at phase: Double, reduced: Bool) -> CGImage {
         let amount = Self.barkPulse(at: phase)
@@ -532,7 +551,7 @@ final class DogSprites {
         case .bellyRub: return .roll
         case .paw: return acting ? .paw : .idle
         case .sleep, .loaf: return .sleep
-        case .eat, .sniff: return .sniff
+        case .eat, .drink, .sniff: return .sniff
         case .roll: return acting ? .roll : .idle
         case .pounce: return .runReach
         }
