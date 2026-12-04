@@ -523,13 +523,15 @@ struct CarePanel: View {
     }
 
     private func postcardText(_ visit: Visit) -> String {
-        let action = switch visit.scene {
-        case .tug: "played tug with"
-        case .nap: "napped with"
-        case .fetch: "played fetch with"
-        default: visit.playedFetch == true ? "played fetch with"
-            : visit.activity == .play ? "played with" : "visited"
-        }
+        let action = { () -> String in
+            switch visit.scene {
+            case .tug: return "played tug with"
+            case .nap: return "napped with"
+            case .fetch: return "played fetch with"
+            default: return visit.playedFetch == true ? "played fetch with"
+                : visit.activity == .play ? "played with" : "visited"
+            }
+        }()
         if visit.senderDogID == nil {
             let friend = visit.senderID == app.account?.id ? visit.recipientName : visit.senderName
             return "\(visit.sticker?.icon ?? "") Playdate with \(friend)."
@@ -768,17 +770,19 @@ struct CarePanel: View {
     private var soloPlayControls: some View {
         card {
             if let game = app.soloPlay {
-                let (title, instructions) = switch game {
-                case .fetch: ("Fetch", "\(app.pet.name) is fetching the ball.")
-                case .cursor: ("Cursor chase", "Move your pointer and \(app.pet.name) will chase it.")
-                case .tug: ("Tug-of-war", "Bring the loose end to your dog. Hold it above \(app.pet.objectPronoun) for a jump. Once the rope is taut, pull firmly away until your dog lets go.")
-                case .walk: app.walkEnding
-                    ? ("Ending walk…", "\(app.pet.name) is finishing the current stop.")
-                    : ("On a walk", "Lead \(app.pet.name) to the grass and pause for a sniff. Click any little mess to clean up.")
-                case .bone: ("Chew time", "\(app.pet.name) is enjoying a bone.")
-                case .toy: ("Toy time", "\(app.pet.name) is playing with a toy.")
-                case .hiddenTreat: ("Treat hunt", "\(app.pet.name) is following the scent.")
-                }
+                let (title, instructions) = { () -> (String, String) in
+                    switch game {
+                    case .fetch: return ("Fetch", "\(app.pet.name) is fetching the ball.")
+                    case .cursor: return ("Cursor chase", "Move your pointer and \(app.pet.name) will chase it.")
+                    case .tug: return ("Tug-of-war", "Bring the loose end to your dog. Hold it above \(app.pet.objectPronoun) for a jump. Once the rope is taut, pull firmly away until your dog lets go.")
+                    case .walk: return app.walkEnding
+                        ? ("Ending walk…", "\(app.pet.name) is finishing the current stop.")
+                        : ("On a walk", "Lead \(app.pet.name) to the grass and pause for a sniff. Click any little mess to clean up.")
+                    case .bone: return ("Chew time", "\(app.pet.name) is enjoying a bone.")
+                    case .toy: return ("Toy time", "\(app.pet.name) is playing with a toy.")
+                    case .hiddenTreat: return ("Treat hunt", "\(app.pet.name) is following the scent.")
+                    }
+                }()
                 section(title)
                 Text(instructions).fixedSize(horizontal: false, vertical: true)
             } else if let placement = app.playPlacement {
@@ -862,12 +866,14 @@ struct CarePanel: View {
                     button("Put away", icon: nil) { app.putToyAway() }
                         .accessibilityLabel("Put away \(toy.label.lowercased())")
                 }
-                let status = switch app.toyOfferStatus {
-                case .offered: "\(app.pet.name) can check it out after the current activity."
-                case .playing: "\(app.pet.name) is playing with it."
-                case .leftForLater: "\(app.pet.name) left it for later."
-                case nil: ""
-                }
+                let status = { () -> String in
+                    switch app.toyOfferStatus {
+                    case .offered: return "\(app.pet.name) can check it out after the current activity."
+                    case .playing: return "\(app.pet.name) is playing with it."
+                    case .leftForLater: return "\(app.pet.name) left it for later."
+                    case nil: return ""
+                    }
+                }()
                 if !status.isEmpty {
                     Text(status).foregroundStyle(forest).fixedSize(horizontal: false, vertical: true)
                 }
