@@ -112,9 +112,8 @@ final class DogSprites {
 
     static func forPet(_ breed: Breed, stage: Int, look: DogLook = .classic) -> DogSprites? {
         guard breed != .cat else { return nil }
-        if breed != .yorkie, stage <= 0,
-           let puppy = sprites(for: breed, puppy: true, stage: stage, look: look) { return puppy }
-        return sprites(for: breed, puppy: false, stage: stage, look: look)
+        // Yorkie growth artwork uses the same illustrated atlas at every age.
+        return sprites(for: breed, puppy: breed != .yorkie && stage <= 0, stage: stage, look: look)
     }
 
     private static func sprites(for breed: Breed, puppy: Bool, stage: Int, look: DogLook) -> DogSprites? {
