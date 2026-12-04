@@ -776,7 +776,7 @@ struct CarePanel: View {
                     ? ("Ending walk…", "\(app.pet.name) is finishing the current stop.")
                     : ("On a walk", "Lead \(app.pet.name) to the grass and pause for a sniff. Click any little mess to clean up.")
                 case .bone: ("Chew time", "\(app.pet.name) is enjoying a bone.")
-                case .toy: ("Toy time", "\(app.pet.name) is playing on \(app.pet.possessivePronoun) own.")
+                case .toy: ("Toy time", "\(app.pet.name) is playing with a toy.")
                 case .hiddenTreat: ("Treat hunt", "\(app.pet.name) is following the scent.")
                 }
                 section(title)
@@ -871,7 +871,7 @@ struct CarePanel: View {
                 if !status.isEmpty {
                     Text(status).foregroundStyle(forest).fixedSize(horizontal: false, vertical: true)
                 }
-                Text("Drag to toss · Click to put away").foregroundStyle(forest)
+                Text("Wiggle or drag low to play · Flick to toss").foregroundStyle(forest)
             }
         }
         .font(.system(size: 11))
