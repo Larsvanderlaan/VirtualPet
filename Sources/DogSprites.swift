@@ -21,6 +21,7 @@ final class DogSprites {
     private let face: DogFace
     let drinkingMuzzle: CGPoint
     private let bowls = NSCache<NSNumber, CGImage>()
+    private let toyShakeFrames = NSCache<NSNumber, CGImage>()
     private let grassFrames = NSCache<NSString, CGImage>()
     private static let loweringSteps = 16
     private let yorkieJaw: YorkieJaw?
@@ -187,18 +188,32 @@ final class DogSprites {
     var standingMouth: CGPoint { face.standingMouth }
     var drawsCarriedBall: Bool { redraw != nil }
 
-    func bowlArt(lowering: CGFloat, mouthRow: CGFloat) -> CGImage {
+    func bowlArt(lowering: CGFloat, mouthRow: CGFloat, opensMouth: Bool = false) -> CGImage {
         let levels = Self.loweringSteps
         let step = Int((lowering * CGFloat(levels)).rounded())
         guard step > 0 else { return self[.idle] }
         let row = Int(mouthRow.rounded())
-        let key = NSNumber(value: row * (levels + 1) + step)
+        let key = NSNumber(value: 2 * (row * (levels + 1) + step) + (opensMouth ? 1 : 0))
         if let cached = bowls.object(forKey: key) { return cached }
+        let lowered = opensMouth ? expressionArt(for: .sniff, expression: .chewing, jawStep: 5, headDown: true)
+            : self[.sniff]
         guard let frame = DrinkingArt.lowering(self[.idle], from: standingMouth,
-                                               to: self[.sniff], from: drinkingMuzzle,
+                                               to: lowered, from: drinkingMuzzle,
                                                mouthRow: CGFloat(row), amount: CGFloat(step) / CGFloat(levels))
-        else { return self[.sniff] }
+        else { return lowered }
         bowls.setObject(frame, forKey: key)
+        return frame
+    }
+
+    func shakingToyArt(shift: CGFloat) -> CGImage {
+        let key = NSNumber(value: Int(shift))
+        if let frame = toyShakeFrames.object(forKey: key) { return frame }
+        let idle = self[.idle]
+        // Move the muzzle and taper the motion into the neck, keeping the paws planted.
+        guard let frame = DrinkingArt.lowering(idle, from: standingMouth, to: idle, from: standingMouth,
+                                               mouthRow: standingMouth.y, mouthX: standingMouth.x + shift,
+                                               amount: 1) else { return idle }
+        toyShakeFrames.setObject(frame, forKey: key)
         return frame
     }
 

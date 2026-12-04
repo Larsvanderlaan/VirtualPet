@@ -100,7 +100,7 @@ enum DrinkingArt {
     }
 
     static func lowering(_ standing: CGImage, from start: CGPoint, to lowered: CGImage, from end: CGPoint,
-                         mouthRow: CGFloat, amount: CGFloat) -> CGImage? {
+                         mouthRow: CGFloat, mouthX: CGFloat? = nil, amount: CGFloat) -> CGImage? {
         let size = DogSprites.tile
         let bounds = CGRect(x: 0, y: 0, width: size, height: size)
         let color = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
@@ -114,7 +114,7 @@ enum DrinkingArt {
               let down = dipped.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
         original.draw(standing, in: bounds)
         dipped.draw(lowered, in: bounds)
-        let mouth = CGPoint(x: start.x + (end.x - start.x) * amount,
+        let mouth = CGPoint(x: start.x + ((mouthX ?? end.x) - start.x) * amount,
                             y: start.y + (mouthRow - start.y) * amount)
         // Align the two heads as they change poses. The warp tapers toward the shoulders.
         func weight(at x: Int) -> CGFloat {

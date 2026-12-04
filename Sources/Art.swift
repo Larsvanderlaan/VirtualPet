@@ -89,7 +89,8 @@ struct PuppyArt {
                      dreamTwitch: CGFloat = 0, rest: DogRest.Motion? = nil,
                      walkStep: Double? = nil, holdsLetter: Bool = false, dogLook: DogLook = .classic,
                      onSharedCushion: Bool = false, bedNudge: CGFloat = 0, house: DogHouse.Motion? = nil,
-                     leashOpacity: CGFloat = 0, grassMotion: GrassMotion? = nil) {
+                     leashOpacity: CGFloat = 0, grassMotion: GrassMotion? = nil,
+                     playToy: DogToy? = nil, toyGesture: ToyGesture? = nil) {
         if let sprites = DogSprites.forPet(breed, stage: stage, look: dogLook) {
             if inBed && bedDecoration.style == .house {
                 drawHouse(sprites, in: context, rect: rect, breed: breed, stage: stage, facing: facing, time: time,
@@ -104,7 +105,7 @@ struct PuppyArt {
                     dreamTwitch: dreamTwitch, rest: rest,
                     walkStep: walkStep, holdsLetter: holdsLetter,
                     onSharedCushion: onSharedCushion, bedNudge: bedNudge,
-                    leashOpacity: leashOpacity, grassMotion: grassMotion)
+                    leashOpacity: leashOpacity, grassMotion: grassMotion, playToy: playToy, toyGesture: toyGesture)
             return
         }
         let look = Look.style(breed, coat: coat)
@@ -309,6 +310,17 @@ struct PuppyArt {
         return CGPoint(x: (center.x / 2 - 48) * growth, y: TugStance.pawLine + (89 - center.y / 2) * height)
     }
 
+    static func toyMouthLayout(for canvas: PuppyCanvas) -> ToyMouthLayout? {
+        let breed = canvas.breed
+        let stage = canvas.stage
+        guard let sprites = DogSprites.forPet(breed, stage: stage, look: canvas.dogLook) else { return nil }
+        let rect = canvas.artBounds
+        return ToyMouthLayout(standing: sprites.standingMouth, lowered: sprites.drinkingMuzzle,
+                             artScale: min(rect.width / 120, rect.height / 98),
+                             growth: spriteGrowth(for: breed, stage: stage),
+                             heightGrowth: spriteHeightGrowth(for: breed, stage: stage))
+    }
+
     private static func drawDog(_ sprites: DogSprites, breed: Breed, in c: CGContext, rect: CGRect, stage: Int,
                                 pose: Pose, facing: CGFloat, time: Double, phase: Double, visitor: Bool, inBed: Bool,
                                 bedDecoration: BedDecoration, wardrobe: DogWardrobe, showsBowl: Bool, tugShift: CGFloat, tugStep: Double?,
@@ -317,7 +329,8 @@ struct PuppyArt {
                                 meal: MealMotion? = nil, dreamTwitch: CGFloat, rest: DogRest.Motion?,
                                 walkStep: Double?, holdsLetter: Bool, onSharedCushion: Bool = false,
                                 bedNudge: CGFloat = 0, showsGround: Bool = true,
-                                leashOpacity: CGFloat = 0, grassMotion: GrassMotion? = nil) {
+                                leashOpacity: CGFloat = 0, grassMotion: GrassMotion? = nil,
+                                playToy: DogToy? = nil, toyGesture: ToyGesture? = nil) {
         let drink = pose == .drink ? drinking : nil
         let eating = pose == .eat ? meal : nil
         let lowering = drink?.lowering ?? eating?.lowering
@@ -330,6 +343,10 @@ struct PuppyArt {
         let scale = min(rect.width / 120, rect.height / 98)
         let growth = spriteGrowth(for: breed, stage: stage)
         let heightGrowth = spriteHeightGrowth(for: breed, stage: stage)
+        let toyMouth = playToy.map { _ in
+            ToyMouthLayout(standing: sprites.standingMouth, lowered: sprites.drinkingMuzzle,
+                          artScale: scale, growth: growth, heightGrowth: heightGrowth)
+        }
         let bowlLayout = lowering.map { _ in
             DiningBowlLayout(muzzle: sprites.drinkingMuzzle, contents: drink != nil ? .water : .kibble,
                              artScale: scale, growth: growth, heightGrowth: heightGrowth)
@@ -402,6 +419,13 @@ struct PuppyArt {
                 motionArt = sprites.grassArt(grassMotion)
             } else if let chasingArt {
                 motionArt = chasingArt
+            } else if let playToy, let toyGesture, let toyMouth, toyGesture.dip > 0 {
+                motionArt = sprites.bowlArt(lowering: toyGesture.dip, mouthRow: toyMouth.mouthRow(for: playToy),
+                                            opensMouth: toyGesture.opensMouth)
+            } else if let toyGesture, toyGesture.shake != 0 {
+                motionArt = sprites.shakingToyArt(shift: toyGesture.shake)
+            } else if toyGesture?.held == true && pose == .excited {
+                motionArt = sprites[frame]
             } else if let eating, let bowlLayout {
                 motionArt = sprites.mealArt(eating, mouthRow: bowlLayout.mouthRow)
             } else if let drink, let bowlLayout {
@@ -429,9 +453,11 @@ struct PuppyArt {
             if wardrobe.sweater || wardrobe.hat {
                 c.translateBy(x: -48, y: 96)
                 c.scaleBy(x: 0.5, y: -0.5)
-                let movingClothes = chase != nil || pose == .walk || running || pose == .play || lowering != nil || grassMotion != nil
+                let movingClothes = chase != nil || pose == .walk || running || pose == .play
+                    || lowering != nil || grassMotion != nil || toyGesture != nil
                     || tugStance?.jumpPhase != nil || breed == .dachshund || breed.largeDogGait != nil
                 let clothingFrame: DogSprites.Frame = grassMotion.map { $0.lowering > 0.4 ? .sniff : .idle }
+                    ?? toyGesture.map { $0.dip >= 0.4 ? .sniff : .idle }
                     ?? ((lowering ?? 1) < 0.4 ? .idle : frame)
                 DogClothes.draw(wardrobe, for: sprites, breed: breed, stage: stage, frame: clothingFrame, sleepArt: art,
                                 motionArt: movingClothes ? tuck ?? motionArt : nil, in: c)
@@ -471,7 +497,14 @@ struct PuppyArt {
         } else {
             drawSprite(frame, art: sleepArt, opacity: 1)
         }
-        if holdsLetter && (pose == .run || pose == .idle) {
+        if let playToy, let toyGesture, toyGesture.held, let toyMouth {
+            c.saveGState()
+            let grip = toyMouth.grip(for: playToy, gesture: toyGesture)
+            c.translateBy(x: grip.x, y: grip.y)
+            c.scaleBy(x: 1 / (growth * scale), y: 1 / (heightGrowth * scale))
+            playToy.draw(in: c, at: .zero, scale: toyMouth.scale, angle: toyGesture.shake * 0.048)
+            c.restoreGState()
+        } else if holdsLetter && (pose == .run || pose == .idle) {
             let grip: CGPoint
             if pose == .run {
                 let center = sprites.ballCenterWhileRunning(breed: breed, stage: stage, frame: frame, time: time)
@@ -1300,7 +1333,7 @@ struct PuppyArt {
         c.restoreGState()
     }
 
-    private static func color(_ rgb: UInt32) -> CGColor {
+    static func color(_ rgb: UInt32) -> CGColor {
         CGColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
                 blue: CGFloat(rgb & 255) / 255, alpha: 1)
     }
@@ -1365,6 +1398,8 @@ final class PuppyCanvas: NSView {
     var diningDip: CGFloat = 0
     var drinking: DrinkingMotion?
     var meal: MealMotion?
+    var playToy: DogToy?
+    var toyGesture: ToyGesture?
     var sleepElapsed = 0.0
     var bedDecoration = BedDecoration()
     var wardrobe = DogWardrobe()
@@ -1392,7 +1427,7 @@ final class PuppyCanvas: NSView {
                       dreamTwitch: sleepingDog && time != 1 ? dream.twitch : 0, rest: rest,
                       walkStep: walkStep, holdsLetter: holdsLetter, dogLook: dogLook,
                       onSharedCushion: onSharedCushion, bedNudge: bedNudge, house: house,
-                      leashOpacity: leashOpacity, grassMotion: grassMotion)
+                      leashOpacity: leashOpacity, grassMotion: grassMotion, playToy: playToy, toyGesture: toyGesture)
         if sleepingDog && caption.isEmpty {
             context.saveGState()
             context.translateBy(x: 0, y: artBounds.minY)

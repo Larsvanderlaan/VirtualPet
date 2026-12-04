@@ -43,6 +43,7 @@ final class Controller: ObservableObject {
     private(set) var shouldOfferFirstPuppySetup = false
     @Published private(set) var soloPlay: SoloPlay?
     @Published private(set) var aimingFetch = false
+    @Published private(set) var deskToy: DogToy?
 
     let desktop = Desktop()
     private let disk = Disk()
@@ -139,6 +140,7 @@ final class Controller: ObservableObject {
         desktop.onHabit = { [weak self] habit in self?.notice(habit) }
         desktop.onSoloPlay = { [weak self] game in self?.soloPlay = game }
         desktop.onFetchAim = { [weak self] aiming in self?.aimingFetch = aiming }
+        desktop.onDeskToy = { [weak self] toy in self?.deskToy = toy }
         save()
         poll = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in await self?.refresh() }
@@ -262,6 +264,13 @@ final class Controller: ObservableObject {
         guard canPlaySolo else { return }
         desktop.giveBone()
     }
+
+    func giveToy(_ toy: DogToy) {
+        guard canPlaySolo else { return }
+        desktop.offerToy(toy)
+    }
+
+    func putToyAway() { desktop.putToyAway() }
 
     func endSoloPlay() { desktop.requestEndSoloPlay() }
 
