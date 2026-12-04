@@ -20,7 +20,7 @@ jobs:
         run: |
           /usr/bin/osacompile -o "$RUNNER_TEMP/Install-VirtualPet.scpt" install-virtualpet.applescript
           /usr/bin/osadecompile "$RUNNER_TEMP/Install-VirtualPet.scpt" > "$RUNNER_TEMP/installer.txt"
-          rg -q 'on startInstaller' "$RUNNER_TEMP/installer.txt"
+          /usr/bin/grep -Fq 'on startInstaller' "$RUNNER_TEMP/installer.txt"
           python3 - "$RUNNER_TEMP/Install-VirtualPet.scpt" <<'PY'
           from pathlib import Path
           import base64, hashlib, sys
@@ -80,3 +80,14 @@ jobs:
           assert not (failed / 'opened').exists()
           print('The worker reports a failed download without opening VirtualPet.')
           PY
+      - name: Check the live GitHub download
+        shell: bash
+        run: |
+          url="$(/usr/bin/sed -n 's/^property latestSource : "\([^"]*\)"/\1/p' install-virtualpet.applescript)"
+          /usr/bin/curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+            --connect-timeout 15 --max-time 90 --output "$RUNNER_TEMP/live-source.zip" "$url"
+          /usr/bin/ditto -x -k "$RUNNER_TEMP/live-source.zip" "$RUNNER_TEMP/live-source"
+          set -- "$RUNNER_TEMP/live-source"/VirtualPet-*
+          test "$#" -eq 1
+          test -f "$1/install-virtualpet.sh"
+          /bin/bash -n "$1/install-virtualpet.sh"
