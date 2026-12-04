@@ -53,10 +53,12 @@ struct TugRound {
         let startedAt: Double
         let origin: CGFloat
         let travel: CGFloat
+        let height: CGFloat
+
+        var duration: Double { TugJump.duration * Double(bounded(sqrt(height / 36), 0.78...1.15)) }
     }
 
     private static let step = 1.0 / 120
-    private static let gripStretch: CGFloat = 25
 
     let endsAt: Double
     private(set) var ending = false
@@ -73,7 +75,7 @@ struct TugRound {
     private var lastJumpAim: CGPoint?
     private var jumpAttempts = 0
     private var landingUntil = 0.0
-    private var overpull = 0.0
+    private var gripStrain = 0.0
     private var previousPointer: CGPoint?
     private var previousTip: CGPoint?
     private var hand = CGPoint.zero
@@ -193,12 +195,12 @@ struct TugRound {
         }
 
         if let jump {
-            let motion = TugJump(phase: bounded(CGFloat((elapsed - jump.startedAt) / TugJump.duration), 0...1))
+            let motion = TugJump(phase: bounded(CGFloat((elapsed - jump.startedAt) / jump.duration), 0...1))
             let flight = motion.flight
             let position = bounded(jump.origin + jump.travel * flight * (2 - flight), dogLimits)
             velocity = (position - x) / dt
             x = position
-            goal = motion.stance(jumpHeight: dog.jumpHeight)
+            goal = motion.stance(jumpHeight: jump.height)
             if !ending && !gripping && !reducedMotion && elapsed >= mayBiteAt && (0.07...0.87).contains(flight) {
                 var reach = stance
                 reach.ease(toward: goal, dt: dt)
@@ -220,26 +222,33 @@ struct TugRound {
             let span = max(1, hypot(dx, dy))
             let reach = RopeMotion.reach
             let taut = reach - 3
-            overpull = span > reach + Self.gripStretch ? overpull + Self.step : max(0, overpull - 2 * Self.step)
-            if overpull >= 0.09 || span > reach + 43 || (span > taut && dx * facing < -21) {
+            let stretch = max(0, span - taut)
+            let tautness = bounded((span - (taut - 17)) / 19, 0...1)
+            let outward = ((hand.x - priorHand.x) * dx + (hand.y - priorHand.y) * dy) / (dt * span)
+            let yank = bounded(outward * 0.10, 0...26) * tautness
+            tension += (stretch + yank - tension) * (1 - exp(-21 * dt))
+
+            let hold = 0.22 + 0.10 * playfulness
+            let pullingBehind = bounded((-dx * facing - 21) / 24, 0...1) * tautness
+            let effort = bounded((tension - 17) / 18 + pullingBehind * 0.65, 0...1.75)
+            if span > taut, effort > 0 { gripStrain += Self.step * Double(effort) }
+            else { gripStrain = max(0, gripStrain - 1.5 * Self.step) }
+
+            // Limit extreme stretching when the pointer jumps far across the desktop.
+            if gripStrain >= hold || span > reach + 115 {
                 gripping = false
-                overpull = 0
+                gripStrain = 0
                 tension = 0
                 mayBiteAt = elapsed + 0.55
             } else {
-                let stretch = max(0, span - taut)
-                let tautness = bounded((span - (taut - 17)) / 19, 0...1)
-                let outward = ((hand.x - priorHand.x) * dx + (hand.y - priorHand.y) * dy) / (dt * span)
-                let yank = bounded(outward * 0.10, 0...34) * tautness
-                tension += (stretch + yank - tension) * (1 - exp(-21 * dt))
-
+                let slip = CGFloat(gripStrain / hold)
                 let horizontalReach = sqrt(max(0, taut * taut - dy * dy))
                 let slack = horizontalReach - dx * facing
                 let retreat = min(105, max(0, slack - 4) * 6) * (1 - tautness)
-                let drag = min(145, max(0, tension - 5) * 3.1) * abs(dx) / span
+                let drag = min(150, max(0, tension - 13) * 2.6) * dx / span * (0.5 + 0.5 * slip)
                 let rhythm = reducedMotion ? 1 : 0.90 + 0.10 * cos(elapsed * 10)
                 if jump == nil {
-                    move(at: facing * (drag - retreat * rhythm), limits: dogLimits, dt: dt)
+                    move(at: drag - facing * retreat * rhythm, limits: dogLimits, dt: dt)
                 }
 
                 let line = motion.points[3]
@@ -247,7 +256,7 @@ struct TugRound {
                 let load = bounded(tension / 36, 0...1)
                 if goal.jumpPhase == nil {
                     goal.lean = -0.29 * load - min(0.11, retreat * 0.0011)
-                    goal.height = 1 + 0.25 * slope - 0.09 * load
+                    goal.height = 1 + 0.25 * slope - 0.09 * load - 0.07 * slip
                 }
             }
         }
@@ -319,7 +328,8 @@ struct TugRound {
                 let jawRise = dog.muzzle.y - dog.pawLine
                 let gap = tip.x - jaw.x - facing * jawRise * 0.12
                 let travel = bounded(gap / 0.75, -35...35)
-                jump = Jump(startedAt: elapsed, origin: x, travel: travel)
+                let height = bounded(tip.y - jaw.y + 2, min(17, dog.jumpHeight)...dog.jumpHeight)
+                jump = Jump(startedAt: elapsed, origin: x, travel: travel, height: height)
                 crouchingSince = nil
                 watchingSince = nil
             }

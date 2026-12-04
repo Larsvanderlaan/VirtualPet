@@ -58,8 +58,8 @@ struct TugJump {
         let trail = Self.ease(flight / 0.18) * (1 - Self.ease(flight / 0.62))
         let tuck = Self.ease((flight - 0.15) / 0.43) * (1 - Self.ease((flight - 0.64) / 0.36))
         let reachToLand = Self.ease((flight - 0.58) / 0.28) * (1 - Self.ease((flight - 0.89) / 0.11))
-        let foreShift = CGFloat(gait.reach) * (0.62 * push - 0.40 * tuck + 0.46 * reachToLand)
-        let foreLift = CGFloat(gait.lift) * (0.52 * push + 0.76 * tuck)
+        let foreShift = CGFloat(gait.reach) * (0.62 * push - 0.92 * tuck + 0.52 * reachToLand)
+        let foreLift = CGFloat(gait.lift) * (0.52 * push + 1.24 * tuck)
         let rearShift = CGFloat(gait.reach) * (-0.92 * trail + 0.63 * tuck)
         let rearLift = CGFloat(gait.lift) * (0.25 * trail + 1.05 * tuck)
 
@@ -77,7 +77,7 @@ struct TugJump {
 
         let heel = (rearPaw.x + 48) * 2
         let rearRoot = CGFloat(192) - rearPaw.y * 2 - min(30, CGFloat(gait.legDepth) * 0.62)
-        let frontRoot = max(140, muzzle.y + 11)
+        let frontRoot = max(134, muzzle.y + 11)
         let frontAmount = (0..<size).map { Self.ease((CGFloat($0) - heel - 28) / 30) }
         // Only the lower legs deform. Keep the illustrated jaw and the rope anchor registered.
         for y in Int(min(rearRoot, frontRoot))..<bow.height {
