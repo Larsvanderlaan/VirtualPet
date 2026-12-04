@@ -523,13 +523,15 @@ struct CarePanel: View {
     }
 
     private func postcardText(_ visit: Visit) -> String {
-        let action = switch visit.scene {
-        case .tug: "played tug with"
-        case .nap: "napped with"
-        case .fetch: "played fetch with"
-        default: visit.playedFetch == true ? "played fetch with"
-            : visit.activity == .play ? "played with" : "visited"
-        }
+        let action = { () -> String in
+            switch visit.scene {
+            case .tug: return "played tug with"
+            case .nap: return "napped with"
+            case .fetch: return "played fetch with"
+            default: return visit.playedFetch == true ? "played fetch with"
+                : visit.activity == .play ? "played with" : "visited"
+            }
+        }()
         if visit.senderDogID == nil {
             let friend = visit.senderID == app.account?.id ? visit.recipientName : visit.senderName
             return "\(visit.sticker?.icon ?? "") Playdate with \(friend)."
@@ -768,17 +770,19 @@ struct CarePanel: View {
     private var soloPlayControls: some View {
         card {
             if let game = app.soloPlay {
-                let (title, instructions) = switch game {
-                case .fetch: ("Fetch", "\(app.pet.name) is fetching the ball.")
-                case .cursor: ("Cursor chase", "Move your pointer and \(app.pet.name) will chase it.")
-                case .tug: ("Tug-of-war", "Bring the loose end to your dog. Hold it above \(app.pet.objectPronoun) for a jump. Once the rope is taut, pull firmly away until your dog lets go.")
-                case .walk: app.walkEnding
-                    ? ("Ending walk…", "\(app.pet.name) is finishing the current stop.")
-                    : ("On a walk", "Lead \(app.pet.name) to the grass and pause for a sniff. Click any little mess to clean up.")
-                case .bone: ("Chew time", "\(app.pet.name) is enjoying a bone.")
-                case .toy: ("Toy time", "\(app.pet.name) is playing with a toy.")
-                case .hiddenTreat: ("Treat hunt", "\(app.pet.name) is following the scent.")
-                }
+                let (title, instructions) = { () -> (String, String) in
+                    switch game {
+                    case .fetch: return ("Fetch", "\(app.pet.name) is fetching the ball.")
+                    case .cursor: return ("Cursor chase", "Move your pointer and \(app.pet.name) will chase it.")
+                    case .tug: return ("Tug-of-war", "Bring the loose end to your dog. Hold it above \(app.pet.objectPronoun) for a jump. Once the rope is taut, pull firmly away until your dog lets go.")
+                    case .walk: return app.walkEnding
+                        ? ("Ending walk…", "\(app.pet.name) is finishing the current stop.")
+                        : ("On a walk", "Lead \(app.pet.name) to the grass and pause for a sniff. Click any little mess to clean up.")
+                    case .bone: return ("Chew time", "\(app.pet.name) is enjoying a bone.")
+                    case .toy: return ("Toy time", "\(app.pet.name) is playing with a toy.")
+                    case .hiddenTreat: return ("Treat hunt", "\(app.pet.name) is following the scent.")
+                    }
+                }()
                 section(title)
                 Text(instructions).fixedSize(horizontal: false, vertical: true)
             } else if let placement = app.playPlacement {
@@ -862,12 +866,14 @@ struct CarePanel: View {
                     button("Put away", icon: nil) { app.putToyAway() }
                         .accessibilityLabel("Put away \(toy.label.lowercased())")
                 }
-                let status = switch app.toyOfferStatus {
-                case .offered: "\(app.pet.name) can check it out after the current activity."
-                case .playing: "\(app.pet.name) is playing with it."
-                case .leftForLater: "\(app.pet.name) left it for later."
-                case nil: ""
-                }
+                let status = { () -> String in
+                    switch app.toyOfferStatus {
+                    case .offered: return "\(app.pet.name) can check it out after the current activity."
+                    case .playing: return "\(app.pet.name) is playing with it."
+                    case .leftForLater: return "\(app.pet.name) left it for later."
+                    case nil: return ""
+                    }
+                }()
                 if !status.isEmpty {
                     Text(status).foregroundStyle(forest).fixedSize(horizontal: false, vertical: true)
                 }
@@ -879,49 +885,51 @@ struct CarePanel: View {
 
     private var friends: some View {
         Group {
-            if !app.network.isEmpty {
-                Text(app.network).font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(forest).fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            }
-            if app.pendingPostcardCount > 0 {
-                Text("\(app.pendingPostcardCount) postcard\(app.pendingPostcardCount == 1 ? "" : "s") waiting to sync")
-                    .font(.system(size: 11))
-                    .foregroundStyle(forest)
-            }
-            if app.relayNeedsReconnect != nil {
-                button("Reconnect Friends…", icon: "arrow.clockwise", primary: true) {
-                    Task { await app.reconnectRelay() }
+            Group {
+                if !app.network.isEmpty {
+                    Text(app.network).font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(forest).fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
-                .disabled(app.busy)
-            }
-            if let liveVisit = app.liveVisit, liveVisit.id != app.playing?.id {
-                card {
-                    section("Live with \(liveVisit.recipientName)")
-                    liveControls
+                if app.pendingPostcardCount > 0 {
+                    Text("\(app.pendingPostcardCount) postcard\(app.pendingPostcardCount == 1 ? "" : "s") waiting to sync")
+                        .font(.system(size: 11))
+                        .foregroundStyle(forest)
                 }
-            }
-            if let visit = app.playing { visitCard(visit) }
-            if !app.incoming.isEmpty {
-                ForEach(app.incoming.filter { $0.id != app.playing?.id }) { visit in
+                if app.relayNeedsReconnect != nil {
+                    button("Reconnect Friends…", icon: "arrow.clockwise", primary: true) {
+                        Task { await app.reconnectRelay() }
+                    }
+                    .disabled(app.busy)
+                }
+                if let liveVisit = app.liveVisit, liveVisit.id != app.playing?.id {
                     card {
-                        section("\(visit.senderName) wants to visit")
-                        HStack {
-                            if visit.isLegacyCatVisit {
-                                Text("This visit needs a dog.").font(.system(size: 10))
-                            } else {
-                                button(visit.status == "accepted" ? "Resume" : "Welcome", icon: "door.left.hand.open",
-                                       primary: true) { Task { await app.host(visit) } }
-                                    .disabled(app.busy)
+                        section("Live with \(liveVisit.recipientName)")
+                        liveControls
+                    }
+                }
+                if let visit = app.playing { visitCard(visit) }
+                if !app.incoming.isEmpty {
+                    ForEach(app.incoming.filter { $0.id != app.playing?.id }) { visit in
+                        card {
+                            section("\(visit.senderName) wants to visit")
+                            HStack {
+                                if visit.isLegacyCatVisit {
+                                    Text("This visit needs a dog.").font(.system(size: 10))
+                                } else {
+                                    button(visit.status == "accepted" ? "Resume" : "Welcome", icon: "door.left.hand.open",
+                                           primary: true) { Task { await app.host(visit) } }
+                                        .disabled(app.busy)
+                                }
+                                if visit.status == "pending" {
+                                    button("Decline", icon: nil) { Task { await app.decline(visit) } }
+                                        .disabled(app.busy)
+                                } else {
+                                    button("End visit", icon: "stop.circle") { app.closeAcceptedVisit(visit) }
+                                }
                             }
-                            if visit.status == "pending" {
-                                button("Decline", icon: nil) { Task { await app.decline(visit) } }
-                                    .disabled(app.busy)
-                            } else {
-                                button("End visit", icon: "stop.circle") { app.closeAcceptedVisit(visit) }
-                            }
+                            .disabled(app.isInVisit)
                         }
-                        .disabled(app.isInVisit)
                     }
                 }
             }
@@ -1475,19 +1483,21 @@ struct CarePanel: View {
                     .disabled(app.busy)
             }
             Menu("Backup") {
-                Button("Open Automatic Backups…") { app.openAutomaticBackups() }
-                Divider()
-                Toggle("Daily relay backups", isOn: Binding(get: { app.dailyRelayBackups },
-                    set: { app.setDailyRelayBackups($0) }))
-                    .disabled(app.busy || app.relayBackupBusy || app.inbox.backupsSupported != true)
-                Text(app.relayBackupSummary)
-                if app.inbox.backupsSupported == true && app.inbox.socialHistorySupported != true {
-                    Text("Update your relay to back up scrapbook and playdate history.")
+                Group {
+                    Button("Open Automatic Backups…") { app.openAutomaticBackups() }
+                    Divider()
+                    Toggle("Daily relay backups", isOn: Binding(get: { app.dailyRelayBackups },
+                        set: { app.setDailyRelayBackups($0) }))
+                        .disabled(app.busy || app.relayBackupBusy || app.inbox.backupsSupported != true)
+                    Text(app.relayBackupSummary)
+                    if app.inbox.backupsSupported == true && app.inbox.socialHistorySupported != true {
+                        Text("Update your relay to back up scrapbook and playdate history.")
+                    }
+                    Button("Back Up to Relay Now") { Task { await app.backUpDogsNow() } }
+                        .disabled(app.busy || app.relayBackupBusy || !app.dailyRelayBackups)
+                    Button("Restore from Relay…") { Task { await app.restoreRelayBackup() } }
+                        .disabled(app.busy || app.relayBackupBusy || app.inbox.backupsSupported != true)
                 }
-                Button("Back Up to Relay Now") { Task { await app.backUpDogsNow() } }
-                    .disabled(app.busy || app.relayBackupBusy || !app.dailyRelayBackups)
-                Button("Restore from Relay…") { Task { await app.restoreRelayBackup() } }
-                    .disabled(app.busy || app.relayBackupBusy || app.inbox.backupsSupported != true)
                 Divider()
                 Button("Save Backup File…") { app.saveDogBackup() }
                 Button("Copy Restore Link") { app.copyDogRestoreLink() }

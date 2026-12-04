@@ -11,7 +11,7 @@ on run arguments
 	set scratchFolder to item 3 of arguments
 
 	try
-		set shouldInstall to my confirmInstallation(destinationFolder)
+		set shouldInstall to my checkRequirements(destinationFolder)
 	on error failure
 		my removePath(scratchFolder)
 		my showAlert("Pawalong couldn’t start installing", failure, "Close", "", true)
@@ -39,10 +39,10 @@ on run arguments
 	end repeat
 
 	my removePath(scratchFolder)
-	if my showSuccess() then my openInstalledApp(destinationFolder)
+	my openInstalledApp(destinationFolder)
 end run
 
-on confirmInstallation(destinationFolder)
+on checkRequirements(destinationFolder)
 	set minimumSystem to {majorVersion:13, minorVersion:0, patchVersion:0}
 	set supportsSystem to (current application's NSProcessInfo's processInfo()'s isOperatingSystemAtLeastVersion:minimumSystem) as boolean
 	if not supportsSystem then
@@ -70,8 +70,8 @@ on confirmInstallation(destinationFolder)
 		end if
 	end if
 
-	return my showAlert("Install Pawalong?", "The installer window shows the download and build. You can close Script Editor now.", "Install", "Cancel", false)
-end confirmInstallation
+	return true
+end checkRequirements
 
 on commandStatus(programPath, programArguments)
 	set processTask to current application's NSTask's alloc()'s init()
@@ -203,9 +203,6 @@ on retryAfterFailure(failure)
 	return my showAlert("Pawalong couldn’t finish installing", failure, "Try Again", "Close", true)
 end retryAfterFailure
 
-on showSuccess()
-	return my showAlert("Pawalong is ready", "Click the paw in your Mac’s menu bar once Pawalong opens.", "Open Pawalong", "Done", false)
-end showSuccess
 
 on showAlert(heading, details, firstButton, secondButton, isWarning)
 	my prepareApplication()

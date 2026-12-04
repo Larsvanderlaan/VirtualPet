@@ -10,20 +10,19 @@ Raise a dog on your Mac desktop. Feed them, play together, pick out a bed, and s
 
 Pawalong is free and runs on macOS 13 or later on Apple silicon or Intel.
 
-**Install the prebuilt app**
-
-1. On the [releases page](https://github.com/Larsvanderlaan/VirtualPet/releases), download **Pawalong-macOS.zip** from the newest macOS release.
-2. Unzip it and drag **Pawalong.app** to **Applications**. Open the app and click the paw in your menu bar.
-
-This download requires neither Script Editor nor Command Line Tools. It is ad hoc signed. If macOS blocks the official GitHub download because it is not notarized, use **System Settings → Privacy & Security → Open Anyway** after trying to open it.
-
-**Build from source without Terminal**
+**Install without Terminal**
 
 1. [Download the Pawalong installer](https://github.com/Larsvanderlaan/VirtualPet/raw/refs/heads/main/Install-VirtualPet.scpt) and double-click it in Finder.
-2. Click **Run ▶** in Script Editor, then click **Install**. If Apple asks to install its free Command Line Tools, let that finish, then click **Run** again.
-3. When the installer finishes, click **Open Pawalong**. Click the paw in the menu bar to see your pet.
+2. Click **Run ▶** in Script Editor. The installer opens Pawalong after setup. Click the paw in the menu bar to see your pet.
 
-The installer window shows which step is running. The download and build can take several minutes, and you can close Script Editor after clicking **Install**.
+If your Mac asks for Apple’s free Command Line Tools, install them once and click **Run** again when Apple finishes. The installer window shows the download and build, and you can close Script Editor while it works.
+
+**Install the prebuilt app**
+
+1. On the [releases page](https://github.com/Larsvanderlaan/VirtualPet/releases), download the newest macOS app ZIP.
+2. Unzip it and drag the app to **Applications**. Open it and click the paw in your menu bar.
+
+The prebuilt app is ad hoc signed. If macOS blocks it, confirm that it came from the official GitHub release, then use **System Settings → Privacy & Security → Open Anyway**.
 
 **Install from Terminal**
 

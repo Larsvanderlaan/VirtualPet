@@ -22,20 +22,23 @@ worker = worker.replace(
     'property recordedTrace : ""\nproperty tracePath : missing value\nproperty didRetry : false\n\non run arguments\n'
     '\tset tracePath to (item 2 of arguments) & "/trace"\n',
 )
+worker = worker.replace(
+    "on commandStatus(programPath, programArguments)\n",
+    """on commandStatus(programPath, programArguments)
+	set destination to (current application's NSString's stringWithString:tracePath)'s stringByDeletingLastPathComponent() as text
+	if programPath is "/usr/bin/xcode-select" and (current application's NSFileManager's defaultManager()'s fileExistsAtPath:(destination & "/missing-tools")) as boolean then
+		return 1
+	end if
+""",
+    1,
+)
 replacement_handlers = {
     "showAlert": """on showAlert(heading, details, firstButton, secondButton, isWarning)
 	if not (current application's NSThread's isMainThread() as boolean) then error "Worker alert is off the main thread"
 	my recordTrace(heading)
-	if heading is not "Install Pawalong?" then return false
-	set cancelPath to (current application's NSString's stringWithString:tracePath)'s stringByDeletingLastPathComponent() as text
-	if (current application's NSFileManager's defaultManager()'s fileExistsAtPath:(cancelPath & "/cancel")) as boolean then
-		my recordTrace("cancelled")
-		return false
-	end if
-	return true
+	return false
 end showAlert""",
     "showProgress": 'on showProgress(stageText)\n\tmy recordTrace(stageText)\nend showProgress',
-    "showSuccess": 'on showSuccess()\n\tmy recordTrace("success")\n\treturn true\nend showSuccess',
     "openInstalledApp": 'on openInstalledApp(destinationFolder)\n\tmy recordTrace("opened")\nend openInstalledApp',
     "retryAfterFailure": """on retryAfterFailure(failure)
 	my recordTrace(failure)
@@ -74,11 +77,11 @@ def wait_until_reported(destination, terminal_state):
     log = (destination / "worker.log").read_text()
     raise AssertionError(f"Installer did not reach {terminal_state!r}. Worker output: {log}")
 
-def launch(archive, name, *, cancel=False):
+def launch(archive, name, *, missing_tools=False):
     destination = root / name
     destination.mkdir()
-    if cancel:
-        (destination / "cancel").touch()
+    if missing_tools:
+        (destination / "missing-tools").touch()
     subprocess.run(["/usr/bin/osascript", compiled, archive.as_uri(), destination], check=True, timeout=4)
     return destination
 
@@ -93,15 +96,15 @@ destination = launch(fixture, "Test Applications' folder")
 assert not (destination / "Pawalong.app").exists(), "Launcher waited for the build"
 trace = wait_until_reported(destination, "opened")
 assert trace.splitlines() == [
-    "Install Pawalong?",
     "Downloading Pawalong…", "Preparing the download…", "Building and installing Pawalong…",
-    "success", "opened",
+    "opened",
 ]
 assert (destination / "Pawalong.app/marker").read_text() == "installed"
 
-cancelled = launch(fixture, "Cancelled installation", cancel=True)
-assert wait_until_reported(cancelled, "cancelled").splitlines() == ["Install Pawalong?", "cancelled"]
-assert not (cancelled / "Pawalong.app").exists()
+missing_tools = launch(fixture, "Missing compiler tools", missing_tools=True)
+tools_prompt = "Install Apple’s Command Line Tools"
+assert wait_until_reported(missing_tools, tools_prompt).splitlines() == [tools_prompt]
+assert not (missing_tools / "Pawalong.app").exists()
 
 failed = launch(root / "missing.zip", "Expected failure")
 failure_trace = wait_until_reported(failed, "stopped")
@@ -123,4 +126,4 @@ retry_trace = wait_until_reported(retried, "opened")
 assert retry_trace.count("Downloading Pawalong…") == 2
 assert "test build failed" in retry_trace
 assert (retried / "Pawalong.app").is_dir()
-print("The detached installer confirmed on its main thread, handled cancellation, and tested installation and retry.")
+print("The detached installer opened Pawalong automatically and handled missing tools and retry.")
