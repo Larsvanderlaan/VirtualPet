@@ -14,6 +14,7 @@ enum DogSleepPose: Int, CaseIterable {
         case .dachshund: return [(.tightCurl, 66), (.chinOnPaws, 22), (.side, 12)]
         case .mastiff: return [(.chinOnPaws, 72), (.side, 28)]
         case .greatDane: return [(.side, 61), (.chinOnPaws, 39)]
+        case .borzoi: return [(.side, 46), (.tightCurl, 31), (.chinOnPaws, 19), (.bellyUp, 4)]
         case .lab: return [(.side, 48), (.chinOnPaws, 32), (.looseCurl, 20)]
         case .goldenRetriever: return [(.side, 54), (.looseCurl, 39), (.bellyUp, 7)]
         case .sheepdog: return [(.side, 42), (.chinOnPaws, 34), (.looseCurl, 24)]
