@@ -296,7 +296,10 @@ struct CarePanel: View {
     }
 
     private var firstPuppySetupButton: some View {
-        button("Set Up Puppy…", icon: "pawprint", primary: true) { app.chooseFirstPuppy() }
+        button("Set Up Puppy…", icon: "pawprint", primary: true) {
+            closePanel()
+            Task { @MainActor in app.chooseFirstPuppy() }
+        }
             .disabled(!app.canManageDogs)
     }
 
@@ -307,7 +310,10 @@ struct CarePanel: View {
                 Button("\(dog.pet.name) · \(dog.pet.breed.name)") { app.switchDog(to: dog.id) }
             }
             Divider()
-            Button("Adopt a Puppy…") { app.chooseNewPuppy() }
+            Button("Adopt a Dog…") {
+                closePanel()
+                Task { @MainActor in app.chooseNewDog() }
+            }
             if app.pet.experience > 0 {
                 Button("Start Over as a Puppy…") { app.restartDogGrowth() }
             }
@@ -1041,7 +1047,10 @@ struct CarePanel: View {
     private var settings: some View {
         Menu {
             if app.pet.kind == .dog {
-                Button("Edit Dog…") { app.editDogProfile() }
+                Button("Edit Dog…") {
+                    closePanel()
+                    Task { @MainActor in app.editDogProfile() }
+                }
                     .disabled(!app.canManageDogs)
                 Divider()
             }
