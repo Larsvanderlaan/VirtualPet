@@ -188,18 +188,21 @@ final class DogSprites {
     var standingMouth: CGPoint { face.standingMouth }
     var drawsCarriedBall: Bool { redraw != nil }
 
-    func bowlArt(lowering: CGFloat, mouthRow: CGFloat, opensMouth: Bool = false) -> CGImage {
+    func bowlArt(lowering: CGFloat, mouthRow: CGFloat, opensMouth: Bool = false,
+                 keepsStandingBody: Bool = false) -> CGImage {
         let levels = Self.loweringSteps
         let step = Int((lowering * CGFloat(levels)).rounded())
         guard step > 0 else { return self[.idle] }
         let row = Int(mouthRow.rounded())
-        let key = NSNumber(value: 2 * (row * (levels + 1) + step) + (opensMouth ? 1 : 0))
+        let options = (keepsStandingBody ? 2 : 0) + (opensMouth ? 1 : 0)
+        let key = NSNumber(value: 4 * (row * (levels + 1) + step) + options)
         if let cached = bowls.object(forKey: key) { return cached }
         let lowered = opensMouth ? expressionArt(for: .sniff, expression: .chewing, jawStep: 5, headDown: true)
             : self[.sniff]
         guard let frame = DrinkingArt.lowering(self[.idle], from: standingMouth,
                                                to: lowered, from: drinkingMuzzle,
-                                               mouthRow: CGFloat(row), amount: CGFloat(step) / CGFloat(levels))
+                                               mouthRow: CGFloat(row), amount: CGFloat(step) / CGFloat(levels),
+                                               keepsStandingBody: keepsStandingBody)
         else { return lowered }
         bowls.setObject(frame, forKey: key)
         return frame

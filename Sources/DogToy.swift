@@ -35,7 +35,7 @@ enum DogToy: String, CaseIterable, Identifiable {
         let score: Double
         switch self {
         case .tennisBall:
-            score = 0.21 + 0.56 * personality.playful + 0.28 * (breed.retrieving - 1)
+            score = 0.21 + 0.56 * personality.playful + 0.16 * (breed.retrieving - 1)
                 + 0.12 * (breed.chasing - 1)
         case .rope:
             score = 0.09 + 0.45 * personality.playful + 0.42 * personality.social

@@ -120,7 +120,7 @@ struct ToyAudit {
                         let point = CGPoint(x: canvas.artBounds.midX + contact.x, y: -canvas.artBounds.maxY + contact.y)
                         toy.draw(in: context, at: point, scale: layout.scale)
                     }
-                    context.textPosition = CGPoint(x: 4, y: -121)
+                    context.textPosition = CGPoint(x: 4, y: -21)
                     let title = column == 0 ? "\(breed.name) · \(phase.label)" : phase.label
                     let text = NSAttributedString(string: title, attributes: [
                         NSAttributedString.Key(kCTFontAttributeName as String): font,
