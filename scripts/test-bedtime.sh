@@ -22,7 +22,8 @@ PY
     overlay=(-vfsoverlay "$work/overlay.json" -Xcc -ivfsoverlay -Xcc "$work/overlay.json")
 fi
 xcrun swiftc -swift-version 5 -module-cache-path "$cache" ${overlay[@]+"${overlay[@]}"} \
-    "$project/Sources/ActivityPacing.swift" "$project/Tests/ActivityPacingTests.swift" -o "$work/pacing-tests"
+    "$project/Sources/ActivityPacing.swift" "$project/Sources/CursorAmbush.swift" "$project/Sources/HiddenTreat.swift" \
+    "$project/Tests/ActivityPacingTests.swift" -o "$work/pacing-tests"
 "$work/pacing-tests"
 app="$work/BedtimeTests.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"

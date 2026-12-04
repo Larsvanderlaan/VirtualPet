@@ -81,7 +81,8 @@ Updating keeps all your dogs, progress, and friends. The installer replaces the 
 - Open **Play** for fetch, cursor chase, tug-of-war, or a bone. Expand **Trick book** to practice tricks, including Tail chase. Playful dogs may also chase their tails on their own.
 - In **Play → Toys**, give your dog a tennis ball, knotted rope, or plush squirrel. Each dog has a favorite based on their personality. A dog can pick up a toy, carry it around, drop it, and come back to it later. Click a toy on the floor or use **Put away** to remove it.
 - Choose **Play → Take a walk** to clip on a leash held by your cursor. Move left or right to lead your dog; moving up never lifts them. Pause beside the grass for sniffing, an occasional short dig, or a rare bathroom stop. Click a little mess to clean it up (it also disappears after 18 seconds). Click **End walk** on the grass or in the paw panel to finish the current stop and unclip the leash. Walks last up to three minutes and keep other games from starting.
-- Playful dogs sometimes chase the cursor near the bottom of the screen. Use **Settings → Behavior → Occasional cursor chase** to turn that off, or **Play → Chase cursor** to start one yourself.
+- An idle dog may perk up or briefly chase a cursor that darts past near the bottom of the screen. Spontaneous chases are at least 15 minutes apart across your dogs. Change this in **Settings → Behavior → Occasional cursor chase**, or choose **Play → Chase cursor** for a game.
+- Choose **Play → Find a treat**, slide the marker to a hiding spot, then select **Hide treat**. Your dog follows the scent and eats the treat when they find it.
 - Your dog may give a little woof when they come over for attention. Use **Settings → Behavior → Bark sounds** if you want to hear it.
 ## Back up and restore
 

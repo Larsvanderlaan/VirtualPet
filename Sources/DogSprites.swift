@@ -221,6 +221,23 @@ final class DogSprites {
         return frame
     }
 
+    func playBowArt(phase: Double, muzzle: CGPoint) -> CGImage {
+        let amount = Self.expressionPulse(at: phase, opening: (0, 0.39), closing: (0.59, 1))
+        let steps = 16
+        let step = Int((amount * Double(steps)).rounded())
+        guard step > 0 else { return self[.idle] }
+        let bowed = self[.bow]
+        guard step < steps else { return bowed }
+        let key = "\(name):play-bow:\(step)" as NSString
+        if let cached = Self.expressiveFrames.object(forKey: key) { return cached }
+        // Use the breed's drawn bow and align its muzzle as the shoulders lower.
+        guard let frame = DrinkingArt.lowering(self[.idle], from: standingMouth, to: bowed, from: muzzle,
+                                               mouthRow: muzzle.y, amount: CGFloat(step) / CGFloat(steps),
+                                               plantsPaws: true) else { return bowed }
+        Self.expressiveFrames.setObject(frame, forKey: key, cost: frame.bytesPerRow * frame.height)
+        return frame
+    }
+
     func mealArt(_ motion: MealMotion, mouthRow: CGFloat) -> CGImage {
         let image = bowlArt(lowering: motion.lowering, mouthRow: mouthRow)
         let jaw = Int((motion.jaw * 6).rounded())
@@ -630,7 +647,7 @@ final class DogSprites {
         case .bellyRub: return .roll
         case .paw: return acting ? .paw : .idle
         case .sleep, .loaf: return .sleep
-        case .eat, .drink, .sniff: return .sniff
+        case .eat, .drink, .sniff, .scent: return .sniff
         case .roll: return acting ? .roll : .idle
         case .pounce: return .runReach
         }
