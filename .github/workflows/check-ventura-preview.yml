@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          ref: 80fe403f868dc17d9336ceb285e84334c0a5258b
+          ref: 1716ddf87a49bf3edaa8503467e5a02d0ef80c50
       - name: Type-check with Swift 5.8.1 and the macOS 13.3 SDK
         shell: bash
         run: |
