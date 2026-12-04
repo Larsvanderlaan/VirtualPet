@@ -74,7 +74,7 @@ Updating keeps your pet, progress, and friends.
 - Choose **Care → My Dogs → Start Over as a Puppy…** to reset your active dog's growth and keep their training and bond. **Undo Growth Reset** brings back their previous growth.
 - Use **Care** to feed your dog or tuck them in. Dogs sometimes dream in bed.
 - Open **Care → Customize** to change your dog’s name, look, bed, or outfit. For a doghouse, expand **Bed** and choose **Doghouse** from the **Style** menu.
-- Open **Play** for fetch, cursor chase, tug-of-war, or a bone. Expand **Trick book** to practice tricks.
+- Open **Play** for fetch, cursor chase, tug-of-war, or a bone. Expand **Trick book** to practice tricks, including Tail chase. Playful dogs may also chase their tails on their own.
 - Playful dogs sometimes chase the cursor near the bottom of the screen. Use **Settings → Behavior → Occasional cursor chase** to turn that off, or **Play → Chase cursor** to start one yourself.
 - Your dog may give a little woof when they come over for attention. Use **Settings → Behavior → Bark sounds** if you want to hear it.
 ## Back up and restore

@@ -81,7 +81,7 @@ final class Controller: ObservableObject {
         return values
     }
     var tricksToShow: [Trick] {
-        pet.masteredTricks.filter { !$0.isCollectible || inbox.collectibleTricks == true }
+        pet.masteredTricks.filter { $0 != .tailChase && (!$0.isCollectible || inbox.collectibleTricks == true) }
     }
     var canToss: Bool {
         guard let playdate, playdate.status == "accepted" else { return false }

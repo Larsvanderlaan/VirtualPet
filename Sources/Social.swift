@@ -49,7 +49,7 @@ struct DogDetails: Codable, Equatable {
         breed = (supported ? appearance : .mixed).rawValue
         stage = pet.stage
         temperament = pet.temperament.labels
-        tricks = pet.masteredTricks.map(\.rawValue)
+        tricks = pet.masteredTricks.filter { $0 != .tailChase }.map(\.rawValue)
         gender = pet.kind == .dog ? pet.dogGender : nil
     }
 

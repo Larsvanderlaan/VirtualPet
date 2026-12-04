@@ -125,6 +125,7 @@ enum DogLook: String, Codable, CaseIterable {
 
 enum Trick: String, CaseIterable, Codable, Identifiable {
     case come, spin
+    case tailChase = "tail-chase"
     case bow
     case highFive = "high-five"
     case rollOver = "roll-over"
@@ -134,6 +135,7 @@ enum Trick: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .come: return "Come here"
         case .spin: return "Spin"
+        case .tailChase: return "Tail chase"
         case .bow: return "Play bow"
         case .highFive: return "High five"
         case .rollOver: return "Roll over"
@@ -220,7 +222,7 @@ struct Temperament: Codable {
     mutating func learn(_ trick: Trick) {
         curious += 0.065 * (1 - curious)
         if trick == .come { social += 0.07 * (1 - social) }
-        if trick == .spin { playful += 0.10 * (1 - playful) }
+        if trick == .spin || trick == .tailChase { playful += 0.10 * (1 - playful) }
     }
 
     mutating func meet(_ activity: Activity, receptive: Bool) {
@@ -350,7 +352,8 @@ struct Pet: Codable {
     var availableTricks: [Trick] { Trick.allCases.filter(canPractice) }
     var masteredTricks: [Trick] { availableTricks.filter(mastered) }
     func canPractice(_ trick: Trick) -> Bool {
-        !trick.isCollectible || trick.rawValue == specialtyTrick || collectedTricks?.contains(trick.rawValue) == true
+        if trick == .tailChase { return kind == .dog }
+        return !trick.isCollectible || trick.rawValue == specialtyTrick || collectedTricks?.contains(trick.rawValue) == true
     }
 
     mutating func assignSpecialtyIfNeeded() {
@@ -359,7 +362,7 @@ struct Pet: Codable {
 
     @discardableResult
     mutating func collect(_ trick: Trick) -> Bool {
-        guard !canPractice(trick) else { return false }
+        guard trick.isCollectible, !canPractice(trick) else { return false }
         var collection = collectedTricks ?? []
         collection.insert(trick.rawValue)
         collectedTricks = collection
