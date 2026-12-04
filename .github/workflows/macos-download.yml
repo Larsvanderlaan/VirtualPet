@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'Sources/**'
+      - 'Resources/Brand/**'
       - build.sh
       - Info.plist
       - .github/workflows/macos-download.yml
@@ -66,13 +67,13 @@ jobs:
       - name: Package and verify the universal app
         shell: bash
         run: |
-          dist="$RUNNER_TEMP/virtualpet-download"
+          dist="$RUNNER_TEMP/pawalong-download"
           mkdir "$dist"
-          app="$RUNNER_TEMP/VirtualPet.app"
+          app="$RUNNER_TEMP/Pawalong.app"
           bash build.sh "$app" --universal
-          /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$dist/VirtualPet-macOS.zip"
-          /usr/bin/ditto -x -k "$dist/VirtualPet-macOS.zip" "$RUNNER_TEMP/unpacked"
-          unpacked="$RUNNER_TEMP/unpacked/VirtualPet.app"
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$dist/Pawalong-macOS.zip"
+          /usr/bin/ditto -x -k "$dist/Pawalong-macOS.zip" "$RUNNER_TEMP/unpacked"
+          unpacked="$RUNNER_TEMP/unpacked/Pawalong.app"
           executable="$unpacked/Contents/MacOS/VirtualPet"
           /usr/bin/codesign --verify --deep --strict "$unpacked"
           xcrun lipo "$executable" -verify_arch arm64 x86_64
@@ -80,15 +81,17 @@ jobs:
             minimum="$(xcrun otool -arch "$architecture" -l "$executable" | awk '$1 == "minos" {print $2}')"
             test "$minimum" = 13.0
           done
-          "$executable" --art "$RUNNER_TEMP/unpacked-puppy.png"
-          test -s "$RUNNER_TEMP/unpacked-puppy.png"
+          plist="$unpacked/Contents/Info.plist"
+          test "$(/usr/bin/plutil -extract CFBundleDisplayName raw "$plist")" = Pawalong
+          icon="$(/usr/bin/plutil -extract CFBundleIconFile raw "$plist")"
+          /usr/bin/sips -g pixelWidth "$unpacked/Contents/Resources/$icon.icns"
           /usr/bin/plutil -extract CFBundleShortVersionString raw "$unpacked/Contents/Info.plist" > "$dist/version.txt"
           cd "$dist"
-          /usr/bin/shasum -a 256 VirtualPet-macOS.zip > VirtualPet-macOS.zip.sha256
+          /usr/bin/shasum -a 256 Pawalong-macOS.zip > Pawalong-macOS.zip.sha256
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: VirtualPet-macOS-download
-          path: ${{ runner.temp }}/virtualpet-download/
+          name: Pawalong-macOS-download
+          path: ${{ runner.temp }}/pawalong-download/
           if-no-files-found: error
           compression-level: 0
 
@@ -102,7 +105,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: VirtualPet-macOS-download
+          name: Pawalong-macOS-download
           path: download
       - name: Publish the release
         shell: bash
@@ -110,7 +113,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum -c VirtualPet-macOS.zip.sha256
+          sha256sum -c Pawalong-macOS.zip.sha256
           version="$(cat version.txt)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag="v$version-preview.1"
@@ -118,7 +121,7 @@ jobs:
             printf 'Release %s already exists.\n' "$tag"
             exit 0
           fi
-          gh release create "$tag" VirtualPet-macOS.zip VirtualPet-macOS.zip.sha256 \
+          gh release create "$tag" Pawalong-macOS.zip Pawalong-macOS.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "VirtualPet $version macOS download" \
-            --notes "Unzip VirtualPet-macOS.zip and move VirtualPet.app to Applications. This universal app supports macOS 13 or later. Command Line Tools are unnecessary. The app is ad hoc signed and is not Apple-notarized."
+            --title "Pawalong $version macOS download" \
+            --notes "Unzip Pawalong-macOS.zip and move Pawalong.app to Applications. If upgrading, quit the old app first, then remove VirtualPet.app after installing Pawalong. Saved dogs carry over. This universal app supports macOS 13 or later. Command Line Tools are unnecessary. The app is ad hoc signed and is not Apple-notarized."

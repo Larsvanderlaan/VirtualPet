@@ -82,9 +82,9 @@ jobs:
           /usr/bin/ditto -x -k "$RUNNER_TEMP/VirtualPet-source.zip" "$RUNNER_TEMP/virtualpet-source"
           cd "$RUNNER_TEMP/virtualpet-source/VirtualPet"
           bash -n install-virtualpet.sh
-          bash build.sh "$RUNNER_TEMP/VirtualPet.app" --universal
-          xcrun lipo "$RUNNER_TEMP/VirtualPet.app/Contents/MacOS/VirtualPet" -verify_arch arm64 x86_64
-          /usr/bin/codesign --verify --deep --strict "$RUNNER_TEMP/VirtualPet.app"
+          bash build.sh "$RUNNER_TEMP/Pawalong.app" --universal
+          xcrun lipo "$RUNNER_TEMP/Pawalong.app/Contents/MacOS/VirtualPet" -verify_arch arm64 x86_64
+          /usr/bin/codesign --verify --deep --strict "$RUNNER_TEMP/Pawalong.app"
 
       - name: Check local dog save preservation
         shell: bash
@@ -98,7 +98,7 @@ jobs:
           mkdir -p "$bundle/MacOS"
           cp Info.plist "$bundle/Info.plist"
           /usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable TugJumpCheck' "$bundle/Info.plist"
-          ln -s "$RUNNER_TEMP/VirtualPet.app/Contents/Resources" "$bundle/Resources"
+          ln -s "$RUNNER_TEMP/Pawalong.app/Contents/Resources" "$bundle/Resources"
           sources=()
           for source in Sources/*.swift; do
             [[ "$source" == Sources/App.swift ]] || sources+=("$source")

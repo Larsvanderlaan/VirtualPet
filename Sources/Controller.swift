@@ -561,7 +561,7 @@ final class Controller: ObservableObject {
     func configureFriendsRelay() {
         let alert = NSAlert()
         alert.messageText = "Friends relay"
-        alert.informativeText = "Paste an HTTPS relay address or a friend's VirtualPet invite link."
+        alert.informativeText = "Paste an HTTPS relay address or a friend's Pawalong invite link."
         alert.addButton(withTitle: "Connect")
         alert.addButton(withTitle: "Cancel")
         if let bundledRelay, server != bundledRelay {
@@ -589,7 +589,7 @@ final class Controller: ObservableObject {
     }
 
     func add(_ text: String) async {
-        guard let invite = Invite(text) else { network = "Paste a VirtualPet invite link."; return }
+        guard let invite = Invite(text) else { network = "Paste a Pawalong invite link."; return }
         await run {
             let previous = self.server == invite.server ? Set(self.inbox.friends.map(\.id)) : []
             let inbox = try await self.select(invite.server, inviteCode: invite.code)
@@ -607,7 +607,7 @@ final class Controller: ObservableObject {
 
     func pasteInvite() {
         guard let text = PetClipboard.text() else {
-            network = "Copy a VirtualPet invite link first."
+            network = "Copy a Pawalong invite link first."
             return
         }
         inviteText = text
@@ -969,7 +969,7 @@ final class Controller: ObservableObject {
         do {
             try disk.save(pendingVisitEnds, Self.pendingVisitsFile, preservingPreviousSave: false)
         } catch {
-            note = "Could not save the postcard queue. Keep VirtualPet open to retry."
+            note = "Could not save the postcard queue. Keep Pawalong open to retry."
         }
     }
 
@@ -1427,7 +1427,7 @@ extension Controller {
         panel.allowedContentTypes = [.virtualPetBackup]
         let name = pet.name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         let fileName = roster.otherDogs.isEmpty ? name : "All-Dogs"
-        panel.nameFieldStringValue = "VirtualPet-\(fileName).\(DogBackup.fileExtension)"
+        panel.nameFieldStringValue = "Pawalong-\(fileName).\(DogBackup.fileExtension)"
         panel.message = "This private backup includes all your dogs and relay accounts."
         NSApp.activate(ignoringOtherApps: true)
         panel.begin { [weak self] response in
@@ -1466,7 +1466,7 @@ extension Controller {
     func pasteDogRestoreLink() {
         let alert = NSAlert()
         alert.messageText = "Restore a pet from a link"
-        alert.informativeText = "Paste your VirtualPet restore link or backup code."
+        alert.informativeText = "Paste your Pawalong restore link or backup code."
         alert.addButton(withTitle: "Continue")
         alert.addButton(withTitle: "Cancel")
         let input = LinkInput(frame: NSRect(x: 0, y: 0, width: 245, height: 22))
@@ -1487,7 +1487,7 @@ extension Controller {
         guard recoveryRequired else { return }
         let alert = NSAlert()
         alert.messageText = "Start with a new pet?"
-        alert.informativeText = "Your old save will stay in the VirtualPet data folder."
+        alert.informativeText = "Your old save will stay in the app's data folder."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Start Fresh")
         NSApp.activate(ignoringOtherApps: true)
@@ -1516,7 +1516,7 @@ extension Controller {
         let alert = NSAlert()
         alert.messageText = backup.roster == nil ? "Restore \(backup.pet.name)?" : "Restore your dogs?"
         let date = backup.savedAt.formatted(date: .abbreviated, time: .shortened)
-        let local = recoveryRequired ? "Your old save will stay in the VirtualPet data folder." :
+        let local = recoveryRequired ? "Your old save will stay in the app's data folder." :
             "Your current dogs will be saved under Undo Last Restore."
         let scope = backup.roster == nil ? "This replaces your active dog." : "This replaces your list of dogs."
         let accounts = backup.social == nil ? "" : " This file also restores the saved relay accounts."
@@ -1759,7 +1759,7 @@ extension Controller {
     private func askToEnableRelayBackups() -> Bool {
         let alert = NSAlert()
         alert.messageText = "Back up your dogs each day?"
-        alert.informativeText = "Save all your dogs, traits, training, and progress to \(server ?? "your relay") while VirtualPet is open and connected. The relay keeps up to 30 snapshots. Only your relay account and the relay operator can read them. Relay passwords and letters are excluded. Restoring always asks first. You can turn this off and delete relay backups in Settings → Backup."
+        alert.informativeText = "Save all your dogs, traits, training, and progress to \(server ?? "your relay") while Pawalong is open and connected. The relay keeps up to 30 snapshots. Only your relay account and the relay operator can read them. Relay passwords and letters are excluded. Restoring always asks first. You can turn this off and delete relay backups in Settings → Backup."
         alert.addButton(withTitle: "Enable Daily Backups")
         alert.addButton(withTitle: "Not Now")
         NSApp.activate(ignoringOtherApps: true)

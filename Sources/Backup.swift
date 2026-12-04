@@ -209,9 +209,9 @@ enum BackupError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalid: return "This VirtualPet backup is incomplete or unreadable."
+        case .invalid: return "This Pawalong backup is incomplete or unreadable."
         case .tooLarge: return "This save is too large for a restore link. Use a backup file instead."
-        case .version: return "Open this backup with a newer version of VirtualPet."
+        case .version: return "Open this backup with a newer version of Pawalong."
         }
     }
 }

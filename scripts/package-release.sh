@@ -28,7 +28,7 @@ staging="$(mktemp -d "${TMPDIR:-/tmp}/virtualpet-release.XXXXXXXX")"
 trap 'rm -rf "$staging"' EXIT
 origin="https://github.com/$repository/releases"
 tag="v$version"
-archive="VirtualPet-$version.zip"
+archive="Pawalong-$version.zip"
 
 export VIRTUALPET_UPDATE_PUBLIC_KEY="$("$sparkle/bin/generate_keys" --account "$account" -p)"
 export VIRTUALPET_UPDATE_FEED="$origin/latest/download/appcast.xml"

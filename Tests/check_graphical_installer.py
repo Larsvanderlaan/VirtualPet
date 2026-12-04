@@ -26,7 +26,7 @@ replacement_handlers = {
     "showAlert": """on showAlert(heading, details, firstButton, secondButton, isWarning)
 	if not (current application's NSThread's isMainThread() as boolean) then error "Worker alert is off the main thread"
 	my recordTrace(heading)
-	if heading is not "Install VirtualPet?" then return false
+	if heading is not "Install Pawalong?" then return false
 	set cancelPath to (current application's NSString's stringWithString:tracePath)'s stringByDeletingLastPathComponent() as text
 	if (current application's NSFileManager's defaultManager()'s fileExistsAtPath:(cancelPath & "/cancel")) as boolean then
 		my recordTrace("cancelled")
@@ -86,22 +86,22 @@ fixture = root / "Fixture source.zip"
 with zipfile.ZipFile(fixture, "w") as archive:
     archive.writestr("VirtualPet-fixture/install-virtualpet.sh", """set -eu
 sleep 5
-mkdir -p "$1/VirtualPet.app"
-printf installed > "$1/VirtualPet.app/marker"
+mkdir -p "$1/Pawalong.app"
+printf installed > "$1/Pawalong.app/marker"
 """)
 destination = launch(fixture, "Test Applications' folder")
-assert not (destination / "VirtualPet.app").exists(), "Launcher waited for the build"
+assert not (destination / "Pawalong.app").exists(), "Launcher waited for the build"
 trace = wait_until_reported(destination, "opened")
 assert trace.splitlines() == [
-    "Install VirtualPet?",
-    "Downloading VirtualPet…", "Preparing the download…", "Building and installing VirtualPet…",
+    "Install Pawalong?",
+    "Downloading Pawalong…", "Preparing the download…", "Building and installing Pawalong…",
     "success", "opened",
 ]
-assert (destination / "VirtualPet.app/marker").read_text() == "installed"
+assert (destination / "Pawalong.app/marker").read_text() == "installed"
 
 cancelled = launch(fixture, "Cancelled installation", cancel=True)
-assert wait_until_reported(cancelled, "cancelled").splitlines() == ["Install VirtualPet?", "cancelled"]
-assert not (cancelled / "VirtualPet.app").exists()
+assert wait_until_reported(cancelled, "cancelled").splitlines() == ["Install Pawalong?", "cancelled"]
+assert not (cancelled / "Pawalong.app").exists()
 
 failed = launch(root / "missing.zip", "Expected failure")
 failure_trace = wait_until_reported(failed, "stopped")
@@ -116,11 +116,11 @@ if [ ! -f "$1/first-attempt" ]; then
     printf 'test build failed' >&2
     exit 1
 fi
-mkdir -p "$1/VirtualPet.app"
+mkdir -p "$1/Pawalong.app"
 """)
 retried = launch(retry_fixture, "Successful retry")
 retry_trace = wait_until_reported(retried, "opened")
-assert retry_trace.count("Downloading VirtualPet…") == 2
+assert retry_trace.count("Downloading Pawalong…") == 2
 assert "test build failed" in retry_trace
-assert (retried / "VirtualPet.app").is_dir()
+assert (retried / "Pawalong.app").is_dir()
 print("The detached installer confirmed on its main thread, handled cancellation, and tested installation and retry.")

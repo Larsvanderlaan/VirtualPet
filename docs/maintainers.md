@@ -1,6 +1,6 @@
-# Hosting, building, and releasing VirtualPet
+# Hosting, building, and releasing Pawalong
 
-For everyday use, see the [VirtualPet quick start](../README.md).
+For everyday use, see the [Pawalong quick start](../README.md).
 
 ## Run a shared relay
 
@@ -27,7 +27,7 @@ Use the current relay for playdates, dog stats, collectible tricks, owner names,
 For a same-Mac test, connect to `http://127.0.0.1:8765`. Run this command in the folder containing the app to open a second instance with its own save directory.
 
 ```sh
-VIRTUALPET_HOME="$(mktemp -d)" ./VirtualPet.app/Contents/MacOS/VirtualPet
+VIRTUALPET_HOME="$(mktemp -d)" ./Pawalong.app/Contents/MacOS/VirtualPet
 ```
 
 Copy an invite from one pet and paste it in the other pet's Friends panel. **Settings → Friends Settings → Refresh Friends** checks immediately for an invitation or an open playdate.
@@ -47,7 +47,7 @@ Enter the HTTPS address from the deployment output under **Settings → Friends 
 
 ## Build from source
 
-With the Apple Command Line Tools installed, run `./build.sh` from the repository root. The app appears at `build/VirtualPet.app`. Pass a destination path followed by `--universal` to build for both Apple silicon and Intel.
+With the Apple Command Line Tools installed, run `./build.sh` from the repository root. The app appears at `build/Pawalong.app`. Pass a destination path followed by `--universal` to build for both Apple silicon and Intel.
 
 App data lives under `~/Library/Application Support/VirtualPet`. Feeding, training, and habits stay on the Mac unless the user enables daily dog backups. Those snapshots contain the complete dog roster and progress, without relay credentials or letters. The relay stores pet names, optional owner names, friend requests, friendship history, visits, live tosses, and deliveries. The app shows recent letters only to their recipient. The relay stores letter text, so its operator can read it. Owner names appear only to direct friends. Window perches use window geometry on the Mac.
 
