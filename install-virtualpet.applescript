@@ -5,8 +5,9 @@ property workerSource : "__VIRTUALPET_INSTALLER_WORKER__"
 
 on run
 	set destinationFolder to (current application's NSString's stringWithString:"~/Applications")'s stringByExpandingTildeInPath() as text
-	set installedSystem to current application's NSProcessInfo's processInfo()'s operatingSystemVersion()
-	if item 1 of installedSystem is less than 13 then
+	set minimumSystem to {majorVersion:13, minorVersion:0, patchVersion:0}
+	set supportsSystem to (current application's NSProcessInfo's processInfo()'s isOperatingSystemAtLeastVersion:minimumSystem) as boolean
+	if not supportsSystem then
 		my showAlert("VirtualPet needs macOS 13 or later.", "", "Close", "", true)
 		return
 	end if
