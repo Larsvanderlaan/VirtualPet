@@ -622,9 +622,7 @@ final class Desktop {
         timer?.invalidate()
         slowClock = slow
         let interval = 1 / (slow ? 8 : framesPerSecond)
-        let clock = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.step() }
-        }
+        let clock = makeDesktopFrameTimer(interval: interval) { [weak self] in self?.step() }
         RunLoop.main.add(clock, forMode: .common)
         timer = clock
     }

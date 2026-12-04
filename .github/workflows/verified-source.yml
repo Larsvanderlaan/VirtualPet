@@ -86,6 +86,13 @@ jobs:
           xcrun lipo "$RUNNER_TEMP/VirtualPet.app/Contents/MacOS/VirtualPet" -verify_arch arm64 x86_64
           /usr/bin/codesign --verify --deep --strict "$RUNNER_TEMP/VirtualPet.app"
 
+      - name: Check the desktop frame timer
+        shell: bash
+        run: |
+          xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos13.0" \
+            Sources/DesktopFrameTimer.swift Tests/DesktopFrameTimerCheck.swift -o "$RUNNER_TEMP/DesktopFrameTimerCheck"
+          "$RUNNER_TEMP/DesktopFrameTimerCheck"
+
       - name: Check local dog save preservation
         shell: bash
         run: bash scripts/test-backups.sh
