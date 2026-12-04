@@ -421,7 +421,7 @@ struct PuppyArt {
                 motionArt = chasingArt
             } else if let playToy, let toyGesture, let toyMouth, toyGesture.dip > 0 {
                 motionArt = sprites.bowlArt(lowering: toyGesture.dip, mouthRow: toyMouth.mouthRow(for: playToy),
-                                            opensMouth: toyGesture.opensMouth)
+                                            opensMouth: toyGesture.opensMouth, plantsPaws: true)
             } else if let toyGesture, toyGesture.shake != 0 {
                 motionArt = sprites.shakingToyArt(shift: toyGesture.shake)
             } else if toyGesture?.held == true && pose == .excited {

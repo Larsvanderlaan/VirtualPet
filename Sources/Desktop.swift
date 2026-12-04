@@ -1191,7 +1191,13 @@ final class Desktop {
                 home.canvas.toyGesture = ToyGesture(shake: CGFloat(shake), held: true)
             } else {
                 home.canvas.toyGesture = ToyGesture(held: true)
-                let pace: CGFloat = home.canvas.breed.largeDogGait?.walkPace ?? 77
+                let breed = home.canvas.breed
+                let pace: CGFloat
+                switch breed {
+                case .boxer: pace = 51
+                case .dachshund: pace = 48 * PuppyArt.spriteGrowth(for: breed, stage: home.canvas.stage)
+                default: pace = breed.largeDogGait?.walkPace ?? 77
+                }
                 home.move(to: round.dropAt, speed: pace * CGFloat(0.88 + 0.3 * round.affinity), then: .idle,
                           seconds: 0.5, traveling: .walk)
                 round.begin(.parade, at: time)
