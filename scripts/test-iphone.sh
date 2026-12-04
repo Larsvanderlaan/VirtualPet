@@ -14,9 +14,9 @@ done
 
 xcrun swiftc -j 2 -swift-version 5 -target "$(uname -m)-apple-macos13.0" \
     ${overlay[@]+"${overlay[@]}"} -module-cache-path "$build/modules" \
-    "${sources[@]}" "$project/Tests/CompanionRoundTrip.swift" \
-    "$project/Tests/CompanionSyncTests.swift" -o "$build/CompanionRoundTrip"
+    "${sources[@]}" "$project/tests/CompanionRoundTrip.swift" \
+    "$project/tests/CompanionSyncTests.swift" -o "$build/CompanionRoundTrip"
 
 "$build/CompanionRoundTrip" --unit
 VIRTUALPET_ROUND_TRIP="$build/CompanionRoundTrip" \
-    node --test "$project/Tests/companion-round-trip.test.mjs"
+    node --test "$project/tests/companion-round-trip.test.mjs"

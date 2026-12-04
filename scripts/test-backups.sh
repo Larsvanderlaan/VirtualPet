@@ -13,5 +13,5 @@ done
 
 xcrun swiftc -j 2 -swift-version 5 -target "$(uname -m)-apple-macos13.0" \
     ${overlay[@]+"${overlay[@]}"} -module-cache-path "$build/modules" \
-    "${sources[@]}" "$project/Tests/AutomaticBackupsTests.swift" -o "$build/check-backups"
+    "${sources[@]}" "$project/tests/AutomaticBackupsTests.swift" -o "$build/check-backups"
 "$build/check-backups"
