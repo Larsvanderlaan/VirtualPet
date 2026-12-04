@@ -3,7 +3,7 @@ import AppKit
 enum Pose {
     case idle, run, walk, sleep, eat, spin, shy, play, sniff, carry, carryRun, stretch, bow
     case paw, roll, loaf, pounce, tug, bark, petting, bellyRub, happy, pant, lonely, chew
-    case sneeze, tailChase, boneRun, chewBone, mealDip, curious, sleepy, yawn, excited, drink
+    case sneeze, tailChase, boneRun, chewBone, mealDip, curious, sleepy, yawn, excited, drink, scent
 }
 
 struct PuppyArt {
@@ -133,7 +133,7 @@ struct PuppyArt {
         let breath = sleeping ? CGFloat(sin(time * 2)) * 0.018 : 0
         let restingHeight: CGFloat = sleeping ? 0.68 : tucked ? 0.70 : pose == .pounce ? 0.82 : 1
         let stretch: CGFloat = pose == .tug ? 0.8
-            : pose == .stretch || pose == .bow ? CGFloat(sin(.pi * phase)) : 0
+            : pose == .stretch || pose == .bow || pose == .scent ? CGFloat(sin(.pi * phase)) : 0
         let shoulderDrop = stretch * (4 + adultLegs * 0.61)
         let torsoSlope = shoulderDrop / (2 * half)
         let yawn: CGFloat = pose == .stretch ? max(0, (stretch - 0.74) / 0.26) : 0
@@ -337,7 +337,9 @@ struct PuppyArt {
                                 playToy: DogToy? = nil, toyGesture: ToyGesture? = nil) {
         let drink = pose == .drink ? drinking : nil
         let eating = pose == .eat ? meal : nil
-        let lowering = drink?.lowering ?? eating?.lowering
+        let sniff = max(0, min(1, phase / 0.32, (1 - phase) / 0.32))
+        let scentDip = pose == .scent && time != 1 ? CGFloat(sniff * sniff * (3 - 2 * sniff)) : nil
+        let lowering = drink?.lowering ?? eating?.lowering ?? scentDip
         let frame = rest?.frame ?? (pose == .tug && tugResting ? .bowRest
             : DogSprites.frame(for: pose, time: time, phase: phase, visitor: visitor))
         let tugStance = pose == .tug ? tugStance : nil
@@ -438,8 +440,12 @@ struct PuppyArt {
                     let root = CGPoint(x: sprites.drinkingMuzzle.x / 2 - 48, y: 96 - bowlLayout.mouthRow.rounded() / 2)
                     DrinkingArt.drawTongue(in: c, breed: breed, at: root, length: bowlLayout.tongueLength, amount: drink.tongue)
                 }
+            } else if let scentDip {
+                motionArt = sprites.bowlArt(lowering: scentDip, mouthRow: sprites.drinkingMuzzle.y, plantsPaws: true)
             } else if pose == .bark {
                 motionArt = sprites.barkArt(at: phase, reduced: time == 1)
+            } else if pose == .bow, time != 1 {
+                motionArt = sprites.playBowArt(phase: phase, muzzle: bowMouth(breed: breed, stage: stage))
             } else if pose == .walk, time != 1 {
                 motionArt = sprites.walkingArt(cycle: walkStep ?? time * 1.75)
             } else if (running || pose == .play) && time != 1, let run = sprites.runningArt(at: time) {
@@ -457,7 +463,7 @@ struct PuppyArt {
             if wardrobe.sweater || wardrobe.hat {
                 c.translateBy(x: -48, y: 96)
                 c.scaleBy(x: 0.5, y: -0.5)
-                let movingClothes = chase != nil || pose == .walk || running || pose == .play
+                let movingClothes = chase != nil || pose == .walk || running || pose == .play || pose == .bow
                     || lowering != nil || grassMotion != nil || toyGesture != nil
                     || tugStance?.jumpPhase != nil || tuck != nil || breed == .dachshund || breed.largeDogGait != nil
                 let clothingFrame: DogSprites.Frame = grassMotion.map { $0.lowering > 0.4 ? .sniff : .idle }

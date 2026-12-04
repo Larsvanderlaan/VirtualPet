@@ -574,30 +574,36 @@ struct CarePanel: View {
                 case .walk: ("On a walk", "Move your cursor to hold the leash. Lead \(app.pet.name) to the grass and pause to let \(app.pet.objectPronoun) sniff. Click any little mess to clean up; End walk finishes the current stop.")
                 case .bone: ("Chew time", "\(app.pet.name) is enjoying a bone.")
                 case .toy: ("Toy time", "\(app.pet.name) is playing on \(app.pet.possessivePronoun) own.")
+                case .hiddenTreat: ("Hidden treat", "\(app.pet.name) is sniffing for the treat.")
                 }
                 section(title)
                 Text(instructions).fixedSize(horizontal: false, vertical: true)
-            } else if app.aimingFetch {
-                section("Aim your throw")
+            } else if let item = app.playPlacement {
+                section(item == .ball ? "Aim your throw" : "Pick a hiding spot")
                 Slider(value: $landing) {
-                    Text("Landing spot")
+                    Text(item == .ball ? "Landing spot" : "Hiding spot")
                 } minimumValueLabel: {
                     Image(systemName: "arrow.left")
                 } maximumValueLabel: {
                     Image(systemName: "arrow.right")
                 }
-                .onChange(of: landing) { app.aimFetch(at: $0) }
+                .onChange(of: landing) { app.aimPlay(item, at: $0) }
                 HStack {
-                    button("Throw", icon: "tennisball", primary: true) {
-                        app.throwBall(at: landing)
+                    if item == .ball {
+                        button("Throw", icon: "tennisball", primary: true) { app.throwBall(at: landing) }
+                    } else {
+                        button("Hide treat", icon: "magnifyingglass", primary: true) {
+                            app.hideTreat(at: landing)
+                            closePanel()
+                        }
                     }
-                    button("Cancel", icon: nil) { app.clearFetchAim() }
+                    button("Cancel", icon: nil) { app.clearPlayPlacement() }
                 }
             } else {
                 section("Games")
                 HStack(spacing: 8) {
                     quickAction("Throw ball", icon: "tennisball") {
-                        app.aimFetch(at: landing)
+                        app.aimPlay(.ball, at: landing)
                     }
                     quickAction("Chase cursor", icon: "cursorarrow") { app.chaseCursor() }
                 }
@@ -605,9 +611,12 @@ struct CarePanel: View {
                     quickAction("Tug-of-war", icon: "hand.draw") { app.playTug() }
                     quickAction("Give bone", icon: "gift") { app.giveBone() }
                 }
-                quickAction("Take a walk", icon: "figure.walk") {
-                    app.walkDog()
-                    closePanel()
+                HStack(spacing: 8) {
+                    quickAction("Take a walk", icon: "figure.walk") {
+                        app.walkDog()
+                        closePanel()
+                    }
+                    quickAction("Find a treat", icon: "magnifyingglass") { app.aimPlay(.treat, at: landing) }
                 }
                 Text("Move your mouse back and forth over your dog to pet \(app.pet.objectPronoun).")
                     .foregroundStyle(forest)
@@ -616,8 +625,8 @@ struct CarePanel: View {
         }
         .font(.system(size: 11))
         .disabled(!app.canPlaySolo && app.soloPlay == nil)
-        .onChange(of: app.canPlaySolo) { if !$0 { app.clearFetchAim() } }
-        .onDisappear { app.clearFetchAim() }
+        .onChange(of: app.canPlaySolo) { if !$0 { app.clearPlayPlacement() } }
+        .onDisappear { app.clearPlayPlacement() }
     }
 
     private var toys: some View {
@@ -634,7 +643,7 @@ struct CarePanel: View {
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
-                .disabled(!app.canPlaySolo || app.aimingFetch)
+                .disabled(!app.canPlaySolo || app.playPlacement != nil)
             }
             let favorite = app.pet.favoriteToy
             Label("\(app.pet.name)’s favorite is the \(favorite.label.lowercased()).", systemImage: "heart.fill")

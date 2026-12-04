@@ -42,7 +42,7 @@ final class Controller: ObservableObject {
     @Published private(set) var recoveryRequired = false
     private(set) var shouldOfferFirstPuppySetup = false
     @Published private(set) var soloPlay: SoloPlay?
-    @Published private(set) var aimingFetch = false
+    @Published private(set) var playPlacement: PlayPlacement?
     @Published private(set) var deskToy: DogToy?
     @Published private(set) var resting = false
     @Published private(set) var waking = false
@@ -147,7 +147,7 @@ final class Controller: ObservableObject {
         }
         desktop.onHabit = { [weak self] habit in self?.notice(habit) }
         desktop.onSoloPlay = { [weak self] game in self?.soloPlay = game }
-        desktop.onFetchAim = { [weak self] aiming in self?.aimingFetch = aiming }
+        desktop.onPlayPlacement = { [weak self] item in self?.playPlacement = item }
         desktop.onDeskToy = { [weak self] toy in self?.deskToy = toy }
         save()
         poll = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
@@ -243,16 +243,21 @@ final class Controller: ObservableObject {
         }
     }
 
-    func aimFetch(at landing: Double) {
+    func aimPlay(_ item: PlayPlacement, at landing: Double) {
         guard canPlaySolo else { return }
-        desktop.aimFetch(at: landing)
+        desktop.aimPlay(item, at: landing)
     }
 
-    func clearFetchAim() { desktop.clearFetchAim() }
+    func clearPlayPlacement() { desktop.clearPlayPlacement() }
 
     func throwBall(at landing: Double) {
-        guard canPlaySolo, aimingFetch else { return }
+        guard canPlaySolo, playPlacement == .ball else { return }
         desktop.throwBall(at: landing)
+    }
+
+    func hideTreat(at landing: Double) {
+        guard canPlaySolo, playPlacement == .treat else { return }
+        desktop.hideTreat(at: landing)
     }
 
     func chaseCursor() {
@@ -907,7 +912,7 @@ final class Controller: ObservableObject {
 
     private func clickDog() {
         if !pet.quiet && !desktop.isResting && !isInVisit && pendingHabit == nil
-            && pendingTrick == nil && soloPlay == nil && !aimingFetch {
+            && pendingTrick == nil && soloPlay == nil && playPlacement == nil {
             cue(.come)
         }
         clickAction?()

@@ -68,8 +68,10 @@ struct BedtimeTests {
         desktop.home.goToBed(at: desktop.home.x, for: 90,
                              now: ProcessInfo.processInfo.systemUptime, alreadyTuckedIn: true)
         let until = desktop.home.until
-        desktop.aimFetch(at: 0.8)
+        desktop.aimPlay(.ball, at: 0.8)
         desktop.throwBall(at: 0.8)
+        desktop.aimPlay(.treat, at: 0.8)
+        desktop.hideTreat(at: 0.8)
         desktop.chaseCursor()
         desktop.playTug()
         desktop.walkDog()
@@ -96,6 +98,10 @@ struct BedtimeTests {
         precondition(!desktop.home.isResting && desktop.home.target == nil)
         desktop.walkDog()
         precondition(gamesStarted == 1, "A walk should be available again when waking is complete")
+        desktop.endSoloPlay()
+        desktop.aimPlay(.treat, at: 0.7)
+        desktop.hideTreat(at: 0.7)
+        precondition(gamesStarted == 2, "A hidden-treat game should be available when the dog is awake")
         desktop.endSoloPlay()
         desktop.offerToy(.tennisBall)
         precondition(offeredToy == .tennisBall)
