@@ -26,6 +26,8 @@ final class Controller: ObservableObject {
     @Published private(set) var liveMessage = ""
     @Published var showingFriends = false
     @Published var inviteText = ""
+    @Published private(set) var relayBackupBusy = false
+    @Published private(set) var relayBackupStatus = ""
     @Published private(set) var recoveryRequired = false
     private(set) var shouldOfferFirstPuppySetup = false
     @Published private(set) var soloPlay: SoloPlay?
@@ -355,6 +357,7 @@ final class Controller: ObservableObject {
             _ = try await self.select(address)
             self.network = "Connected."
         }
+        await synchronizeRelayBackup()
     }
 
     func configureFriendsRelay() {
@@ -396,6 +399,7 @@ final class Controller: ObservableObject {
             self.inviteText = ""
             self.network = "Friend added. You can send your first visit."
         }
+        await synchronizeRelayBackup()
     }
 
     func copyInvite() {
@@ -412,7 +416,7 @@ final class Controller: ObservableObject {
     }
 
     func refresh() async {
-        guard let relay = client, relay.server != relayNeedsReconnect else { return }
+        guard !relayBackupBusy, let relay = client, relay.server != relayNeedsReconnect else { return }
         await run {
             let name = self.pet.name
             let ownerName = self.social.ownerName
@@ -430,6 +434,7 @@ final class Controller: ObservableObject {
             if self.network.isEmpty || self.network.hasPrefix("Could") { self.network = "Connected." }
             await self.presentDelivery(on: relay)
         }
+        await synchronizeRelayBackup()
     }
 
     func sendDelivery(to friend: Friend, id: String, note: String? = nil) async -> Bool {
@@ -733,6 +738,7 @@ final class Controller: ObservableObject {
         configuration.ownerName = social.ownerName
         try disk.save(DogSave(pet: pet, social: configuration, roster: roster), DogSave.fileName)
         social = configuration
+        relayBackupStatus = ""
         relayNeedsReconnect = nil
         saveProblem = nil
         lastRemoteName = inviteCode == nil ? name : nil
@@ -830,7 +836,7 @@ final class Controller: ObservableObject {
 }
 
 extension Controller {
-    var canManageDogs: Bool { !recoveryRequired && !busy && !tossBusy && playing == nil && liveVisit == nil }
+    var canManageDogs: Bool { !recoveryRequired && !busy && !relayBackupBusy && !tossBusy && playing == nil && liveVisit == nil }
 
     func chooseFirstPuppy() {
         guard canManageDogs, pet.canChooseStartingBreed else { return }
@@ -1045,8 +1051,8 @@ extension Controller {
     }
 
     private func installRestoredSave(_ backup: DogBackup) throws {
-        guard !busy, !tossBusy else {
-            throw RelayFailure(error: "A playdate or relay change is syncing. Try restoring again in a moment.")
+        guard !busy, !relayBackupBusy, !tossBusy else {
+            throw RelayFailure(error: "A playdate, backup, or relay change is syncing. Try restoring again in a moment.")
         }
         var restored = backup.pet
         if restored.startingTraits == nil { restored.startingTraits = restored.traits }
@@ -1070,6 +1076,7 @@ extension Controller {
         roster = restoredRoster
         social = configuration
         recoveryRequired = false
+        relayBackupStatus = ""
         relayNeedsReconnect = nil
         saveProblem = nil
         lastRemoteName = nil
@@ -1213,5 +1220,158 @@ extension Controller {
         playdate = nil
         tossNonce = nil
         liveMessage = ""
+    }
+}
+
+extension Controller {
+    private var relayBackupKey: String? {
+        guard let server, let account else { return nil }
+        return server + "/" + account.id
+    }
+
+    var dailyRelayBackups: Bool {
+        guard let key = relayBackupKey else { return false }
+        return social.relayBackups?[key]?.enabled == true
+    }
+
+    var relayBackupSummary: String {
+        if !relayBackupStatus.isEmpty { return relayBackupStatus }
+        guard let key = relayBackupKey else { return "Connect to a relay to back up your dogs." }
+        if social.relayBackups?[key]?.deletePending == true { return "Waiting to delete relay backups." }
+        guard dailyRelayBackups else { return "Daily relay backups are off." }
+        if let date = social.relayBackups?[key]?.lastSavedAt {
+            return "Last backup: " + date.formatted(date: .abbreviated, time: .shortened)
+        }
+        return "Waiting for the first relay backup."
+    }
+
+    func openAutomaticBackups() {
+        do {
+            try FileManager.default.createDirectory(at: disk.automaticBackups, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            NSWorkspace.shared.open(disk.automaticBackups)
+        } catch { reportBackupError(error) }
+    }
+
+    private func storeBackupPreference(_ preference: RelayBackupPreference, key: String) {
+        var preferences = social.relayBackups ?? [:]
+        preferences[key] = preference
+        social.relayBackups = preferences
+        save()
+    }
+
+    private func askToEnableRelayBackups() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Back up your dogs each day?"
+        alert.informativeText = "Save all your dogs, traits, training, and progress to \(server ?? "your relay") while VirtualPet is open and connected. The relay keeps up to 30 snapshots. Only your relay account and the relay operator can read them. Relay passwords and letters are excluded. Restoring always asks first. You can turn this off and delete relay backups in Settings → Backup."
+        alert.addButton(withTitle: "Enable Daily Backups")
+        alert.addButton(withTitle: "Not Now")
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    func setDailyRelayBackups(_ enabled: Bool) {
+        guard !busy, !relayBackupBusy, !recoveryRequired, let key = relayBackupKey,
+              inbox.backupsSupported == true, enabled != dailyRelayBackups else { return }
+        var preference = social.relayBackups?[key] ?? RelayBackupPreference()
+        if enabled {
+            guard askToEnableRelayBackups(), relayBackupKey == key else { return }
+            preference.enabled = true
+            preference.deletePending = false
+        } else {
+            let alert = NSAlert()
+            alert.messageText = "Turn off daily relay backups?"
+            alert.informativeText = "This also deletes the snapshots stored on your relay when it next connects. Your local dogs and backup files stay on this Mac. Any copies previously exported by the relay operator are separate."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Turn Off and Delete")
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertSecondButtonReturn, relayBackupKey == key else { return }
+            preference.enabled = false
+            preference.deletePending = true
+            preference.lastDailyDay = nil
+            preference.lastSavedAt = nil
+        }
+        relayBackupStatus = ""
+        storeBackupPreference(preference, key: key)
+        Task { await synchronizeRelayBackup() }
+    }
+
+    func backUpDogsNow() async { await synchronizeRelayBackup(manual: true) }
+
+    private func synchronizeRelayBackup(manual: Bool = false) async {
+        guard !busy, !relayBackupBusy, !recoveryRequired, saveProblem == nil,
+              inbox.backupsSupported == true, let relay = client, let key = relayBackupKey,
+              relay.server != relayNeedsReconnect else { return }
+        // Also protects the nested AppKit modal run loop against another timer-triggered upload.
+        relayBackupBusy = true
+        defer { relayBackupBusy = false }
+        var preference: RelayBackupPreference
+        if let previous = social.relayBackups?[key] {
+            preference = previous
+        } else {
+            // Ask once per account; an update never silently uploads an existing local save.
+            preference = RelayBackupPreference(enabled: askToEnableRelayBackups())
+            guard relayBackupKey == key else { return }
+            storeBackupPreference(preference, key: key)
+            guard saveProblem == nil else { return }
+        }
+        if !preference.enabled && preference.deletePending != true { return }
+        if preference.enabled && !manual && preference.lastDailyDay == BackupDay.key() { return }
+        do {
+            if preference.deletePending == true {
+                let result: RelayBackupDeletion = try await relay.request("backups/delete", [:])
+                guard relayBackupKey == key, result.deleted else { return }
+                preference.deletePending = false
+                storeBackupPreference(preference, key: key)
+                relayBackupStatus = "Relay backups deleted."
+                return
+            }
+            // Omit SocialSettings, which contains relay account credentials.
+            let snapshot = DogBackup(pet: pet, roster: roster)
+            let stored: RelaySnapshot = try await relay.request("backups", snapshot.relayValues(manual: manual))
+            guard relayBackupKey == key else { return }
+            preference.lastSavedAt = stored.date
+            if !manual { preference.lastDailyDay = BackupDay.key(stored.date) }
+            storeBackupPreference(preference, key: key)
+            relayBackupStatus = "Last backup: " + stored.date.formatted(date: .abbreviated, time: .shortened)
+        } catch {
+            if relayBackupKey == key { relayBackupStatus = "Backup pending: " + error.localizedDescription }
+        }
+    }
+
+    func restoreRelayBackup() async {
+        guard !busy, !relayBackupBusy, !recoveryRequired, let relay = client, let key = relayBackupKey else { return }
+        relayBackupBusy = true
+        do {
+            let list: RelaySnapshotList = try await relay.request("backups")
+            guard relayBackupKey == key else { relayBackupBusy = false; return }
+            guard !list.snapshots.isEmpty else {
+                relayBackupStatus = "No relay backups yet."
+                relayBackupBusy = false
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = "Choose a dog backup"
+            alert.informativeText = "Choose a dated snapshot. You can review the date before replacing your dogs."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Review Restore")
+            let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 340, height: 26))
+            for (index, snapshot) in list.snapshots.enumerated() {
+                picker.addItem(withTitle: "\(index + 1). " + snapshot.date.formatted(date: .abbreviated, time: .standard)
+                    + " · \(snapshot.dogCount) " + (snapshot.dogCount == 1 ? "dog" : "dogs"))
+            }
+            alert.accessoryView = picker
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertSecondButtonReturn else { relayBackupBusy = false; return }
+            let selected = list.snapshots[picker.indexOfSelectedItem]
+            let downloaded: RelaySnapshotDownload = try await relay.request("backups/" + selected.id)
+            guard relayBackupKey == key else { relayBackupBusy = false; return }
+            let backup = try downloaded.backup.validatedRelayBackup()
+            relayBackupBusy = false
+            try confirmDogRestore(backup)
+        } catch {
+            relayBackupBusy = false
+            reportBackupError(error)
+        }
     }
 }

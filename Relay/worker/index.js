@@ -1,3 +1,5 @@
+import {BackupProblem, accountBackups, adminBackups} from "./backups.js";
+
 const codePattern = /^[a-f0-9]{32}$/;
 const liveFor = 12;
 const pendingFor = 7 * 86400;
@@ -112,7 +114,7 @@ async function inbox(db, identity, now, addedFriend = null) {
     }
     return {
         liveSupported: true, collectibleTricks: true, catsSupported: true, visitCancellation: true,
-        expandedBreedsSupported: true, boxerSupported: true, dachshundSupported: true, largeDogsSupported: true, friendRequestsSupported: true, deliveriesSupported: true, addedFriend,
+        expandedBreedsSupported: true, boxerSupported: true, dachshundSupported: true, largeDogsSupported: true, friendRequestsSupported: true, deliveriesSupported: true, backupsSupported: true, addedFriend,
         deliveries: deliveries.map(d => ({
             id: d.id, note: d.note, opened: d.opened != null,
             canArrive: d.arrived == null && d.opened == null && d.created > now - deliveryWindow,
@@ -301,16 +303,18 @@ function landing(url, code) {
         "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'"}});
 }
 
-async function route(request, db) {
+async function route(request, db, env) {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
     const now = Math.floor(Date.now() / 1000);
+    if (path.startsWith("/admin/backups")) return adminBackups(request, env, now);
     if (method === "GET" && path === "/health") {
         if (!db) return reply({ok: false}, 503);
         await sql(db, "SELECT owner_name FROM dogs LIMIT 1").first();
         await sql(db, "SELECT sender FROM friend_requests LIMIT 1").first();
         await sql(db, "SELECT id FROM deliveries LIMIT 1").first();
+        await sql(db, "SELECT id FROM dog_backups LIMIT 1").first();
         return reply({ok: true});
     }
     if (method === "GET" && path === "/") return landing(url, null);
@@ -319,7 +323,7 @@ async function route(request, db) {
     if (!path.startsWith("/v1/")) throw new Problem(404, "Page not found.");
     if (!db) throw new Problem(503, "The relay database is unavailable.");
     let body = {};
-    if (method === "POST") {
+    if (method === "POST" && !path.startsWith("/v1/backups")) {
         const text = await request.text();
         if (text.length > 4096) throw new Problem(413, "Request is too large.");
         try { body = JSON.parse(text); } catch { throw new Problem(400, "Expected a JSON request."); }
@@ -336,6 +340,7 @@ async function route(request, db) {
     const dog = await sql(db, "SELECT id FROM dogs WHERE token_hash = ?", await digest(bearer[1])).first();
     if (!dog) throw new Problem(401, "This relay does not recognize your pet.");
     const identity = dog.id;
+    if (path.startsWith("/v1/backups")) return accountBackups(request, db, identity, path, now);
     if (method === "GET" && path === "/v1/inbox") return reply(await inbox(db, identity, now));
     const connectionsRoute = path.match(/^\/v1\/friends\/([a-f0-9]{32})\/connections$/);
     if (method === "GET" && connectionsRoute) return reply(await connections(db, identity, connectionsRoute[1]));
@@ -405,9 +410,9 @@ async function route(request, db) {
 }
 export default {
     async fetch(request, env) {
-        try { return await route(request, env.DB); }
+        try { return await route(request, env.DB, env); }
         catch (error) {
-            if (error instanceof Problem) return reply({error: error.message}, error.status);
+            if (error instanceof Problem || error instanceof BackupProblem) return reply({error: error.message}, error.status);
             console.error("VirtualPet relay request failed:", error.message);
             return reply({error: "The relay could not save the change. Try again."}, 503);
         }

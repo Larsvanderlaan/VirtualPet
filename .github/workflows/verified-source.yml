@@ -39,6 +39,10 @@ jobs:
           xcrun lipo "$RUNNER_TEMP/VirtualPet.app/Contents/MacOS/VirtualPet" -verify_arch arm64 x86_64
           /usr/bin/codesign --verify --deep --strict "$RUNNER_TEMP/VirtualPet.app"
 
+      - name: Check local dog save preservation
+        shell: bash
+        run: bash scripts/test-backups.sh
+
       - name: Upload the source ZIP
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -84,3 +88,17 @@ jobs:
           gh attestation verify download/VirtualPet-source.zip --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/verified-source.yml" \
             --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+
+  backups:
+    name: Check private relay backups and exports
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+      - run: node --test Relay/tests/backups.test.mjs
+      - run: python3 -m unittest discover -s tests -p 'test_*.py'
