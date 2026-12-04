@@ -1030,6 +1030,11 @@ struct CarePanel: View {
 
     private var settings: some View {
         Menu {
+            if app.pet.kind == .dog {
+                Button("Edit Dog…") { app.editDogProfile() }
+                    .disabled(!app.canManageDogs)
+                Divider()
+            }
             Menu("Behavior") {
                 Button("Make this \(app.pet.possessivePronoun) favorite spot") { app.favoriteHere() }
                     .disabled(app.pet.quiet)
