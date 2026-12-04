@@ -345,6 +345,7 @@ struct CarePanel: View {
             } else {
                 soloPlay
             }
+            if app.pet.kind == .dog { toys }
             card {
                 DisclosureGroup(isExpanded: $tricksExpanded) {
                     VStack(alignment: .leading, spacing: 9) {
@@ -543,6 +544,7 @@ struct CarePanel: View {
                 case .tug: ("Tug-of-war", "Bring the loose end to your dog. Hold the end just above \(app.pet.objectPronoun) for a jump. Give the rope a firm pull to win it back.")
                 case .walk: ("On a walk", "Move your cursor to hold the leash. Lead \(app.pet.name) to the grass and pause to let \(app.pet.objectPronoun) sniff. Click any little mess to clean up; End walk finishes the current stop.")
                 case .bone: ("Chew time", "\(app.pet.name) is enjoying a bone.")
+                case .toy: ("Toy time", "\(app.pet.name) is playing on \(app.pet.possessivePronoun) own.")
                 }
                 section(title)
                 Text(instructions).fixedSize(horizontal: false, vertical: true)
@@ -587,6 +589,38 @@ struct CarePanel: View {
         .disabled(!app.canPlaySolo && app.soloPlay == nil)
         .onChange(of: app.canPlaySolo) { if !$0 { app.clearFetchAim() } }
         .onDisappear { app.clearFetchAim() }
+    }
+
+    private var toys: some View {
+        card {
+            HStack {
+                section("Toys")
+                Spacer()
+                Menu {
+                    ForEach(DogToy.allCases) { toy in
+                        Button { app.giveToy(toy) } label: { Label(toy.label, systemImage: toy.icon) }
+                    }
+                } label: {
+                    Label("Give a toy", systemImage: "gift")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .disabled(!app.canPlaySolo || app.aimingFetch)
+            }
+            let favorite = app.pet.favoriteToy
+            Label("\(app.pet.name)’s favorite is the \(favorite.label.lowercased()).", systemImage: "heart.fill")
+                .foregroundStyle(forest)
+                .fixedSize(horizontal: false, vertical: true)
+            if let toy = app.deskToy {
+                HStack {
+                    Label(toy.label, systemImage: toy.icon)
+                    Spacer()
+                    button("Put away", icon: nil) { app.putToyAway() }
+                        .accessibilityLabel("Put away \(toy.label.lowercased())")
+                }
+            }
+        }
+        .font(.system(size: 11))
     }
 
     private var friends: some View {
