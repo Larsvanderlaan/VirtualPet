@@ -310,6 +310,15 @@ struct CarePanel: View {
             ForEach(app.roster.otherDogs) { dog in
                 Button("\(dog.pet.name) · \(dog.pet.breed.name)") { app.switchDog(to: dog.id) }
             }
+            if !app.localPlaymates.isEmpty {
+                Menu("Playdate with…") {
+                    ForEach(app.localPlaymates) { dog in
+                        Button("\(dog.pet.name) · \(dog.pet.breed.name)") {
+                            if app.startLocalPlaydate(with: dog.id) { open(.play) }
+                        }
+                    }
+                }
+            }
             Divider()
             Button("Adopt a Dog…") {
                 closePanel()
@@ -331,7 +340,11 @@ struct CarePanel: View {
 
     private var play: some View {
         Group {
-            soloPlay
+            if let visit = app.localPlaydate {
+                localPlaydateCard(visit)
+            } else {
+                soloPlay
+            }
             card {
                 DisclosureGroup(isExpanded: $tricksExpanded) {
                     VStack(alignment: .leading, spacing: 9) {
@@ -606,7 +619,7 @@ struct CarePanel: View {
                                 button("Decline", icon: nil) { Task { await app.decline(visit) } }
                             }
                         }
-                        .disabled(app.busy || app.playing != nil || app.liveVisit != nil)
+                        .disabled(app.busy || app.isInVisit)
                     }
                 }
             }
@@ -929,7 +942,7 @@ struct CarePanel: View {
                     button("Join live", icon: "tennisball", primary: true) {
                         Task { await app.joinPlaydate(visit) }
                     }
-                    .disabled(app.busy || app.playing != nil || app.liveVisit != nil)
+                    .disabled(app.busy || app.isInVisit)
                 } else {
                     Text(visit.status == "pending" ? "Waiting" : "Visiting")
                         .font(.system(size: 10, weight: .medium)).foregroundStyle(forest)
@@ -964,6 +977,36 @@ struct CarePanel: View {
         }
     }
 
+    private var visitActivityPicker: some View {
+        HStack(spacing: 8) {
+            Picker("Activity", selection: Binding<VisitActivity?>(get: { app.selectedActivity }, set: {
+                if let activity = $0 { app.choose(activity) }
+            })) {
+                Text("Choose an activity").tag(nil as VisitActivity?)
+                ForEach(app.availableVisitActivities) { activity in
+                    Text(activity.label).tag(Optional(activity))
+                }
+            }
+            .labelsHidden()
+            .accessibilityLabel("Visit activity")
+            if let activity = app.selectedActivity, activity != .fetch || app.liveVisit == nil {
+                button("Again", icon: "arrow.clockwise") { app.choose(activity) }
+                    .accessibilityLabel("Repeat visit activity")
+            }
+        }
+    }
+
+    private func localPlaydateCard(_ visit: LocalPlaydate) -> some View {
+        card {
+            section("Playdate with \(visit.guest.pet.name)")
+            Text(visit.message)
+                .font(.system(size: 11))
+                .fixedSize(horizontal: false, vertical: true)
+            visitActivityPicker
+            button("End playdate", icon: "stop.circle") { app.finishLocalPlaydate() }
+        }
+    }
+
     private func visitCard(_ visit: Visit) -> some View {
         card {
             section("Visiting with \(visit.senderName)")
@@ -972,23 +1015,8 @@ struct CarePanel: View {
             if let trick = visit.showcase {
                 button("Watch \(trick.label.lowercased())", icon: "sparkles") { app.showTrick() }
             }
-            HStack(spacing: 8) {
-                Picker("Activity", selection: Binding<VisitActivity?>(get: { app.selectedActivity }, set: {
-                    if let activity = $0 { app.choose(activity) }
-                })) {
-                    Text("Choose an activity").tag(nil as VisitActivity?)
-                    ForEach(app.availableVisitActivities) { activity in
-                        Text(activity.label).tag(Optional(activity))
-                    }
-                }
-                .labelsHidden()
-                .accessibilityLabel("Visit activity")
-                if let activity = app.selectedActivity, activity != .fetch || app.liveVisit == nil {
-                    button("Again", icon: "arrow.clockwise") { app.choose(activity) }
-                        .accessibilityLabel("Repeat visit activity")
-                }
-            }
-            .disabled(app.busy)
+            visitActivityPicker
+                .disabled(app.busy)
             if app.liveVisit?.id == visit.id {
                 liveControls
             } else if app.offersLive {

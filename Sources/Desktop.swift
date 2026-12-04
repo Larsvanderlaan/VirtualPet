@@ -719,8 +719,10 @@ final class Desktop {
                                 homeBreed: pet.appearance, bond: visitCompanion.bond)
     }
 
-    func greet(_ visitor: Playmate, id: String, bond: Int, favorite: Activity? = nil, routine: VisitActivity? = nil) {
-        guard let screen, activeVisit != id, visitor.breed != Breed.cat.rawValue else { return }
+    @discardableResult
+    func greet(_ visitor: Playmate, id: String, bond: Int, favorite: Activity? = nil, routine: VisitActivity? = nil,
+               wardrobe: DogWardrobe = DogWardrobe()) -> Bool {
+        guard let screen, activeVisit != id, visitor.breed != Breed.cat.rawValue else { return false }
         sendCourierHome()
         stopVisitScene()
         clearVisitBall()
@@ -750,6 +752,7 @@ final class Desktop {
         guest.canvas.breed = visitor.breed.flatMap(Breed.init(rawValue:)) ?? .mixed
         guest.canvas.dogLook = visitor.dogLook ?? .classic
         guest.canvas.stage = visitor.stage
+        guest.canvas.wardrobe = wardrobe
         guest.canvas.bedDecoration = BedDecoration(color: pet.bedroom.color == .lilac ? .sage : .lilac)
         guest.say(visitor.name, for: 6, now: now)
         let familiar: Pose
@@ -772,6 +775,7 @@ final class Desktop {
             step()
             guest.window.orderFrontRegardless()
         }
+        return true
     }
 
     func cancelVisitRoutine() {
@@ -952,7 +956,7 @@ final class Desktop {
         guest?.act(.idle, for: 0, now: now)
     }
 
-    func sendHome(_ sticker: Sticker) {
+    func sendHome(_ sticker: Sticker? = nil) {
         cancelVisitRoutine()
         ball.clear()
         tosses.removeAll()
@@ -966,7 +970,7 @@ final class Desktop {
             return
         }
         let frame = screen.visibleFrame
-        guest.say(sticker.icon, for: 2.4, now: now)
+        if let sticker { guest.say(sticker.icon, for: 2.4, now: now) }
         guest.move(to: guest.x <= frame.midX ? frame.minX - 75 : frame.maxX + 75, speed: 230)
         departing = true
     }

@@ -24,11 +24,12 @@ OVERLAY
     overlay=(-vfsoverlay "$build/toolchain.json" -Xcc -ivfsoverlay -Xcc "$build/toolchain.json")
 fi
 
+sources=()
+for source in "$project"/Sources/*.swift; do
+    [[ "${source##*/}" == App.swift ]] || sources+=("$source")
+done
+
 xcrun swiftc -j 2 -swift-version 5 -target "$(uname -m)-apple-macos13.0" \
     ${overlay[@]+"${overlay[@]}"} -module-cache-path "$build/modules" \
-    "$project/Sources/Pet.swift" "$project/Sources/DogTemperament.swift" \
-    "$project/Sources/Backup.swift" "$project/Sources/AutomaticBackups.swift" \
-    "$project/Sources/Social.swift" "$project/Sources/PetDecor.swift" \
-    "$project/Sources/VisitActivity.swift" "$project/Sources/PuppySetup.swift" \
-    "$project/tests/AutomaticBackupsTests.swift" -o "$build/check-backups"
+    "${sources[@]}" "$project/tests/AutomaticBackupsTests.swift" -o "$build/check-backups"
 "$build/check-backups"
