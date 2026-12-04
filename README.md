@@ -31,7 +31,7 @@ The prebuilt app is ad hoc signed. If macOS blocks it, confirm that it came from
 3. If your Mac asks you to install Apple's free Command Line Tools, let the installation finish, then repeat step 2.
 4. When Finder reveals **Pawalong.app**, open it and click the paw in the menu bar.
 
-The installer puts Pawalong in your personal Applications folder (`~/Applications`).
+A fresh install uses the main Applications folder (`/Applications`) when you have write access. Otherwise, it uses your personal Applications folder (`~/Applications`). Updates use the location of your existing app when it is accessible.
 
 ### Verify your source download
 

@@ -11,6 +11,45 @@ launcher, count = re.subn(
     launcher, count=1,
 )
 assert count == 1, "Could not supply the fixture download and destination"
+chooser = root / "destination-check.applescript"
+chooser.write_text(launcher.replace(
+    "my startInstaller(item 1 of arguments, item 2 of arguments)",
+    "return my preferredApplicationsFolder(item 1 of arguments, item 2 of arguments)",
+    1,
+), encoding="utf-8")
+shell = Path("install-virtualpet.sh").read_text()
+shell_chooser = re.search(r"(?ms)^default_destination\(\) \{\n.*?^\}\n", shell)
+assert shell_chooser, "Could not find the command-line installer destination selector"
+
+shared, personal = root / "Shared Applications", root / "Personal Applications"
+shared.mkdir()
+
+def check_destination(expected):
+    commands = [
+        ["/usr/bin/osascript", str(chooser), str(shared), str(personal)],
+        ["/bin/bash", "-c", shell_chooser.group() + '\ndefault_destination "$1" "$2"',
+         "destination-check", str(shared), str(personal)],
+    ]
+    for command in commands:
+        result = subprocess.check_output(command, text=True, timeout=5).strip()
+        assert result == str(expected), f"Selected {result}, expected {expected}"
+
+check_destination(shared)
+legacy_app = personal / "VirtualPet.app"
+legacy_app.mkdir(parents=True)
+check_destination(personal)
+shared_app = shared / "Pawalong.app"
+shared_app.mkdir()
+check_destination(shared)
+shared_app.rmdir()
+legacy_app.rmdir()
+personal.rmdir()
+shared.chmod(0o555)
+try:
+    check_destination(personal)
+finally:
+    shared.chmod(0o755)
+
 launcher = launcher.replace(
     ' </dev/null >/dev/null 2>&1 &"',
     ' </dev/null >" & quoted form of (destinationFolder & "/worker.log") & " 2>&1 &"',
