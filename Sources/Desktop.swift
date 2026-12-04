@@ -1142,9 +1142,8 @@ final class Desktop {
         if round.gripping || round.stance.lift > 0 { playEffort += delta }
         canvas.facing = round.facing
         let moving = abs(round.velocity) > (home.pose == .run ? 12 : 20)
-        let stepping = !reduced && round.stance.lift == 0 && (round.gripping || (round.bracing && moving))
+        let stepping = !reduced && round.stance.jumpPhase == nil && (round.gripping || (round.bracing && moving))
         home.tugStep(to: round.x, moving: stepping)
-        if !reduced, let step = round.airborneStep { canvas.tugStep = step }
         canvas.tugStance = round.stance
         canvas.tugResting = round.resting
         let pose: Pose = round.bracing ? .tug : moving ? .run : .idle

@@ -45,6 +45,12 @@ final class DogSprites {
         return cache
     }()
 
+    private static let tugJumpFrames: NSCache<NSString, CGImage> = {
+        let cache = NSCache<NSString, CGImage>()
+        cache.totalCostLimit = 8 * 1024 * 1024
+        return cache
+    }()
+
     private static let expressiveFrames: NSCache<NSString, CGImage> = {
         let cache = NSCache<NSString, CGImage>()
         cache.totalCostLimit = 16 * 1024 * 1024
@@ -391,6 +397,19 @@ final class DogSprites {
         guard let original = atlas.cropping(to: cell) else { return nil }
         let image = styled(original, frame: .idle)
         walkFrames.setObject(image, forKey: key)
+        return image
+    }
+
+    func tugJumpArt(phase: CGFloat, rearPaw: CGPoint, muzzle: CGPoint) -> CGImage {
+        let steps: CGFloat = 48
+        let index = Int((phase * steps).rounded())
+        let bow = self[.bow]
+        guard index > 0, index < Int(steps) else { return bow }
+        let key = "\(name):\(index)" as NSString
+        if let cached = Self.tugJumpFrames.object(forKey: key) { return cached }
+        let jump = TugJump(phase: CGFloat(index) / steps)
+        guard let image = jump.sprite(bow: bow, gait: gait, rearPaw: rearPaw, muzzle: muzzle) else { return bow }
+        Self.tugJumpFrames.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
         return image
     }
 

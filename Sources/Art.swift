@@ -260,14 +260,19 @@ struct PuppyArt {
 
     static func tugDog(breed: Breed, stage: Int, in rect: CGRect) -> TugRound.Dog {
         let scale = min(rect.width / 120, rect.height / 98)
+        let mouth = bowMouth(breed: breed, stage: stage)
+        let spriteScale = CGSize(width: spriteGrowth(for: breed, stage: stage) * scale,
+                                 height: spriteHeightGrowth(for: breed, stage: stage) * scale)
         let jump: CGFloat
         switch breed {
         case .dachshund, .corgi, .pug, .mastiff: jump = 29
         case .italianGreyhound, .boxer, .australianShepherd: jump = 43
         default: jump = 36
         }
-        return TugRound.Dog(muzzle: tugMuzzle(breed: breed, stage: stage, in: rect),
-                           pawLine: TugStance.pawLine * scale, jumpHeight: jump * scale * (stage <= 0 ? 0.90 : 1))
+        return TugRound.Dog(spriteMuzzle: CGPoint(x: mouth.x / 2 - 48, y: 96 - mouth.y / 2),
+                           rearPaw: TugJump.rearPaw(for: breed, stage: stage),
+                           spriteScale: spriteScale, artScale: scale,
+                           jumpHeight: jump * scale * (stage <= 0 ? 0.90 : 1))
     }
 
     static func spriteGrowth(for breed: Breed, stage: Int) -> CGFloat {
@@ -364,7 +369,8 @@ struct PuppyArt {
         // Each 192-pixel cell is anchored on the paw line at row 178.
         c.translateBy(x: 0, y: TugStance.pawLine)
         c.scaleBy(x: 1, y: -1)
-        if let tugStance { c.concatenate(tugStance.transform(keepingPawsAt: TugStance.pawLine)) }
+        let rearPaw = tugStance.map { _ in TugJump.rearPaw(for: breed, stage: stage) }
+        if let tugStance, let rearPaw { c.concatenate(tugStance.transform(rearPaw: rearPaw)) }
         c.interpolationQuality = .high
         let chasingArt = chase.map { _ in sprites.tailChaseArt(at: phase) }
         func drawSprite(_ frame: DogSprites.Frame, art: DogSprites.SleepArt?, opacity: CGFloat, mirrored: Bool = false) {
@@ -376,7 +382,10 @@ struct PuppyArt {
                 c.beginTransparencyLayer(auxiliaryInfo: nil)
             }
             let tugArt: CGImage?
-            if pose == .tug, time != 1, let tugStep {
+            if time != 1, let jumpPhase = tugStance?.jumpPhase, let rearPaw {
+                let muzzle = bowMouth(breed: breed, stage: stage)
+                tugArt = sprites.tugJumpArt(phase: jumpPhase, rearPaw: rearPaw, muzzle: muzzle)
+            } else if pose == .tug, time != 1, let tugStep {
                 let muzzle = bowMouth(breed: breed, stage: stage)
                 tugArt = sprites.tugArt(frame, cycle: tugStep, fixedHeadFrom: muzzle.x - 15)
             } else { tugArt = nil }
@@ -409,7 +418,7 @@ struct PuppyArt {
                 c.translateBy(x: -48, y: 96)
                 c.scaleBy(x: 0.5, y: -0.5)
                 let movingClothes = chase != nil || pose == .walk || running || pose == .play || drink != nil
-                    || breed == .dachshund || breed.largeDogGait != nil
+                    || tugStance?.jumpPhase != nil || breed == .dachshund || breed.largeDogGait != nil
                 let clothingFrame: DogSprites.Frame = (drink?.lowering ?? 1) < 0.4 ? .idle : frame
                 DogClothes.draw(wardrobe, for: sprites, breed: breed, stage: stage, frame: clothingFrame, sleepArt: art,
                                 motionArt: movingClothes ? tuck ?? motionArt : nil, in: c)
