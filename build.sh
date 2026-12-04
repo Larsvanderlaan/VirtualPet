@@ -60,7 +60,7 @@ if len(public_key) != 32:
 PY
     /usr/bin/plutil -insert SUFeedURL -string "$feed" "$plist"
     /usr/bin/plutil -insert SUPublicEDKey -string "$key" "$plist"
-    /usr/bin/plutil -insert SUEnableAutomaticChecks -bool YES "$plist"
+    /usr/bin/plutil -insert SUEnableAutomaticChecks -bool NO "$plist"
     /usr/bin/plutil -insert SUAutomaticallyUpdate -bool NO "$plist"
     /usr/bin/plutil -insert SUVerifyUpdateBeforeExtraction -bool YES "$plist"
     /usr/bin/plutil -insert SURequireSignedFeed -bool YES "$plist"
@@ -131,19 +131,19 @@ fi
 
 if [[ -n "$developer_id" ]]; then
     signing=(--force --sign "$developer_id" --timestamp --options runtime)
-    if [[ -n "$sparkle" ]]; then
-        framework="$app/Contents/Frameworks/Sparkle.framework"
-        version="$framework/Versions/Current"
-        /usr/bin/codesign "${signing[@]}" "$version/XPCServices/Installer.xpc"
-        /usr/bin/codesign "${signing[@]}" --preserve-metadata=entitlements "$version/XPCServices/Downloader.xpc"
-        /usr/bin/codesign "${signing[@]}" "$version/Autoupdate"
-        /usr/bin/codesign "${signing[@]}" "$version/Updater.app"
-        /usr/bin/codesign "${signing[@]}" "$framework"
-    fi
-    /usr/bin/codesign "${signing[@]}" "$app"
 else
-    /usr/bin/codesign --force --sign - "$app"
+    signing=(--force --sign -)
 fi
+if [[ -n "$sparkle" ]]; then
+    framework="$app/Contents/Frameworks/Sparkle.framework"
+    version="$framework/Versions/Current"
+    /usr/bin/codesign "${signing[@]}" "$version/XPCServices/Installer.xpc"
+    /usr/bin/codesign "${signing[@]}" --preserve-metadata=entitlements "$version/XPCServices/Downloader.xpc"
+    /usr/bin/codesign "${signing[@]}" "$version/Autoupdate"
+    /usr/bin/codesign "${signing[@]}" "$version/Updater.app"
+    /usr/bin/codesign "${signing[@]}" "$framework"
+fi
+/usr/bin/codesign "${signing[@]}" "$app"
 /usr/bin/codesign --verify --deep --strict "$app"
 mkdir -p "$(dirname "$destination")"
 /usr/bin/ditto "$app" "$destination"

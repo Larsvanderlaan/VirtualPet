@@ -7,6 +7,7 @@ on:
       - 'Resources/Brand/**'
       - build.sh
       - Info.plist
+      - scripts/verify-update-feed.swift
       - .github/workflows/macos-download.yml
   push:
     branches: [main]
@@ -60,10 +61,34 @@ jobs:
     name: Build and verify the drag-to-Applications ZIP
     runs-on: macos-15
     timeout-minutes: 20
+    env:
+      VIRTUALPET_UPDATE_PUBLIC_KEY: ${{ vars.PAWALONG_UPDATE_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Fetch Sparkle for builds with in-app updates
+        if: env.VIRTUALPET_UPDATE_PUBLIC_KEY != ''
+        shell: bash
+        run: |
+          sparkle_version=2.10.1
+          archive="Sparkle-$sparkle_version.tar.xz"
+          sparkle="$RUNNER_TEMP/sparkle"
+          mkdir "$sparkle"
+          cd "$sparkle"
+          curl_options=(--fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120)
+          digest=$(/usr/bin/curl "${curl_options[@]}" \
+            "https://api.github.com/repos/sparkle-project/Sparkle/releases/tags/$sparkle_version" \
+            | jq -er --arg name "$archive" '.assets[] | select(.name == $name) | .digest | ltrimstr("sha256:")')
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          /usr/bin/curl "${curl_options[@]}" --output "$archive" \
+            "https://github.com/sparkle-project/Sparkle/releases/download/$sparkle_version/$archive"
+          printf '%s  %s\n' "$digest" "$archive" | /usr/bin/shasum -a 256 -c
+          /usr/bin/tar -xf "$archive"
+          test -d Sparkle.framework
+          test -x bin/generate_appcast
+          printf 'VIRTUALPET_SPARKLE_DIR=%s\nVIRTUALPET_UPDATE_FEED=%s\n' \
+            "$sparkle" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml" >> "$GITHUB_ENV"
       - name: Package and verify the universal app
         shell: bash
         run: |
@@ -86,12 +111,40 @@ jobs:
           icon="$(/usr/bin/plutil -extract CFBundleIconFile raw "$plist")"
           /usr/bin/sips -g pixelWidth "$unpacked/Contents/Resources/$icon.icns"
           /usr/bin/plutil -extract CFBundleShortVersionString raw "$unpacked/Contents/Info.plist" > "$dist/version.txt"
+          if [[ -n "$VIRTUALPET_UPDATE_PUBLIC_KEY" ]]; then
+            test "$(/usr/bin/plutil -extract SUPublicEDKey raw "$plist")" = "$VIRTUALPET_UPDATE_PUBLIC_KEY"
+            test "$(/usr/bin/plutil -extract SUFeedURL raw "$plist")" = "$VIRTUALPET_UPDATE_FEED"
+            test "$(/usr/bin/plutil -extract SURequireSignedFeed raw "$plist")" = true
+            xcrun otool -L "$executable" | grep -F '@rpath/Sparkle.framework/'
+          fi
           cd "$dist"
           /usr/bin/shasum -a 256 Pawalong-macOS.zip > Pawalong-macOS.zip.sha256
+      - name: Sign and verify the update feed
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && env.VIRTUALPET_UPDATE_PUBLIC_KEY != ''
+        shell: bash
+        env:
+          PAWALONG_UPDATE_SIGNING_KEY: ${{ secrets.PAWALONG_UPDATE_SIGNING_KEY }}
+        run: |
+          : "${PAWALONG_UPDATE_SIGNING_KEY:?Set the Pawalong release signing key in GitHub Actions secrets.}"
+          dist="$RUNNER_TEMP/pawalong-download"
+          version="$(cat "$dist/version.txt")"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          download="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$version/"
+          signing_key="$PAWALONG_UPDATE_SIGNING_KEY"
+          unset PAWALONG_UPDATE_SIGNING_KEY
+          printf '%s\n' "$signing_key" | "$VIRTUALPET_SPARKLE_DIR/bin/generate_appcast" \
+            --ed-key-file - --maximum-deltas 0 --download-url-prefix "$download" "$dist"
+          unset signing_key
+          xcrun swift scripts/verify-update-feed.swift "$dist/appcast.xml" "$dist/Pawalong-macOS.zip" \
+            "${download}Pawalong-macOS.zip" "$VIRTUALPET_UPDATE_PUBLIC_KEY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: Pawalong-macOS-download
-          path: ${{ runner.temp }}/pawalong-download/
+          path: |
+            ${{ runner.temp }}/pawalong-download/Pawalong-macOS.zip
+            ${{ runner.temp }}/pawalong-download/Pawalong-macOS.zip.sha256
+            ${{ runner.temp }}/pawalong-download/version.txt
+            ${{ runner.temp }}/pawalong-download/appcast.xml
           if-no-files-found: error
           compression-level: 0
 
@@ -117,11 +170,20 @@ jobs:
           version="$(cat version.txt)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag="v$version-preview.1"
+          assets=(Pawalong-macOS.zip Pawalong-macOS.zip.sha256)
+          release_options=(--prerelease --latest=false)
+          notes="Unzip Pawalong-macOS.zip and move Pawalong.app to Applications. If upgrading, quit the old app first, then remove VirtualPet.app after installing Pawalong if it is still present. Saved dogs carry over. This universal app supports macOS 13 or later. Command Line Tools are unnecessary. The app is ad hoc signed and is not Apple-notarized."
+          if [[ -f appcast.xml ]]; then
+            tag="v$version"
+            assets+=(appcast.xml)
+            release_options=()
+            notes+=$'\n\nFor future updates, choose Check for Updates from the paw menu settings.'
+          fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             printf 'Release %s already exists.\n' "$tag"
             exit 0
           fi
-          gh release create "$tag" Pawalong-macOS.zip Pawalong-macOS.zip.sha256 \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+          gh release create "$tag" "${assets[@]}" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${release_options[@]}" \
             --title "Pawalong $version macOS download" \
-            --notes "Unzip Pawalong-macOS.zip and move Pawalong.app to Applications. If upgrading, quit the old app first, then remove VirtualPet.app after installing Pawalong. Saved dogs carry over. This universal app supports macOS 13 or later. Command Line Tools are unnecessary. The app is ad hoc signed and is not Apple-notarized."
+            --notes "$notes"
