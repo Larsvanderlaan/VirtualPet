@@ -68,8 +68,8 @@ struct DogTailChase {
         offset = CGPoint(x: sin(angle) * radius, y: (1 - yaw) * -radius * 0.16)
     }
 
-    var width: CGFloat { sqrt(0.20 + 0.80 * yaw * yaw) }
-    var nearSide: CGFloat { CGFloat(Self.ease(Double((yaw + 0.25) / 0.50))) }
+    var width: CGFloat { sqrt(0.075 + 0.925 * yaw * yaw) }
+    var nearSide: CGFloat { CGFloat(Self.ease(Double((yaw + 0.15) / 0.30))) }
 
     private static func ease(_ value: Double) -> Double {
         let t = max(0, min(1, value))
@@ -97,11 +97,12 @@ extension DogTailChase {
         guard let source = bitmap(), let output = bitmap(),
               let pixels = source.data?.assumingMemoryBound(to: UInt8.self),
               let result = output.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
-        if let walking, stepping > 0 {
-            source.setAlpha(1 - stepping)
+        let walkBlend = CGFloat(Self.ease(Double((stepping - 0.45) / 0.55)))
+        if let walking, walkBlend > 0 {
+            source.setAlpha(1 - walkBlend)
             source.draw(standing, in: rect)
             source.setBlendMode(.plusLighter)
-            source.setAlpha(stepping)
+            source.setAlpha(walkBlend)
             source.draw(walking, in: rect)
         } else {
             source.draw(standing, in: rect)
@@ -110,13 +111,16 @@ extension DogTailChase {
         let chest = min(Double(size - 24), Double(muzzle.y) + 29)
         let shoulder = Double(muzzle.x) - 57
         let reach = Double(curl)
+        // At the narrowest angle the muzzle tucks in toward the shoulder.
+        let inward = Self.ease(Double(1 - abs(yaw) / 0.55))
+        let sweep = 25 + 10 * inward
         let shoulders = (0..<size).map { Self.ease((Double($0) - shoulder) / 39) }
         result.update(from: pixels, count: size * size * 4)
         for y in 0..<Int(chest.rounded(.up)) {
             let head = Self.ease((chest - Double(y)) / 37) * reach
             for x in 0..<size where shoulders[x] > 0 {
                 let bend = head * shoulders[x]
-                let srcX = Double(x) + 25 * bend
+                let srcX = Double(x) + sweep * bend
                 let srcY = Double(y) - (5 + 0.12 * max(0, Double(x) - shoulder)) * bend
                 let out = (y * size + x) * 4
                 guard srcX >= 0, srcY >= 0, srcX < Double(size - 1), srcY < Double(size - 1) else {
