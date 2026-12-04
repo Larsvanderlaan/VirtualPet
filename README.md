@@ -4,7 +4,7 @@
 
 Raise a dog on your Mac desktop. Feed them, play together, pick out a bed, and send them to visit friends.
 
-[Install](#install-on-your-mac) · [Update](#update-pawalong) · [Add friends](#add-friends)
+[Install](#install-on-your-mac) · [Update](#update-pawalong) · [iPhone](#play-on-iphone) · [Add friends](#add-friends)
 
 ## Install on your Mac
 
@@ -56,6 +56,16 @@ After verification passes, unzip `VirtualPet-source.zip` and run `bash install-v
 - **If you used Terminal**, quit the app from the paw menu, grab a fresh [source ZIP](https://github.com/Larsvanderlaan/VirtualPet/archive/refs/heads/main.zip), and follow the Terminal installation steps again.
 
 Updating keeps all your dogs, progress, and friends. The installer upgrades VirtualPet to Pawalong; your save stays in `~/Library/Application Support/VirtualPet`. The app also keeps a private local snapshot before a new build or day first changes an existing save.
+
+## Play on iPhone
+
+Open the Pawalong link from your host in Safari, then choose **Share → Add to Home Screen**. If you see **Open as Web App**, turn it on. Open the new Home Screen icon before adopting or linking a dog so your save is stored in the installed app.
+
+To bring over your Mac dogs, open **Settings → iPhone Sync → Enable Sync…** in the Mac app and enter the same address. When the first upload finishes, choose **Copy Device Link Code…** and paste it into **Link this iPhone** in the iPhone app’s settings. Save the recovery code somewhere private so you can reconnect if you lose access to both devices. The Mac app backs up your save before syncing starts. Each device can choose which dog to show.
+
+For a widget, choose **Set up widget** in the iPhone app’s settings and follow **Widget instructions**. You can add it just to your Lock Screen, or put a widget on your Home Screen too. The free Scriptable app shows the dog you choose and refreshes its pose on iOS’s schedule.
+
+The iPhone app supports petting, feeding, fetch, and bedtime. In-app play works offline after the app has loaded. Care changes sync when the apps reconnect. [Host the iPhone app and sync service](docs/iphone.md).
 
 ## Add friends
 

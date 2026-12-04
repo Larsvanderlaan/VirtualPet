@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f8f1e7">
+  <meta name="description" content="Raise your Pawalong dog on your phone. Play, care for your dog, and keep your progress in sync with your Mac.">
+  <title>Pawalong</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/icon-192.png">
+  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="topline">
+      <a class="wordmark" href="/" aria-label="Pawalong home"><img src="/assets/icon-192.png" alt="">Pawalong</a>
+      <button class="icon-button settings-button" id="open-settings" type="button" aria-label="Settings">Settings</button>
+    </header>
+    <main>
+      <div class="view-heading">
+        <div>
+          <p class="dog-description" id="dog-description">Your little companion</p>
+          <h1 id="dog-name">A dog of<br>your own.</h1>
+        </div>
+        <div class="state-label" id="mood" hidden></div>
+      </div>
+
+      <section class="room" id="room" aria-label="Dog playroom">
+        <div class="panelling"></div>
+        <div class="window"><span></span><span></span><span></span><span></span></div>
+        <div class="baseboard"></div>
+        <div class="floor"></div>
+        <div class="rug"></div>
+        <img class="bed" id="bed" src="/assets/beds/donut.png" alt="" hidden>
+        <div class="play-area" id="play-area">
+          <canvas id="dog-canvas" role="img" aria-label="Yorkie preview" width="720" height="512"></canvas>
+          <button class="dog-target" type="button" id="dog-target" aria-label="Pet your dog" hidden></button>
+          <div class="ball" id="ball" hidden></div>
+          <div class="bowl" id="bowl" hidden></div>
+          <div class="heart" id="heart" aria-hidden="true" hidden>♥</div>
+        </div>
+        <div class="room-caption" id="room-caption" role="status" aria-live="polite">Adopt a dog or bring yours over from your Mac.</div>
+      </section>
+
+      <section id="welcome" class="care welcome" aria-label="Get started">
+        <button class="primary" id="open-first-adoption" type="button">Adopt a dog</button>
+        <button class="secondary" id="link-first" type="button">Link my Mac dog</button>
+      </section>
+      <section id="controls" class="care" aria-label="Care for your dog" hidden>
+        <div class="actions">
+          <button type="button" class="control" id="pet"><span aria-hidden="true">♡</span>Pet</button>
+          <button type="button" class="control" id="feed"><span aria-hidden="true">⌒</span>Feed</button>
+          <button type="button" class="control" id="fetch"><span aria-hidden="true">◉</span>Fetch</button>
+          <button type="button" class="control" id="sleep"><span aria-hidden="true">☾</span><span id="sleep-label">Bedtime</span></button>
+        </div>
+        <div class="roster-label">
+          <label for="dog-picker">My dogs</label>
+          <button class="text-button" id="open-adoption" type="button">+ Adopt</button>
+        </div>
+        <select id="dog-picker" aria-describedby="sync-status"></select>
+      </section>
+      <p class="sync-status" id="sync-status" role="status" aria-live="polite">Saved on this device.</p>
+      <details id="dog-history" class="history" hidden>
+        <summary>Playdate history</summary>
+        <ul id="history-list"></ul>
+      </details>
+    </main>
+  </div>
+
+  <dialog id="adopt-dialog" aria-labelledby="adopt-title">
+    <form id="adopt-form" class="dialog-body">
+      <div class="dialog-heading">
+        <h2 id="adopt-title">Adopt a dog</h2>
+        <button type="button" class="icon-button dialog-close" data-close="adopt-dialog" aria-label="Close adoption">×</button>
+      </div>
+      <label>Breed <select id="breed" name="breed" required></select></label>
+      <canvas id="adopt-preview" role="img" aria-label="Breed preview" width="240" height="155"></canvas>
+      <label>Name <input id="adopt-name" name="name" required maxlength="28" autocomplete="off"></label>
+      <label>Gender <select id="gender" name="gender">
+        <option value="girl">Girl</option><option value="boy">Boy</option>
+      </select></label>
+      <button class="primary" type="submit">Adopt</button>
+    </form>
+  </dialog>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <div class="dialog-body">
+      <div class="dialog-heading">
+        <h2 id="settings-title">Settings</h2>
+        <button type="button" class="icon-button dialog-close" data-close="settings-dialog" aria-label="Close settings">×</button>
+      </div>
+      <section class="setting" id="account">
+        <h3>Mac and iPhone sync</h3>
+        <div id="not-linked">
+          <p>On your Mac, open Pawalong’s sync settings and generate a link code.</p>
+          <form id="link-form">
+            <label>Link code <input id="link-code" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <button class="primary" type="submit">Link this iPhone</button>
+          </form>
+          <button type="button" class="secondary" id="new-account">Create a sync account</button>
+          <button type="button" class="secondary" id="keep-local" hidden>Keep dogs on this iPhone</button>
+          <details>
+            <summary>Use a recovery code</summary>
+            <form id="recovery-form">
+              <label>Recovery code <input id="recovery-code" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+              <button class="secondary" type="submit">Recover account</button>
+            </form>
+          </details>
+        </div>
+        <div id="linked" hidden>
+          <div class="setting-buttons">
+            <button class="secondary" type="button" id="link-other">Link another device</button>
+            <button class="secondary" type="button" id="sync-now">Sync now</button>
+            <button class="text-button" type="button" id="sign-out">Sign out</button>
+            <button class="text-button destructive" type="button" id="delete-account">Delete sync account</button>
+          </div>
+        </div>
+        <div id="account-secret" class="copy-field" hidden>
+          <label id="secret-label" for="secret-value">Link code</label>
+          <textarea id="secret-value" readonly rows="2" spellcheck="false"></textarea>
+          <button class="secondary" type="button" id="copy-secret">Copy code</button>
+        </div>
+        <p class="feedback" id="account-feedback" role="status" aria-live="polite"></p>
+      </section>
+      <section class="setting" id="widget-settings" hidden>
+        <h3>Home and Lock Screen widget</h3>
+        <p>Set up a read-only widget for the dog you’ve selected. <a href="/widget/" target="_blank" rel="noopener">Widget instructions</a></p>
+        <div class="setting-buttons">
+          <button type="button" id="widget-create" class="secondary">Set up widget</button>
+          <button type="button" id="widget-revoke" class="text-button" hidden>Revoke code</button>
+        </div>
+        <div id="widget-secret" class="copy-field" hidden>
+          <label for="widget-value">Scriptable setup code</label>
+          <textarea id="widget-value" readonly rows="3" spellcheck="false"></textarea>
+          <button type="button" class="secondary" id="widget-copy">Copy setup code</button>
+        </div>
+        <p class="feedback" id="widget-feedback" role="status" aria-live="polite"></p>
+      </section>
+      <section class="setting" id="install-setting">
+        <h3>Install on iPhone</h3>
+        <p>In Safari, tap Share, then Add to Home Screen. Open Pawalong from its new icon to keep playing.</p>
+      </section>
+    </div>
+  </dialog>
+  <noscript>Turn on JavaScript to run Pawalong.</noscript>
+</body>
+</html>

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fff5e5">
+  <title>Set up the Pawalong widget</title>
+  <link rel="stylesheet" href="/widget/widget.css">
+  <script src="/widget/setup.js" defer></script>
+</head>
+<body>
+  <main>
+    <a class="back" href="/">‹ Pawalong</a>
+    <h1>Put your dog on your screen</h1>
+    <p>The free Scriptable app can show your synced dog on your Home Screen or Lock Screen.</p>
+    <ol>
+      <li>Get <a href="https://apps.apple.com/app/scriptable/id1405459188">Scriptable from the App Store</a>.</li>
+      <li>
+        Copy the script, then go to Scriptable and tap <strong>+</strong>. Paste it into the editor, name the
+        script <strong>Pawalong</strong>, and save it.
+        <div class="copy">
+          <button type="button" id="copy-script" hidden>Copy widget script</button>
+          <a href="/virtualpet-widget.js">View script</a>
+        </div>
+        <p id="copy-status" role="status"></p>
+      </li>
+      <li>Open Pawalong from its Home Screen app icon. Choose your dog, open <strong>Settings → Set up widget</strong>, and tap <strong>Copy setup code</strong>.</li>
+      <li>Run the Pawalong script in Scriptable and paste the code when asked.</li>
+      <li>
+        Add a <strong>Scriptable</strong> widget.
+        <ul>
+          <li><strong>Home Screen</strong> — Touch and hold the Home Screen, then choose <strong>Edit → Add Widget</strong>.</li>
+          <li><strong>Lock Screen</strong> (iOS 16 or newer) — Touch and hold your Lock Screen, then choose <strong>Customize → Lock Screen → Add Widgets</strong>.</li>
+        </ul>
+        Tap the added widget in edit mode and select the <strong>Pawalong</strong> script.
+      </li>
+    </ol>
+    <p>Tap the widget to open the Pawalong website. Use the Pawalong Home Screen app icon to return to your signed-in app. iOS schedules portrait updates. You can revoke widget access in Pawalong’s settings.</p>
+  </main>
+</body>
+</html>

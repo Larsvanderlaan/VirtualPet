@@ -179,3 +179,20 @@ jobs:
           node-version: '22'
       - run: node --test Relay/tests/*.test.mjs
       - run: python3 -m unittest discover -s tests -p 'test_*.py'
+
+  iphone-companion:
+    name: Check iPhone app, sync, and widget
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+      - run: bash scripts/prepare-iphone.sh
+      - run: npm --prefix Mobile test
+      - run: npm --prefix Sync test
+      - run: node --test Widgets/VirtualPetTests.mjs
+      - run: bash scripts/test-iphone.sh
