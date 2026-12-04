@@ -82,7 +82,7 @@ The iPhone app supports petting, feeding, fetch, and bedtime. In-app play works 
 
 **Send a quick hello or a note.** Open **Send** on a friend's card and choose **Poke** or **Send note…**. If their dog is free, yours stops by for a few seconds. For a note, click the dog carrying the envelope, or open **Friends → Mail → Read**. Opening it sends the courier home. Close the letter with **×** or **Esc** and read it again in **Mail**. On an updated relay, **Send as** chooses a dog and **Sent mail & pokes** shows whether each delivery is queued, arrived, or expired. Pokes expire after 15 minutes. Unread letters stay in Mail and show the intended dog, even if another dog is active when a courier arrives.
 
-**Ready to visit?** Choose **Just visit** from your friend's menu. Your friend clicks **Welcome**, then chooses an activity. Two visiting dogs can play, tug on the same rope, or nap side by side on the host’s Mac. To take turns tossing the ball from both Macs, they choose **Start live playdate** and you choose **Join live**.
+**Ready to visit?** Choose **Just visit** from your friend's menu. Once they click **Welcome**, your dog heads off your screen. Open the paw menu and choose **Call home** to bring them back, or let your friend send them home when the visit ends. The host can set up fetch, tug, or a shared nap. To play fetch from both Macs, have your friend choose **Start live playdate**, then choose **Join live**. Both dogs appear on both Macs during live play.
 
 ## Take care of your pet
 

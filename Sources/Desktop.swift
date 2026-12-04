@@ -483,6 +483,8 @@ final class Desktop {
     private var nextWater = 0.0
     private var nextOuting = 0.0
     private var outingEnds: Double?
+    private(set) var isVisiting = false
+    private var visitDeparture: CGFloat?
     private var pet = Pet()
     var onRestState: ((Bool, Bool) -> Void)?
     var isResting: Bool { home.isResting || visitNap != nil }
@@ -500,17 +502,19 @@ final class Desktop {
         self.home = home ?? DogWindow()
     }
 
-    func update(with pet: Pet, moveToPerch: Bool = false) {
+    func update(with pet: Pet, moveToPerch: Bool = false, visiting: Bool = false) {
         let prior = self.pet
+        let wasVisiting = isVisiting
         let desired = Self.findScreen(pet.display)
         let relocated = screen != desired || moveToPerch
-        if pet.quiet && pet.showsBedtimePet && !relocated && playNeedsLanding {
+        if pet.quiet && pet.showsBedtimePet && !relocated && !visiting && !wasVisiting && playNeedsLanding {
             quietAfterPlay = pet
             requestEndSoloPlay()
             return
         }
         quietAfterPlay = nil
         self.pet = pet
+        isVisiting = visiting
         if pet.quiet || moveToPerch || pet.kind != prior.kind || pet.appearance != prior.appearance {
             mealPending = false
         }
@@ -557,7 +561,18 @@ final class Desktop {
                 }
             }
         }
-        guard screen != nil else { return }
+        if visiting {
+            if !wasVisiting { prepareVisitDeparture(animate: !relocated && !pet.quiet) }
+            else if relocated || (pet.quiet && visitDeparture != nil) { finishVisitDeparture() }
+            return
+        }
+        guard let screen else { return }
+        if wasVisiting {
+            visitDeparture = nil
+            if !pet.quiet && !relocated {
+                home.move(to: point(pet.perch, on: screen), speed: 270, then: .happy, seconds: 1.7)
+            }
+        }
         if !pet.exploresWindows { ledge = nil }
         let changedPet = pet.appearance != prior.appearance
         let changedBedStyle = pet.bedroom.style != prior.bedroom.style
@@ -805,7 +820,7 @@ final class Desktop {
     }
 
     var canShowDelivery: Bool {
-        screen != nil && !pet.quiet && guest == nil && courier == nil && game == nil
+        screen != nil && !pet.quiet && !isVisiting && guest == nil && courier == nil && game == nil
             && refreshment == nil && placement == nil && !home.isResting
     }
 
@@ -1519,7 +1534,7 @@ final class Desktop {
     }
 
     private var canStartSoloPlay: Bool {
-        screen != nil && pet.kind == .dog && !pet.quiet && !home.isResting && guest == nil && game == nil
+        screen != nil && pet.kind == .dog && !pet.quiet && !isVisiting && !home.isResting && guest == nil && game == nil
     }
 
     private func start(_ game: Game, kind: SoloPlay, countsAsAttention: Bool = true) {
@@ -1907,6 +1922,35 @@ final class Desktop {
         home.window.orderFrontRegardless()
     }
 
+    private func prepareVisitDeparture(animate: Bool) {
+        clearVisit()
+        clearCourier()
+        putToyAway()
+        endSoloPlay()
+        clearDish()
+        comeHome()
+        approachingLedge = nil
+        ledge = nil
+        home.act(.idle, for: 0, now: now)
+        home.say("", for: 0, now: now)
+        if let screen, animate, home.window.isVisible, timer != nil {
+            let frame = screen.visibleFrame
+            visitDeparture = home.x <= frame.midX ? frame.minX - 95 : frame.maxX + 95
+        } else {
+            finishVisitDeparture()
+        }
+    }
+
+    private func finishVisitDeparture() {
+        visitDeparture = nil
+        home.window.orderOut(nil)
+        home.hideApproachBed()
+        timer?.invalidate()
+        timer = nil
+        lastRestState = (false, false)
+        onRestState?(false, false)
+    }
+
     private func startToss(_ toss: VisitToss, on screen: NSScreen, at timestamp: Double) {
         guard let guest, home.canvas.breed != .cat else { return }
         stopVisitScene()
@@ -2027,6 +2071,14 @@ final class Desktop {
         let floor = screen.visibleFrame.minY + 3
         let delta = min(0.09, max(0, timestamp - elapsed))
         elapsed = timestamp
+        if isVisiting {
+            if let edge = visitDeparture {
+                if homeHasLanded(on: floor), home.target == nil { home.move(to: edge, speed: 270) }
+                drawHome(at: timestamp, delta: delta, floor: floor)
+                if home.target == nil && homeHasLanded(on: floor) && home.x == edge { finishVisitDeparture() }
+            }
+            return
+        }
         if pet.quiet {
             if pet.showsBedtimePet {
                 startBedtimeIfLanded(on: screen, floor: floor, at: timestamp)
@@ -2204,7 +2256,7 @@ final class Desktop {
         let beforeBark = home.canvas.pose != .bark || home.canvas.phase < barkBeat
         let beforeSneeze = home.canvas.pose == .sneeze && home.canvas.phase < 0.43
         let allowsClick: Bool
-        if case .cursorAmbush = game { allowsClick = false } else { allowsClick = true }
+        if case .cursorAmbush = game { allowsClick = false } else { allowsClick = !isVisiting }
         let airborne = abs(newFloor - destination) > 0.5
         home.draw(floor: newFloor, now: time, delta: delta, bedFloor: floor, allowsClick: allowsClick,
                   airborne: airborne)

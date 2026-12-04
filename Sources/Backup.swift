@@ -144,6 +144,14 @@ struct DogRoster: Codable {
         memories = memories?.filter { $0.homeID != id && $0.guestID != id }
     }
 
+    func senderDogID(for visit: Visit, active pet: Pet) -> UUID? {
+        if let id = visit.senderDogID ?? visitDogs[visit.id] { return id }
+        if otherDogs.isEmpty { return activeID }
+        let dogs = [SavedDog(id: activeID, pet: pet)] + otherDogs
+        let matches = dogs.filter { $0.pet.name == visit.senderName }
+        return matches.count == 1 ? matches.first?.id : nil
+    }
+
     mutating func applyVisits(_ visits: [Visit], accountID: String?, pet: inout Pet) -> Bool {
         var changed = false
         var processed = pet.processed
@@ -153,7 +161,7 @@ struct DogRoster: Codable {
             let sent = visit.senderID == accountID
             let snapshotID = sent ? visit.senderDogID : visit.recipientDogID
             if visit.status == "pending" || visit.status == "accepted" {
-                let id = sent ? snapshotID ?? visitDogs[visit.id] ?? activeID
+                let id = sent ? senderDogID(for: visit, active: pet)
                     : (visit.status == "accepted" ? snapshotID : nil)
                 if let id, visitDogs[visit.id] != id, dog(id: id, active: pet) != nil {
                     visitDogs[visit.id] = id

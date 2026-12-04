@@ -115,6 +115,22 @@ struct AutomaticBackupTests {
         check(roster.applyVisits([visit], accountID: "me", pet: &active))
         check(active.experience == 0 && roster.otherDogs[0].pet.experience == 1)
         check(!roster.applyVisits([visit], accountID: "me", pet: &active))
+
+        func legacyVisit(status: String, senderName: String = "Pip") -> Visit {
+            Visit(id: "legacy-visit", senderID: "me", recipientID: "friend", senderName: senderName,
+                  recipientName: "Buddy", social: 0.5, playful: 0.5, coat: 0, stage: 2, trick: nil,
+                  status: status, activity: nil, sticker: nil, receptive: nil, hasRoom: nil,
+                  playedFetch: nil, breed: nil, collectibleTrick: nil)
+        }
+        let accepted = legacyVisit(status: "accepted")
+        check(roster.senderDogID(for: accepted, active: active) == original.id)
+        check(roster.senderDogID(for: legacyVisit(status: "accepted", senderName: "Unrecognized"), active: active) == nil)
+        check(roster.applyVisits([accepted], accountID: "me", pet: &active))
+        check(roster.visitDogs[accepted.id] == original.id)
+        check(roster.applyVisits([legacyVisit(status: "cancelled")], accountID: "me", pet: &active))
+        check(roster.visitDogs[accepted.id] == nil)
+        check(active.experience == 0 && roster.otherDogs[0].pet.experience == 1)
+
         let oldID = roster.activeID
         active.adoptedAt = Date(timeIntervalSince1970: 100)
         var renamed = active
