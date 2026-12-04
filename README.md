@@ -8,7 +8,14 @@ Raise a dog on your Mac desktop. Feed them, play together, pick out a bed, and s
 
 VirtualPet is free and runs on macOS 13 or later on Apple silicon or Intel.
 
-**Install without Terminal**
+**Install the prebuilt app**
+
+1. On the [releases page](https://github.com/Larsvanderlaan/VirtualPet/releases), download **VirtualPet-macOS.zip** from the newest macOS release.
+2. Unzip it and drag **VirtualPet.app** to **Applications**. Open the app and click the paw in your menu bar.
+
+This download requires neither Script Editor nor Command Line Tools. It is ad hoc signed. If macOS blocks the official GitHub download because it is not notarized, use **System Settings → Privacy & Security → Open Anyway** after trying to open it.
+
+**Build from source without Terminal**
 
 1. [Download Install-VirtualPet.scpt](https://github.com/Larsvanderlaan/VirtualPet/raw/refs/heads/main/Install-VirtualPet.scpt) and double-click it in Finder.
 2. Click **Run ▶** in Script Editor, then click **Install**. If Apple asks to install its free Command Line Tools, let that finish, then click **Run** again.
@@ -41,6 +48,7 @@ After verification passes, unzip `VirtualPet-source.zip` and run `bash install-v
 
 ## Update VirtualPet
 
+- **If you downloaded the prebuilt app**, quit VirtualPet, then replace it in Applications with the new copy from [Releases](https://github.com/Larsvanderlaan/VirtualPet/releases).
 - **If your menu has Check for Updates…**, open the paw menu, click the **Settings** gear, and choose **Check for Updates…**.
 - **If you used Script Editor**, choose **Settings → Quit VirtualPet**, then [download the current installer](https://github.com/Larsvanderlaan/VirtualPet/raw/refs/heads/main/Install-VirtualPet.scpt), open it, and click **Run → Install**.
 - **If you used Terminal**, choose **Settings → Quit VirtualPet**, grab a fresh [source ZIP](https://github.com/Larsvanderlaan/VirtualPet/archive/refs/heads/main.zip), and follow the Terminal installation steps again.
