@@ -73,12 +73,14 @@ struct DogRest {
         if elapsed < unroll {
             return motion(at: settleDuration * max(0, 1 - elapsed / unroll), breed: breed, reduced: false)
         }
+        let endsStanding = breed.largeDogGait != nil || (breed == .dachshund && pose == .tightCurl)
+        let initialRise: CGFloat = endsStanding ? 0 : -8
         let stretch = smooth((elapsed - unroll) / 0.30)
         let stand = smooth((elapsed - (wakeDuration - 0.38)) / 0.38)
         return Motion(frame: stand > 0 ? .idle : .stretch,
                       height: 1 + 0.025 * sin(.pi * stretch) * (1 - stand),
-                      rise: -bedRise * smooth((elapsed - unroll) / (wakeDuration - unroll)),
-                      fadingFrom: stand > 0 ? .stretch : stretch < 1 ? (breed.largeDogGait != nil ? .idle : .sniff) : nil,
+                      rise: initialRise + (-bedRise - initialRise) * smooth((elapsed - unroll) / (wakeDuration - unroll)),
+                      fadingFrom: stand > 0 ? .stretch : stretch < 1 ? (endsStanding ? .idle : .sniff) : nil,
                       blend: stand > 0 ? stand : stretch)
     }
 

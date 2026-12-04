@@ -99,6 +99,10 @@ struct BedtimeTests {
                         precondition([motion.width, motion.height, motion.angle, motion.rise, motion.shift, motion.blend].allSatisfy(\.isFinite))
                         precondition(motion.width > 0 && motion.height > 0 && (0...1).contains(motion.blend))
                     }
+                    let beforeStretch = rest.wakingMotion(at: 0.99999, breed: breed, reduced: false)
+                    let afterStretch = rest.wakingMotion(at: 1.00001, breed: breed, reduced: false)
+                    precondition(abs(beforeStretch.rise - afterStretch.rise) < 0.01,
+                                 "Paws jumped during the wake-to-stretch transition")
                     let last = rest.wakingMotion(at: rest.wakeDuration, breed: breed, reduced: false)
                     precondition(last.frame == .idle && abs(last.rise + 9) < 0.001 && last.height == 1)
                     let reduced = rest.wakingMotion(at: 0, breed: breed, reduced: true)
