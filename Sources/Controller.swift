@@ -44,6 +44,7 @@ final class Controller: ObservableObject {
     private var tossNonce: String?
     private var lastToss = 0
     private var clickAction: (() -> Void)?
+    private var puppySetup: PuppySetup?
     var badge: ((Int) -> Void)?
 
     var server: String? { social.selected }
@@ -834,53 +835,84 @@ extension Controller {
 
     func chooseFirstPuppy() {
         guard canManageDogs, pet.canChooseStartingBreed else { return }
-        let dogID = roster.activeID
-        let setup = PuppySetup(.firstPuppy(pet), namesInUse: otherDogNames)
-        guard let selection = setup.run(), canManageDogs, roster.activeID == dogID,
-              pet.canChooseStartingBreed else { return }
-        applyDogProfile(selection, firstPuppy: true)
+        showPuppySetup(.firstPuppy(pet), namesInUse: otherDogNames)
     }
 
     func editDogProfile() {
         guard canManageDogs, pet.kind == .dog else { return }
-        let dogID = roster.activeID
-        let setup = PuppySetup(.edit(pet), namesInUse: otherDogNames)
-        guard let selection = setup.run(), canManageDogs, roster.activeID == dogID, pet.kind == .dog else { return }
-        applyDogProfile(selection, firstPuppy: false)
+        showPuppySetup(.edit(pet), namesInUse: otherDogNames)
     }
 
-    private func applyDogProfile(_ selection: PuppySetup.Selection, firstPuppy: Bool) {
+    private func showPuppySetup(_ mode: PuppySetup.Mode, namesInUse: [String]) {
+        if let puppySetup {
+            puppySetup.show()
+            return
+        }
+        let dogID = roster.activeID
+        puppySetup = PuppySetup(mode, namesInUse: namesInUse) { [weak self] draft in
+            guard let self else { return false }
+            guard self.canManageDogs else {
+                self.showDogSetupMessage("Try again in a moment or after the current visit ends.")
+                return false
+            }
+            switch mode {
+            case .adoption:
+                return self.adoptPuppy(draft)
+            case .firstPuppy:
+                guard self.roster.activeID == dogID, self.pet.canChooseStartingBreed else {
+                    self.showDogSetupMessage("Reopen dog setup from the menu for the active dog.")
+                    return false
+                }
+                return self.applyDogProfile(draft, firstPuppy: true)
+            case .edit:
+                guard self.roster.activeID == dogID, self.pet.kind == .dog else {
+                    self.showDogSetupMessage("Reopen Edit Dog from the menu for the active dog.")
+                    return false
+                }
+                return self.applyDogProfile(draft, firstPuppy: false)
+            }
+        } onClose: { [weak self] in
+            self?.puppySetup = nil
+        }
+        puppySetup?.show()
+    }
+
+    private func showDogSetupMessage(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "Dog setup is unavailable right now"
+        alert.informativeText = message
+        alert.runModal()
+    }
+
+    private func applyDogProfile(_ selection: Pet, firstPuppy: Bool) -> Bool {
         var dog = pet
         let name = Self.cleanedPetName(selection.name)
         if !name.isEmpty { dog.name = name }
-        dog.chosenBreed = selection.breed.rawValue
-        dog.dogGender = selection.gender
-        dog.chosenDogLook = selection.look
+        dog.chosenBreed = selection.chosenBreed
+        dog.dogGender = selection.dogGender
+        dog.chosenDogLook = selection.chosenDogLook
         dog.needsBreedChoice = false
-        saveAndShowDog(dog, roster: roster, message: firstPuppy ? "Meet \(dog.name)!" : "Saved \(dog.name)’s details.",
-                       resetDesktop: firstPuppy || dog.breed != pet.breed)
+        return saveAndShowDog(dog, roster: roster, message: firstPuppy ? "Meet \(dog.name)!" : "Saved \(dog.name)’s details.",
+                              resetDesktop: firstPuppy || dog.breed != pet.breed)
     }
 
     private var otherDogNames: [String] { roster.otherDogs.map(\.pet.name) }
 
-    func chooseNewPuppy() {
+    func chooseNewDog() {
         guard canManageDogs else { return }
-        let setup = PuppySetup(.adoption(pet.breed), namesInUse: otherDogNames + [pet.name])
-        guard let selection = setup.run() else { return }
-        adoptPuppy(breed: selection.breed, name: selection.name, gender: selection.gender, look: selection.look)
+        showPuppySetup(.adoption(pet.breed), namesInUse: otherDogNames + [pet.name])
     }
 
-    func adoptPuppy(breed: Breed, name: String, gender: DogGender? = nil, look: DogLook? = nil) {
-        guard canManageDogs, breed != .cat else { return }
-        let cleaned = Self.cleanedPetName(name)
-        let puppyName = cleaned.isEmpty ? PuppyNames.suggestion(excluding: otherDogNames + [pet.name]) : cleaned
-        var puppy = Pet(name: puppyName, adoptedAt: .now, chosenBreed: breed.rawValue,
-                        dogGender: gender, chosenDogLook: look)
-        puppy.startingTraits = puppy.traits
-        puppy.assignSpecialtyIfNeeded()
+    private func adoptPuppy(_ draft: Pet) -> Bool {
+        var dog = draft
+        let cleaned = Self.cleanedPetName(dog.name)
+        dog.name = cleaned.isEmpty ? PuppyNames.suggestion(excluding: otherDogNames + [pet.name]) : cleaned
+        dog.adoptedAt = .now
+        dog.startingTraits = dog.traits
+        dog.assignSpecialtyIfNeeded()
         var updatedRoster = roster
-        updatedRoster.activate(SavedDog(id: UUID(), pet: puppy), replacing: pet)
-        saveAndShowDog(puppy, roster: updatedRoster, message: "Meet \(puppy.name)!")
+        updatedRoster.activate(SavedDog(id: UUID(), pet: dog), replacing: pet)
+        return saveAndShowDog(dog, roster: updatedRoster, message: "Meet \(dog.name)!")
     }
 
     func switchDog(to id: UUID) {
@@ -912,13 +944,14 @@ extension Controller {
         saveAndShowDog(restored, roster: roster, message: "\(restored.name)’s growth was restored.")
     }
 
+    @discardableResult
     private func saveAndShowDog(_ dog: Pet, roster updatedRoster: DogRoster, message: String,
-                                resetDesktop: Bool = true) {
+                                resetDesktop: Bool = true) -> Bool {
         do {
             try disk.save(DogSave(pet: dog, social: social, roster: updatedRoster), DogSave.fileName)
         } catch {
             reportBackupError(error)
-            return
+            return false
         }
         pet = dog
         roster = updatedRoster
@@ -931,6 +964,7 @@ extension Controller {
         desktop.update(with: pet, moveToPerch: resetDesktop)
         note = message
         Task { await refresh() }
+        return true
     }
 }
 
