@@ -2,6 +2,16 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct LocalPlaydate {
+    let id = UUID()
+    let guest: SavedDog
+    let companion: Playmate
+    let bond: Int
+    var activity: VisitActivity? = nil
+    var receptive = false
+    var message: String
+}
+
 @MainActor
 final class Controller: ObservableObject {
     @Published private(set) var pet: Pet
@@ -18,6 +28,7 @@ final class Controller: ObservableObject {
     @Published private(set) var network = ""
     @Published private(set) var relayNeedsReconnect: String?
     @Published private(set) var playing: Visit?
+    @Published private(set) var localPlaydate: LocalPlaydate?
     @Published private(set) var selectedActivity: VisitActivity?
     @Published private(set) var newFriendID: String?
     @Published private(set) var liveVisit: Visit?
@@ -90,9 +101,8 @@ final class Controller: ObservableObject {
         guard let playdate, playdate.status == "accepted" else { return false }
         return playdate.otherOnline && playdate.turnID == account?.id && !tossBusy
     }
-    var canPlaySolo: Bool {
-        !pet.quiet && liveVisit == nil && playing == nil && soloPlay == nil
-    }
+    var isInVisit: Bool { playing != nil || liveVisit != nil || localPlaydate != nil }
+    var canPlaySolo: Bool { !pet.quiet && !isInVisit && soloPlay == nil }
     var incoming: [Visit] {
         inbox.visits.filter {
             $0.recipientID == account?.id && ($0.status == "pending" || $0.status == "accepted" && !$0.isLegacyCatVisit)
@@ -278,6 +288,10 @@ final class Controller: ObservableObject {
         if pet.quiet {
             clearReward()
             leavePlaydate()
+            if localPlaydate != nil {
+                finishLocalPlaydate()
+                return
+            }
         }
         save()
     }
@@ -489,8 +503,8 @@ final class Controller: ObservableObject {
     }
 
     private func presentDelivery(on relay: Relay) async {
-        guard readingLetter == nil, pendingTrick == nil, pendingHabit == nil, playing == nil,
-              liveVisit == nil, desktop.canShowDelivery,
+        guard readingLetter == nil, pendingTrick == nil, pendingHabit == nil, !isInVisit,
+              desktop.canShowDelivery,
               let next = deliveries.last(where: { $0.canArrive && $0.dog.breed != Breed.cat.rawValue }) else { return }
         do {
             let response: DeliveryClaim = try await relay.request("deliveries/\(next.id)/arrive", [:])
@@ -554,7 +568,7 @@ final class Controller: ObservableObject {
     }
 
     func host(_ visit: Visit) async {
-        guard !visit.isLegacyCatVisit, let relay = client, liveVisit == nil,
+        guard !visit.isLegacyCatVisit, let relay = client, liveVisit == nil, localPlaydate == nil,
               playing == nil || playing?.id == visit.id else { return }
         await run {
             if visit.status == "pending" {
@@ -606,7 +620,7 @@ final class Controller: ObservableObject {
     }
 
     private var canShareDogActivities: Bool {
-        pet.kind == .dog && playing.map { $0.breed != Breed.cat.rawValue } == true
+        pet.kind == .dog && (localPlaydate != nil || playing.map { $0.breed != Breed.cat.rawValue } == true)
     }
 
     var availableVisitActivities: [VisitActivity] {
@@ -617,22 +631,41 @@ final class Controller: ObservableObject {
     }
 
     func choose(_ activity: VisitActivity) {
-        guard let visit = playing else { return }
-        guard activity != .fetch || liveVisit == nil else { return }
-        guard availableVisitActivities.contains(activity) else { return }
+        guard activity != .fetch || liveVisit == nil, availableVisitActivities.contains(activity) else { return }
+        let temperament: VisitTemperament
+        if let localPlaydate {
+            temperament = VisitTemperament(home: pet.temperament, guest: localPlaydate.companion,
+                                           homeBreed: pet.appearance, bond: localPlaydate.bond)
+        } else if let visit = playing {
+            temperament = visitTemperament(for: visit)
+        } else {
+            return
+        }
         if pet.quiet { toggleQuiet() }
         let warmedUp = selectedActivity == .space || selectedActivity == .sniff || selectedActivity == .nap
         selectedActivity = activity
-        let receptive = visitTemperament(for: visit).isReceptive(afterWarmup: warmedUp)
+        let receptive = temperament.isReceptive(afterWarmup: warmedUp)
         let scene = desktop.activity(activity, receptive: receptive)
-        chosenVisitScene = scene == .play && !receptive ? nil : scene
+        let completed = scene == .play && !receptive ? nil : scene
+        let message: String
         switch scene {
-        case .space: network = "The dogs settle down side by side."
-        case .sniff: network = "They take turns sniffing."
-        case .play: network = receptive ? "They're having a good romp." : "One pup hangs back. Try sniffing or giving them space."
-        case .tug: network = "They tug on the same rope."
-        case .nap: network = "They curl up together on one big bed."
-        case .fetch: network = "The dogs are playing fetch."
+        case .space: message = "The dogs settle down side by side."
+        case .sniff: message = "They take turns sniffing."
+        case .play: message = receptive ? "They're having a good romp." : "One pup hangs back. Try sniffing or giving them space."
+        case .tug: message = "They tug on the same rope."
+        case .nap: message = "They curl up together on one big bed."
+        case .fetch: message = "The dogs are playing fetch."
+        }
+        if var localPlaydate {
+            if let completed {
+                localPlaydate.activity = completed
+                localPlaydate.receptive = receptive
+            }
+            localPlaydate.message = message
+            self.localPlaydate = localPlaydate
+        } else {
+            chosenVisitScene = completed
+            network = message
         }
     }
 
@@ -738,8 +771,10 @@ final class Controller: ObservableObject {
             readingLetter = nil
             desktop.clearCourier()
             playing = nil
-            selectedActivity = nil
-            desktop.clearVisit()
+            if localPlaydate == nil {
+                selectedActivity = nil
+                desktop.clearVisit()
+            }
         }
         configuration.selected = address
         configuration.ownerName = social.ownerName
@@ -818,7 +853,7 @@ final class Controller: ObservableObject {
     }
 
     private func notice(_ habit: Habit) {
-        guard pendingTrick == nil, playing == nil, liveVisit == nil else { return }
+        guard pendingTrick == nil, !isInVisit else { return }
         clearReward()
         pendingHabit = habit
         startRewardWindow(24)
@@ -834,7 +869,7 @@ final class Controller: ObservableObject {
     }
 
     private func clickDog() {
-        if !pet.quiet && playing == nil && liveVisit == nil && pendingHabit == nil
+        if !pet.quiet && !isInVisit && pendingHabit == nil
             && pendingTrick == nil && soloPlay == nil && !aimingFetch {
             cue(.come)
         }
@@ -843,7 +878,60 @@ final class Controller: ObservableObject {
 }
 
 extension Controller {
-    var canManageDogs: Bool { !recoveryRequired && !busy && !relayBackupBusy && !tossBusy && playing == nil && liveVisit == nil }
+    var canManageDogs: Bool { !recoveryRequired && !busy && !relayBackupBusy && !tossBusy && !isInVisit }
+    var localPlaymates: [SavedDog] {
+        guard pet.kind == .dog else { return [] }
+        return roster.otherDogs.filter { $0.id != roster.activeID && $0.pet.kind == .dog }
+    }
+
+    @discardableResult
+    func startLocalPlaydate(with id: UUID) -> Bool {
+        guard canManageDogs, let guest = localPlaymates.first(where: { $0.id == id }) else { return false }
+        let companion = Playmate(pet: guest.pet)
+        let friendship = roster.friendship(with: id)
+        let temperament = VisitTemperament(home: pet.temperament, guest: companion,
+                                           homeBreed: pet.appearance, bond: friendship.bond)
+        let message: String
+        if temperament.hangsBack {
+            message = "One pup is hanging back. A quiet hello might help."
+        } else if friendship.bond >= 4 {
+            message = "They’re already wagging at each other."
+        } else {
+            message = "\(guest.pet.name) is here to play."
+        }
+        let visit = LocalPlaydate(guest: guest, companion: companion, bond: friendship.bond, message: message)
+        if pet.quiet { toggleQuiet() }
+        guard desktop.greet(companion, id: visit.id.uuidString, bond: friendship.bond,
+                            favorite: friendship.routine.favorite?.relayActivity,
+                            routine: friendship.routine.favorite, wardrobe: guest.pet.wardrobe) else {
+            note = "Your dogs need an active display to start a playdate."
+            return false
+        }
+        clearReward()
+        localPlaydate = visit
+        selectedActivity = nil
+        note = ""
+        return true
+    }
+
+    func finishLocalPlaydate() {
+        guard let visit = localPlaydate else { return }
+        localPlaydate = nil
+        selectedActivity = nil
+        if pet.quiet { desktop.clearVisit() } else { desktop.sendHome() }
+
+        if let activity = visit.activity {
+            var updatedPet = pet
+            var updatedRoster = roster
+            if updatedRoster.recordPlaydate(id: visit.id, guestID: visit.guest.id, activity: activity,
+                                           receptive: visit.receptive, host: &updatedPet) {
+                pet = updatedPet
+                roster = updatedRoster
+            }
+        }
+        note = "\(visit.guest.pet.name) is heading back."
+        save()
+    }
 
     func chooseFirstPuppy() {
         guard canManageDogs, pet.canChooseStartingBreed else { return }
@@ -1123,6 +1211,7 @@ extension Controller {
         lastRemoteOwnerName = nil
         lastRemoteDetails = nil
         playing = nil
+        localPlaydate = nil
         selectedActivity = nil
         newFriendID = nil
         inbox = .empty
@@ -1146,7 +1235,7 @@ extension Controller {
 
 extension Controller {
     func joinPlaydate(_ visit: Visit) async {
-        guard !visit.isLegacyCatVisit, let relay = client, liveVisit == nil,
+        guard !visit.isLegacyCatVisit, let relay = client, liveVisit == nil, localPlaydate == nil,
               playing == nil || playing?.id == visit.id else { return }
         await run {
             let room: Playdate = try await relay.request("visits/\(visit.id)/live/join", self.relayAppearance)

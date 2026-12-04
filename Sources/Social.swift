@@ -121,6 +121,16 @@ struct Playmate: Codable {
         breed = visit.breed
         dogLook = visit.dogLook
     }
+
+    init(pet: Pet) {
+        name = pet.name
+        social = pet.temperament.social
+        playful = pet.temperament.playful
+        coat = pet.coat
+        stage = pet.stage
+        breed = pet.appearance.rawValue
+        dogLook = pet.dogLook
+    }
 }
 
 struct DogDelivery: Decodable, Identifiable {

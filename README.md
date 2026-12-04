@@ -70,6 +70,7 @@ Updating keeps all your dogs, progress, and friends. The installer replaces the 
 - Click the paw in your menu bar to open the panel. Click **×** in the top-right corner to hide it.
 - When you first launch VirtualPet, choose your puppy’s breed, name, gender, and look. Click **Shuffle** for another name or type your own. If you choose **Later**, use **Care → Set Up Puppy…** before your puppy gains experience.
 - To adopt again, choose **Care → My Dogs → Adopt a Dog…**. Choose a puppy or an adult dog, preview their appearance, and enter a name or shuffle the suggestion. Switch dogs from **My Dogs**. Each dog has their own profile, personality, and progress. One dog appears on your desktop at a time.
+- Choose **Care → My Dogs → Playdate with…** to invite another dog you’ve adopted. Use **Play** to pick fetch, tug, or a shared nap, then choose **End playdate**. Both dogs remember the playdate and get more familiar over time. This works offline.
 - As your dog gains experience, they grow from a puppy to a young dog and then an adult, with a different look at each stage.
 - Choose **Care → My Dogs → Start Over as a Puppy…** to reset your active dog's growth and keep their training and bond. **Undo Growth Reset** brings back their previous growth.
 - Use **Care** to feed your dog or tuck them in. Dogs sometimes dream in bed.

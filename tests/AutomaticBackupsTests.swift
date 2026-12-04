@@ -54,6 +54,45 @@ struct AutomaticBackupTests {
             .first { $0.lastPathComponent.hasPrefix("state-recovery-") }!
         check(try Data(contentsOf: archived) == bad)
         check(try disk.readDogSave().save.pet.name == "Nori")
-        print("Passed migration, roster preservation, upgrade snapshots, private encoding, retention, and corrupt-save recovery.")
+        try checkLocalPlaydates()
+        print("Passed migration, roster preservation, upgrade snapshots, private encoding, retention, corrupt-save recovery, and local playdate history.")
+    }
+
+    static func checkLocalPlaydates() throws {
+        struct LegacyRoster: Encodable {
+            let activeID: UUID
+            let otherDogs: [SavedDog]
+            let visitDogs: [String: UUID] = [:]
+        }
+
+        let hostID = UUID()
+        let guestID = UUID()
+        let thirdID = UUID()
+        let guest = SavedDog(id: guestID, pet: Pet(name: "Maple"))
+        let third = SavedDog(id: thirdID, pet: Pet(name: "Sprig"))
+        let legacy = LegacyRoster(activeID: hostID, otherDogs: [guest, third])
+        let oldSave = try JSONEncoder().encode(legacy)
+        var roster = try JSONDecoder().decode(DogRoster.self, from: oldSave)
+        var host = Pet(name: "Nori")
+        let visit = UUID()
+
+        check(roster.friendship(with: guestID).bond == 0)
+        check(!roster.recordPlaydate(id: visit, guestID: hostID, activity: .tug, receptive: true, host: &host))
+        check(roster.recordPlaydate(id: visit, guestID: guestID, activity: .tug, receptive: true, host: &host))
+        check(!roster.recordPlaydate(id: visit, guestID: guestID, activity: .nap, receptive: true, host: &host))
+        check(roster.activeID == hostID && host.experience == 1)
+        check(roster.otherDogs[0].pet.experience == 1 && roster.otherDogs[1].pet.experience == 0)
+        check(roster.friendship(with: guestID).bond == 1 && roster.friendship(with: thirdID).bond == 0)
+
+        let saved = try JSONEncoder().encode(roster)
+        roster = try JSONDecoder().decode(DogRoster.self, from: saved)
+        let visitor = roster.otherDogs[0]
+        roster.activate(visitor, replacing: host)
+        var active = visitor.pet
+        check(roster.friendship(with: hostID).bond == 1)
+        check(roster.recordPlaydate(id: UUID(), guestID: hostID, activity: .tug, receptive: true, host: &active))
+        let friendship = roster.friendship(with: hostID)
+        check(friendship.bond == 2 && friendship.routine.favorite == .tug)
+        check(active.experience == 2 && roster.otherDogs[0].pet.experience == 2)
     }
 }
