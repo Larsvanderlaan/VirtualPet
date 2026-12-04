@@ -129,7 +129,8 @@ struct CarePanel: View {
                 .padding(.horizontal, 19)
                 .padding(.bottom, 5)
             }
-            if app.isInVisit { activeVisitBanner }
+            if let visit = app.awayVisit { awayVisitBanner(visit) }
+            else if app.isInVisit { activeVisitBanner }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     switch page {
@@ -273,13 +274,13 @@ struct CarePanel: View {
                 }
                 HStack(spacing: 8) {
                     quickAction("Feed", icon: "fork.knife", primary: true) { app.feed() }
-                        .disabled(app.focusUntil != nil)
-                        .help("End focus time to feed your dog")
+                        .disabled(app.focusUntil != nil || app.awayVisit != nil)
+                        .help(app.awayVisit != nil ? "Call your dog home before feeding" : "End focus time to feed your dog")
                     quickAction(app.waking ? "Waking up…" : app.isQuiet || app.resting ? "Wake up" : "Bedtime",
                                 icon: app.isQuiet || app.resting ? "sun.max" : "moon") {
                         if app.isQuiet || app.resting { app.wakeDog() } else { app.toggleQuiet() }
                     }
-                    .disabled(app.waking)
+                    .disabled(app.waking || app.awayVisit != nil)
                 }
                 .padding(.top, 3)
                 HStack {
@@ -370,6 +371,8 @@ struct CarePanel: View {
                     .foregroundStyle(forest)
             }
             ForEach(app.dogs) { dog in
+                let active = dog.id == app.roster.activeID
+                let visit = active ? app.awayVisit : app.acceptedVisit(for: dog.id)
                 card {
                     HStack(spacing: 10) {
                         decorPreview(.idle, width: 70, height: 55, for: dog.pet)
@@ -379,7 +382,11 @@ struct CarePanel: View {
                             Text(dogDetail(dog))
                                 .font(.system(size: 11))
                                 .foregroundStyle(forest)
-                            if dog.id == app.roster.activeID {
+                            if let visit {
+                                Label("Visiting \(visit.recipientName)", systemImage: "door.left.hand.open")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(forest)
+                            } else if active {
                                 Label("On your desktop", systemImage: "checkmark")
                                     .font(.system(size: 10, weight: .medium))
                             }
@@ -402,13 +409,14 @@ struct CarePanel: View {
                                 Button("Start playdate together") {
                                     if app.startLocalPlaydate(with: dog.id) { open(.play) }
                                 }
-                                .disabled(app.isQuiet || app.resting)
+                                .disabled(app.isQuiet || app.resting || app.awayVisit != nil || visit != nil)
                             }
                             Divider()
                             Button("Delete this dog…", role: .destructive) {
                                 closePanel()
                                 Task { @MainActor in app.deleteDog(id: dog.id) }
                             }
+                            .disabled(visit != nil)
                         } label: {
                             Image(systemName: "ellipsis.circle")
                         }
@@ -436,6 +444,28 @@ struct CarePanel: View {
         return "\(dog.pet.breed.name) · \(dog.pet.age)" + identifier
     }
 
+    private func awayVisitBanner(_ visit: Visit) -> some View {
+        HStack(spacing: 6) {
+            Label("\(app.pet.name) is visiting \(visit.recipientName)", systemImage: "pawprint")
+                .font(.system(size: 11, weight: .semibold))
+                .lineLimit(2)
+            Spacer(minLength: 2)
+            recallButton(visit)
+        }
+        .padding(.horizontal, 19)
+        .padding(.vertical, 7)
+        .background(moss)
+    }
+
+    private func recallButton(_ visit: Visit) -> some View {
+        button("Call home", icon: "house") {
+            app.showingFriends = true
+            Task { await app.cancelVisit(visit) }
+        }
+        .disabled(app.busy)
+        .accessibilityLabel("Call \(visit.senderName) home")
+    }
+
     private var activeVisitBanner: some View {
         let remote = app.playing ?? app.liveVisit
         let remoteName = remote.map { $0.senderID == app.account?.id ? $0.recipientName : $0.senderName }
@@ -455,12 +485,16 @@ struct CarePanel: View {
                 button(app.waking ? "Waking…" : "Wake", icon: "sun.max") { app.wakeDog() }
                     .disabled(app.waking)
             }
-            button("End", icon: "stop.circle") {
-                if app.localPlaydate != nil { app.finishLocalPlaydate() }
-                else if app.playing != nil { app.endHostedVisit() }
-                else { app.leavePlaydate() }
+            if let visit = app.liveVisit, visit.senderID == app.account?.id, app.inbox.visitCancellation == true {
+                recallButton(visit)
+            } else {
+                button("End", icon: "stop.circle") {
+                    if app.localPlaydate != nil { app.finishLocalPlaydate() }
+                    else if app.playing != nil { app.endHostedVisit() }
+                    else { app.leavePlaydate() }
+                }
+                .accessibilityLabel("End playdate")
             }
-            .accessibilityLabel("End playdate")
         }
         .padding(.horizontal, 19)
         .padding(.vertical, 7)
@@ -919,7 +953,7 @@ struct CarePanel: View {
                                 } else {
                                     button(visit.status == "accepted" ? "Resume" : "Welcome", icon: "door.left.hand.open",
                                            primary: true) { Task { await app.host(visit) } }
-                                        .disabled(app.busy)
+                                    .disabled(app.busy || app.awayVisit != nil)
                                 }
                                 if visit.status == "pending" {
                                     button("Decline", icon: nil) { Task { await app.decline(visit) } }
@@ -1287,8 +1321,12 @@ struct CarePanel: View {
                         .font(.system(size: 10, weight: .medium)).foregroundStyle(forest)
                 }
                 if app.inbox.visitCancellation == true {
-                    button("Cancel visit", icon: nil) { Task { await app.cancelVisit(visit) } }
-                        .disabled(app.busy)
+                    if visit.status == "accepted" {
+                        recallButton(visit)
+                    } else {
+                        button("Cancel visit", icon: nil) { Task { await app.cancelVisit(visit) } }
+                            .disabled(app.busy)
+                    }
                 }
                 if app.inbox.deliveriesSupported == true {
                     Menu { deliveryCommands(to: friend) } label: { Label("Mail", systemImage: "envelope") }

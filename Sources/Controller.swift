@@ -178,7 +178,7 @@ final class Controller: ObservableObject {
         return playdate.otherOnline && playdate.turnID == account?.id && !tossBusy
     }
     var isInVisit: Bool { playing != nil || liveVisit != nil || localPlaydate != nil }
-    var canPlaySolo: Bool { !isQuiet && !desktop.isResting && !isInVisit && soloPlay == nil }
+    var canPlaySolo: Bool { !isQuiet && !desktop.isResting && !isInVisit && awayVisit == nil && soloPlay == nil }
     var incoming: [Visit] {
         inbox.visits.filter {
             $0.recipientID == account?.id && !pendingVisitIDs.contains($0.id) && ($0.status == "pending" || $0.status == "accepted" && !$0.isLegacyCatVisit)
@@ -186,6 +186,15 @@ final class Controller: ObservableObject {
     }
     var outgoing: [Visit] {
         inbox.visits.filter { $0.senderID == account?.id && ["pending", "accepted"].contains($0.status) }
+    }
+
+    var awayVisit: Visit? { isInVisit ? nil : acceptedVisit(for: roster.activeID) }
+
+    func acceptedVisit(for dogID: UUID) -> Visit? {
+        guard inbox.visitCancellation == true, relayNeedsReconnect == nil else { return nil }
+        return outgoing.first {
+            $0.status == "accepted" && !$0.isLegacyCatVisit && roster.senderDogID(for: $0, active: pet) == dogID
+        }
     }
     var postcards: [Visit] {
         inbox.visits.filter {
@@ -260,7 +269,7 @@ final class Controller: ObservableObject {
 
     func displayChanged() {
         guard !recoveryRequired else { return }
-        desktop.update(with: desktopPet, moveToPerch: true)
+        updateDesktop(moveToPerch: true)
     }
 
     func openFriends() async {
@@ -318,6 +327,7 @@ final class Controller: ObservableObject {
     }
 
     func feed() {
+        guard awayVisit == nil else { return }
         guard focusUntil == nil else {
             note = "End focus time before feeding \(pet.name)."
             return
@@ -336,7 +346,7 @@ final class Controller: ObservableObject {
             note = "Let \(pet.name) rest, or choose Wake up first."
             return
         }
-        guard soloPlay == nil, !aimingFetch, !isInVisit else {
+        guard soloPlay == nil, !aimingFetch, !isInVisit, awayVisit == nil else {
             note = "Finish the current activity before practicing a trick."
             return
         }
@@ -451,7 +461,7 @@ final class Controller: ObservableObject {
         focusUntil = deadline
         prepareForQuiet()
         scheduleFocusEnd()
-        desktop.update(with: desktopPet)
+        updateDesktop()
     }
 
     func clearFocus() {
@@ -463,7 +473,7 @@ final class Controller: ObservableObject {
         } catch {
             note = "Could not clear the saved focus time. \(error.localizedDescription)"
         }
-        desktop.update(with: desktopPet)
+        updateDesktop()
     }
 
     private func prepareForQuiet() {
@@ -829,7 +839,7 @@ final class Controller: ObservableObject {
     }
 
     func host(_ visit: Visit) async {
-        guard !visit.isLegacyCatVisit, let relay = client, liveVisit == nil, localPlaydate == nil,
+        guard !visit.isLegacyCatVisit, let relay = client, liveVisit == nil, localPlaydate == nil, awayVisit == nil,
               playing == nil || playing?.id == visit.id else { return }
         if visit.status == "accepted", let hostDogID = visit.recipientDogID, hostDogID != roster.activeID {
             network = "Switch to \(visit.recipientName) to resume this playdate."
@@ -848,7 +858,7 @@ final class Controller: ObservableObject {
             guard let active = self.incoming.first(where: { $0.id == visit.id && $0.status == "accepted" }) else {
                 return
             }
-            guard homeID == self.roster.activeID, self.localPlaydate == nil else {
+            guard homeID == self.roster.activeID, self.localPlaydate == nil, self.awayVisit == nil else {
                 self.network = "Visit accepted. Choose Resume when your dog is ready."
                 return
             }
@@ -881,10 +891,25 @@ final class Controller: ObservableObject {
     func cancelVisit(_ visit: Visit) async {
         guard let relay = client, inbox.visitCancellation == true else { return }
         await run {
-            let updated: Inbox = try await relay.request("visits/\(visit.id)/cancel", [:])
+            let path = "visits/\(visit.id)/cancel"
+            let updated: Inbox
+            do {
+                updated = try await relay.request(path, [:])
+            } catch let error as RelayFailure where error.status == 404 || error.status == 409 {
+                let refreshed: Inbox = try await relay.request("inbox")
+                if refreshed.visits.contains(where: { $0.id == visit.id && ["pending", "accepted"].contains($0.status) }) {
+                    updated = try await relay.request(path, [:])
+                } else {
+                    updated = refreshed
+                }
+            }
             self.apply(updated)
             if self.pet.kind == .cat { self.desktop.comeHome() }
-            self.network = "Visit cancelled."
+            if updated.visits.contains(where: { $0.id == visit.id && $0.status == "cancelled" }) {
+                self.network = visit.status == "accepted" ? "Called \(visit.senderName) home." : "Visit request canceled."
+            } else {
+                self.network = "That visit already ended."
+            }
         }
     }
 
@@ -962,6 +987,7 @@ final class Controller: ObservableObject {
         playing = nil
         selectedActivity = nil
         chosenVisitScene = nil
+        syncVisitPresence()
         network = "\(visit.senderName) went home. Postcard queued."
         badge?(friendsBadgeCount)
     }
@@ -1136,7 +1162,12 @@ final class Controller: ObservableObject {
         if let playing, !incoming.contains(where: { $0.id == playing.id && $0.status == "accepted" }) {
             self.playing = nil
             selectedActivity = nil
-            desktop.clearVisit()
+            chosenVisitScene = nil
+            if snapshot.visits.contains(where: { $0.id == playing.id && $0.status == "cancelled" }) {
+                desktop.sendHome()
+            } else {
+                desktop.clearVisit()
+            }
         }
         var updated = pet
         var updatedRoster = roster
@@ -1146,6 +1177,7 @@ final class Controller: ObservableObject {
             pet = updated
         }
         if visitsChanged || persist { save() }
+        else { syncVisitPresence() }
         badge?(friendsBadgeCount)
     }
 
@@ -1162,6 +1194,7 @@ final class Controller: ObservableObject {
     private func reportRelayError(_ error: Error) -> Bool {
         if let address = (error as? RelayFailure)?.rejectedRelay {
             relayNeedsReconnect = address
+            syncVisitPresence()
             network = "The relay no longer recognizes your Friends account."
             return true
         }
@@ -1179,7 +1212,17 @@ final class Controller: ObservableObject {
         } catch {
             saveProblem = "Could not save your pet. \(error.localizedDescription)"
         }
-        desktop.update(with: desktopPet)
+        updateDesktop()
+    }
+
+    private func updateDesktop(moveToPerch: Bool = false) {
+        let visiting = awayVisit != nil
+        if visiting && !desktop.isVisiting { clearReward() }
+        desktop.update(with: desktopPet, moveToPerch: moveToPerch, visiting: visiting)
+    }
+
+    private func syncVisitPresence() {
+        if desktop.isVisiting != (awayVisit != nil) { updateDesktop() }
     }
 
     private func clearReward() {
@@ -1548,7 +1591,7 @@ extension Controller {
             companionStatus = journal.pending.isEmpty ? "Synced with your linked devices." : "Sending saved changes…"
             if nowQuiet { prepareForQuiet() }
             if changedDog || changedBreed { clearReward() }
-            desktop.update(with: desktopPet, moveToPerch: changedDog || changedBreed)
+            updateDesktop(moveToPerch: changedDog || changedBreed)
             scheduleCompanionSync()
         } catch let conflict as CompanionLinkConflict {
             companionNeedsReconnect = true
@@ -1570,12 +1613,12 @@ extension Controller {
     var canManageDogs: Bool { !recoveryRequired && !isInVisit }
     var localPlaymates: [SavedDog] {
         guard pet.kind == .dog else { return [] }
-        return roster.otherDogs.filter { $0.id != roster.activeID && $0.pet.kind == .dog }
+        return roster.otherDogs.filter { $0.id != roster.activeID && $0.pet.kind == .dog && acceptedVisit(for: $0.id) == nil }
     }
 
     @discardableResult
     func startLocalPlaydate(with id: UUID) -> Bool {
-        guard canManageDogs, let guest = localPlaymates.first(where: { $0.id == id }) else { return false }
+        guard canManageDogs, awayVisit == nil, let guest = localPlaymates.first(where: { $0.id == id }) else { return false }
         let companion = Playmate(pet: guest.pet)
         let friendship = roster.friendship(with: id)
         let temperament = VisitTemperament(home: pet.temperament, guest: companion,
@@ -1715,7 +1758,7 @@ extension Controller {
     }
 
     func deleteDog(id: UUID) {
-        guard canManageDogs else { return }
+        guard canManageDogs, acceptedVisit(for: id) == nil else { return }
         if let puppySetup {
             puppySetup.show()
             return
@@ -1738,7 +1781,8 @@ extension Controller {
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Delete Dog").hasDestructiveAction = true
         NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertSecondButtonReturn, canManageDogs, roster.activeID == activeID else { return }
+        guard alert.runModal() == .alertSecondButtonReturn, canManageDogs, roster.activeID == activeID,
+              acceptedVisit(for: id) == nil else { return }
 
         var updatedRoster = roster
         guard let next = updatedRoster.removeDog(id: id, activePet: pet),
@@ -1786,7 +1830,7 @@ extension Controller {
             desktop.clearVisit()
             showingFriends = false
         }
-        desktop.update(with: desktopPet, moveToPerch: resetDesktop)
+        updateDesktop(moveToPerch: resetDesktop)
         note = message
         Task { await refresh() }
         return true
@@ -1963,7 +2007,7 @@ extension Controller {
         showingFriends = false
         note = "\(pet.name) was restored."
         badge?(0)
-        desktop.update(with: desktopPet, moveToPerch: true)
+        updateDesktop(moveToPerch: true)
         Task { await refresh() }
     }
 
@@ -1984,7 +2028,8 @@ extension Controller {
         }
         let homeID = roster.activeID
         let visitor = visit.senderID == relay.account?.id
-        if let participantID = visitor ? visit.senderDogID : visit.recipientDogID, participantID != homeID {
+        let participantID = visitor ? roster.senderDogID(for: visit, active: pet) : visit.recipientDogID
+        if let participantID, participantID != homeID {
             network = "Switch to \(visitor ? visit.senderName : visit.recipientName) to join."
             return
         }
@@ -2006,6 +2051,7 @@ extension Controller {
             }
             self.clearReward()
             self.liveVisit = visit
+            if self.desktop.isVisiting { self.updateDesktop(moveToPerch: true) }
             self.lastToss = room.sequence
             let otherID = visit.senderID == self.account?.id ? visit.recipientID : visit.senderID
             let friend = self.inbox.friends.first { $0.id == otherID }
@@ -2104,6 +2150,7 @@ extension Controller {
         playdate = nil
         tossNonce = nil
         liveMessage = ""
+        syncVisitPresence()
     }
 }
 
