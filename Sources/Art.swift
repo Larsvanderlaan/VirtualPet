@@ -275,6 +275,7 @@ struct PuppyArt {
                                  height: spriteHeightGrowth(for: breed, stage: stage) * scale)
         let jump: CGFloat
         switch breed {
+        case .yorkie: jump = 43
         case .dachshund, .corgi, .pug, .mastiff: jump = 29
         case .italianGreyhound, .boxer, .australianShepherd, .blueHeelerMix: jump = 43
         default: jump = 36

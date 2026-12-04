@@ -771,7 +771,7 @@ struct CarePanel: View {
                 let (title, instructions) = switch game {
                 case .fetch: ("Fetch", "\(app.pet.name) is fetching the ball.")
                 case .cursor: ("Cursor chase", "Move your pointer and \(app.pet.name) will chase it.")
-                case .tug: ("Tug-of-war", "Bring the loose end to your dog. Hold the end just above \(app.pet.objectPronoun) for a jump. Give the rope a firm pull to win it back.")
+                case .tug: ("Tug-of-war", "Bring the loose end to your dog. Hold it above \(app.pet.objectPronoun) for a jump. Once the rope is taut, pull firmly away until your dog lets go.")
                 case .walk: app.walkEnding
                     ? ("Ending walk…", "\(app.pet.name) is finishing the current stop.")
                     : ("On a walk", "Lead \(app.pet.name) to the grass and pause for a sniff. Click any little mess to clean up.")
