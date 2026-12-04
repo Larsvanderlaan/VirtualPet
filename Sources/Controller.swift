@@ -497,8 +497,12 @@ final class Controller: ObservableObject {
         guard inbox.friendRequestsSupported == true, let relay = client else { return }
         await run {
             let connections: [FriendConnection] = try await relay.request("friends/\(friend.id)/connections")
-            self.friendConnections[friend.id] = connections
+            self.setConnections(connections, for: friend.id)
         }
+    }
+
+    private func setConnections(_ connections: [FriendConnection], for friendID: String) {
+        friendConnections[friendID] = connections
     }
 
     func changeFriendRequest(_ action: FriendRequestAction, for id: String, name: String) async {
