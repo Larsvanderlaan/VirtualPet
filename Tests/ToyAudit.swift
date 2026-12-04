@@ -13,6 +13,8 @@ struct ToyAudit {
         let canvas = PuppyCanvas(frame: CGRect(x: 0, y: 0, width: 144,
                                                 height: PuppyCanvas.artHeight + PuppyCanvas.headroom))
         checkContacts(on: canvas)
+        checkWiggle()
+        checkDragInteraction()
         if CommandLine.arguments.count == 2 {
             let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
             try renderPreviews(to: directory, canvas: canvas)
@@ -74,6 +76,94 @@ struct ToyAudit {
             }
         }
         print("Checked toy pickup geometry for \(count) breed, age, look, and toy combinations.")
+    }
+
+    private static func checkWiggle() {
+        let dog = CGPoint(x: 120, y: 10)
+        var wiggle = ToyWiggle()
+        let near = CGPoint(x: 190, y: 30)
+        let farther = CGPoint(x: 215, y: 32)
+        let lifted = CGPoint(x: 210, y: 95)
+
+        precondition(wiggle.update(to: near, near: dog, at: 1, ready: true, reduced: false) == .perk)
+        precondition(wiggle.update(to: farther, near: dog, at: 1.18, ready: false, reduced: false) == nil)
+        precondition(wiggle.update(to: near, near: dog, at: 1.45, ready: true, reduced: false) == .follow)
+        precondition(wiggle.canFollow(near, near: dog, at: 1.55))
+        precondition(!wiggle.canFollow(lifted, near: dog, at: 1.55))
+        precondition(!wiggle.canFollow(near, near: dog, at: 2))
+        precondition(wiggle.update(to: farther, near: dog, at: 2.1, ready: true, reduced: false) == nil)
+
+        wiggle = ToyWiggle()
+        precondition(wiggle.update(to: lifted, near: dog, at: 3, ready: true, reduced: false) == .perk)
+        precondition(wiggle.update(to: CGPoint(x: 205, y: 94), near: dog, at: 3.4,
+                                  ready: true, reduced: false) == nil)
+        precondition(wiggle.update(to: near, near: dog, at: 4, ready: true, reduced: true) == nil)
+        precondition(wiggle.update(to: farther, near: dog, at: 4.4, ready: true, reduced: true) == nil)
+        print("Checked one ear perk and one short follow per gesture, with lift, pause, and Reduce Motion handling.")
+    }
+
+    @MainActor private static func checkDragInteraction() {
+        let app = NSApplication.shared
+        let playground = CGRect(x: 0, y: 0, width: 1024, height: 768)
+        let floor = playground.minY + 3
+        let toy = ToyWindow()
+        var releases: [ToyRelease] = []
+        let start = playground.midX
+        toy.offer(.tennisBall, at: start, floor: floor, scale: 1, playground: playground,
+                  onRelease: { releases.append($0) })
+        guard let panel = app.windows.first(where: { $0 is NSPanel && $0.isVisible }) else {
+            preconditionFailure("The desktop toy panel did not open")
+        }
+        func send(_ type: NSEvent.EventType, to point: CGPoint, at time: Double) {
+            let event = NSEvent.mouseEvent(with: type, location: panel.convertPoint(fromScreen: point),
+                                           modifierFlags: [], timestamp: time, windowNumber: panel.windowNumber,
+                                           context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            panel.sendEvent(event)
+        }
+        func center() -> CGPoint { CGPoint(x: panel.frame.midX, y: panel.frame.midY) }
+
+        let origin = center()
+        send(.leftMouseDown, to: origin, at: 1)
+        precondition(toy.isBeingDragged)
+        send(.leftMouseUp, to: origin, at: 1.2)
+        precondition(toy.isParked && center() == origin && releases.isEmpty)
+
+        let farther = CGPoint(x: start + 90, y: origin.y + 38)
+        send(.leftMouseDown, to: origin, at: 2)
+        send(.leftMouseDragged, to: farther, at: 2.3)
+        precondition(hypot(center().x - farther.x, center().y - farther.y) <= 1)
+        precondition(toy.heldPosition == farther)
+        send(.leftMouseUp, to: farther, at: 2.5)
+        precondition(toy.stepDrop(at: 4, floor: floor, reduced: false))
+        precondition(toy.isParked && releases.count == 1 && !releases[0].isFlick && toy.x == farther.x)
+
+        let coalesced = CGPoint(x: start + 35, y: origin.y)
+        send(.leftMouseDown, to: center(), at: 5)
+        send(.leftMouseUp, to: coalesced, at: 5.5)
+        precondition(toy.stepDrop(at: 7, floor: floor, reduced: false))
+        precondition(toy.isParked && releases.count == 2 && abs(releases[1].point.x - coalesced.x) <= 1)
+
+        toy.park(at: playground.minX + 60, floor: floor)
+        let edge = center()
+        send(.leftMouseDown, to: edge, at: 8)
+        send(.leftMouseDragged, to: CGPoint(x: edge.x - 24, y: edge.y), at: 8.2)
+        send(.leftMouseUp, to: CGPoint(x: edge.x - 24, y: edge.y), at: 8.3)
+        precondition(toy.stepDrop(at: 10, floor: floor, reduced: false))
+        precondition(toy.isParked && abs(center().x - edge.x) <= 1 && releases.count == 3 && !releases[2].isFlick)
+
+        toy.park(at: start, floor: floor)
+        send(.leftMouseDown, to: center(), at: 11)
+        let flick = CGPoint(x: start + 85, y: origin.y)
+        send(.leftMouseDragged, to: flick, at: 11.09)
+        send(.leftMouseUp, to: flick, at: 11.12)
+        precondition(releases.count == 4 && releases[3].isFlick && releases[3].landingX > flick.x)
+        precondition(!toy.isParked && !toy.stepDrop(at: 11.7, floor: floor, reduced: false))
+        precondition(center().x > flick.x && center().x < releases[3].landingX)
+        precondition(toy.stepDrop(at: 12, floor: floor, reduced: false) && toy.isParked)
+
+        toy.clear()
+        precondition(!panel.isVisible)
+        print("Checked toy clicks, drags outside the panel, coalesced releases, screen edges, and explicit removal.")
     }
 
     @MainActor private static func renderPreviews(to directory: URL, canvas: PuppyCanvas) throws {
