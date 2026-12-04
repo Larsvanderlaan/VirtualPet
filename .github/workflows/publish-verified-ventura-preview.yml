@@ -1,0 +1,41 @@
+name: Publish the verified Ventura preview
+
+on:
+  push:
+    branches: [release/ventura-verified-preview]
+    paths:
+      - .github/workflows/publish-verified-ventura-preview.yml
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Publish the previously verified universal archive
+        shell: bash
+        run: |
+          built="8f2f7753e1507d10ca9d4afb8280f33f97f0d996"
+          target="80fe403f868dc17d9336ceb285e84334c0a5258b"
+          gh api "repos/$GITHUB_REPOSITORY/compare/$built...$target" --jq '.files[].filename' > changed.txt
+          if grep -v -x -F '.github/workflows/macos-download.yml' changed.txt; then
+            printf 'The verified package source differs from the release target.\n' >&2
+            exit 1
+          fi
+          tag=v0.3.1-preview.1
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exit 0
+          fi
+          gh run download 47427330248 --repo "$GITHUB_REPOSITORY" --name VirtualPet-macOS-download --dir download
+          cd download
+          test "$(cat version.txt)" = 0.3.1
+          sha256sum -c VirtualPet-macOS.zip.sha256
+          gh release create "$tag" VirtualPet-macOS.zip VirtualPet-macOS.zip.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$target" --prerelease --latest=false \
+            --title "VirtualPet 0.3.1 macOS download" \
+            --notes "Unzip VirtualPet-macOS.zip and move VirtualPet.app to Applications. This universal app supports macOS 13 or later. Command Line Tools are unnecessary. The app is ad hoc signed and is not Apple-notarized."
