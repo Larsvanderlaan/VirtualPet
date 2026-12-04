@@ -2,18 +2,11 @@ import AppKit
 import CoreGraphics
 
 enum FetchRound {
-    case chasing(returnTo: CGFloat)
+    case chasing(returnTo: CGFloat, facing: CGFloat)
+    case reaching(returnTo: CGFloat, began: Double)
+    case lifting(returnTo: CGFloat, began: Double)
+    case turning(returnTo: CGFloat, began: Double)
     case returning
-
-    enum Next: Equatable { case pickUp(returnTo: CGFloat), finish }
-
-    func next(ballFlying: Bool, dogMoving: Bool) -> Next? {
-        guard !ballFlying && !dogMoving else { return nil }
-        switch self {
-        case .chasing(let origin): return .pickUp(returnTo: origin)
-        case .returning: return .finish
-        }
-    }
 }
 
 struct WindowLedge {
@@ -61,6 +54,7 @@ final class TennisBall {
     private var began: Double?
     private var staysOnGround = false
     private var dropHeight: CGFloat?
+    private var groundHeight: CGFloat = 9
     var flying: Bool { began != nil }
 
     init() {
@@ -75,14 +69,18 @@ final class TennisBall {
     }
 
     func mark(at x: CGFloat, floor: CGFloat) {
+        (window.contentView as? BallCanvas)?.toyScale = nil
         window.alphaValue = 0.55
         place(x: x, y: floor + 9)
     }
 
-    func toss(from start: CGFloat, to end: CGFloat, at time: Double, staysOnGround: Bool = false) {
+    func toss(from start: CGFloat, to end: CGFloat, at time: Double, staysOnGround: Bool = false,
+              groundScale: CGFloat? = nil) {
         self.start = start
         self.end = end
         self.staysOnGround = staysOnGround
+        groundHeight = groundScale.map { DogToy.tennisBall.groundHeight * $0 } ?? 9
+        (window.contentView as? BallCanvas)?.toyScale = groundScale
         dropHeight = nil
         began = time
         window.alphaValue = 1
@@ -101,7 +99,7 @@ final class TennisBall {
         if progress == 1 {
             if staysOnGround {
                 self.began = nil
-                place(x: end, y: floor + 9)
+                place(x: end, y: floor + groundHeight)
             } else {
                 clear()
             }
@@ -117,7 +115,7 @@ final class TennisBall {
             place(x: x, y: y)
         } else {
             let x = start + (end - start) * progress
-            let y = floor + 17 + CGFloat(sin(.pi * progress)) * 87 - (staysOnGround ? 8 * progress : 0)
+            let y = floor + 17 + CGFloat(sin(.pi * progress)) * 87 - (staysOnGround ? (17 - groundHeight) * progress : 0)
             place(x: x, y: y)
         }
     }
@@ -136,7 +134,13 @@ final class TennisBall {
 }
 
 private final class BallCanvas: NSView {
+    var toyScale: CGFloat? { didSet { needsDisplay = true } }
+
     override func draw(_ dirtyRect: NSRect) {
+        if let toyScale, let context = NSGraphicsContext.current?.cgContext {
+            DogToy.tennisBall.draw(in: context, at: CGPoint(x: bounds.midX, y: bounds.midY), scale: toyScale)
+            return
+        }
         let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 2, dy: 2))
         NSColor(srgbRed: 0.74, green: 0.85, blue: 0.33, alpha: 1).setFill()
         circle.fill()

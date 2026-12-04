@@ -25,6 +25,17 @@ struct LocalDogFriendship: Codable {
     var routine = VisitRoutine()
 }
 
+struct LocalPlaydateMemory: Codable, Identifiable {
+    let id: UUID
+    let homeID: UUID
+    let guestID: UUID
+    let date: Date
+    let home: Playmate
+    let guest: Playmate
+    let activity: VisitActivity
+    let receptive: Bool
+}
+
 struct DogRoster: Codable {
     var activeID = UUID()
     var otherDogs: [SavedDog] = []
@@ -32,13 +43,22 @@ struct DogRoster: Codable {
     var visitDogs: [String: UUID] = [:]
     var localFriendships: [String: LocalDogFriendship]?
     var deletedDogVisitIDs: Set<String>?
+    var memories: [LocalPlaydateMemory]?
 
-    func friendship(with dogID: UUID) -> LocalDogFriendship {
-        localFriendships?[friendshipKey(with: dogID)] ?? LocalDogFriendship()
+    func dog(id: UUID, active pet: Pet) -> SavedDog? {
+        id == activeID ? SavedDog(id: activeID, pet: pet) : otherDogs.first { $0.id == id }
     }
 
-    private func friendshipKey(with dogID: UUID) -> String {
-        [activeID.uuidString, dogID.uuidString].sorted().joined(separator: "/")
+    func friendship(with dogID: UUID) -> LocalDogFriendship {
+        friendship(between: activeID, and: dogID)
+    }
+
+    func friendship(between first: UUID, and second: UUID) -> LocalDogFriendship {
+        localFriendships?[Self.friendshipKey(first, second)] ?? LocalDogFriendship()
+    }
+
+    private static func friendshipKey(_ first: UUID, _ second: UUID) -> String {
+        [first.uuidString, second.uuidString].sorted().joined(separator: "/")
     }
 
     @discardableResult
@@ -48,6 +68,10 @@ struct DogRoster: Codable {
         guard guestID != activeID, host.kind == .dog,
               let index = otherDogs.firstIndex(where: { $0.id == guestID && $0.pet.kind == .dog }),
               !host.processed.contains(visitID), !otherDogs[index].pet.processed.contains(visitID) else { return false }
+        let memory = LocalPlaydateMemory(id: id, homeID: activeID, guestID: guestID, date: .now,
+                                         home: Playmate(pet: host), guest: Playmate(pet: otherDogs[index].pet),
+                                         activity: activity, receptive: receptive)
+        memories = Array(([memory] + (memories ?? [])).prefix(100))
         host.remember(visitID, activity.relayActivity, receptive: receptive, as: .dog)
         otherDogs[index].pet.remember(visitID, activity.relayActivity, receptive: receptive, as: .dog)
 
@@ -55,7 +79,7 @@ struct DogRoster: Codable {
         friendship.bond = min(12, 1 + min(12, max(0, friendship.bond)))
         friendship.routine.record(activity)
         var friendships = localFriendships ?? [:]
-        friendships[friendshipKey(with: guestID)] = friendship
+        friendships[Self.friendshipKey(activeID, guestID)] = friendship
         localFriendships = friendships
         return true
     }
@@ -91,15 +115,32 @@ struct DogRoster: Codable {
             removed = otherDogs.remove(at: index).pet
         }
 
+        retireDog(id: id, pet: removed)
+        return next
+    }
+
+    mutating func adoptRestoredIdentity(replacing pet: Pet, with restored: Pet) {
+        let sameAdoption: Bool
+        if let adoptedAt = pet.adoptedAt {
+            sameAdoption = adoptedAt == restored.adoptedAt
+        } else {
+            sameAdoption = restored.adoptedAt == nil && pet.name == restored.name && pet.breed == restored.breed
+        }
+        guard !sameAdoption else { return }
+        retireDog(id: activeID, pet: pet)
+        activeID = UUID()
+    }
+
+    private mutating func retireDog(id: UUID, pet: Pet) {
         // Keep visit IDs so replayed or pending visits cannot award progress to another dog.
-        let removedVisits = removed.processed.union(visitDogs.lazy.filter { $0.value == id }.map(\.key))
+        let removedVisits = pet.processed.union(visitDogs.lazy.filter { $0.value == id }.map(\.key))
         if !removedVisits.isEmpty {
             deletedDogVisitIDs = (deletedDogVisitIDs ?? []).union(removedVisits)
             visitDogs = visitDogs.filter { $0.value != id }
         }
         let removedKey = id.uuidString
         localFriendships = localFriendships?.filter { !$0.key.split(separator: "/").contains(removedKey[...]) }
-        return next
+        memories = memories?.filter { $0.homeID != id && $0.guestID != id }
     }
 
     mutating func applyVisits(_ visits: [Visit], accountID: String?, pet: inout Pet) -> Bool {
@@ -108,16 +149,21 @@ struct DogRoster: Codable {
         for dog in otherDogs { processed.formUnion(dog.pet.processed) }
         for visit in visits {
             guard deletedDogVisitIDs?.contains(visit.id) != true else { continue }
-            if visit.senderID == accountID, visit.status == "pending" || visit.status == "accepted" {
-                if visitDogs[visit.id] == nil {
-                    visitDogs[visit.id] = activeID
+            let sent = visit.senderID == accountID
+            let snapshotID = sent ? visit.senderDogID : visit.recipientDogID
+            if visit.status == "pending" || visit.status == "accepted" {
+                let id = sent ? snapshotID ?? visitDogs[visit.id] ?? activeID
+                    : (visit.status == "accepted" ? snapshotID : nil)
+                if let id, visitDogs[visit.id] != id, dog(id: id, active: pet) != nil {
+                    visitDogs[visit.id] = id
                     changed = true
                 }
                 continue
             }
-            guard visit.status != "pending", visit.status != "accepted" else { continue }
-            let dogID = visitDogs.removeValue(forKey: visit.id)
-            changed = changed || dogID != nil
+            let savedID = visitDogs.removeValue(forKey: visit.id)
+            changed = changed || savedID != nil
+            let dogID = snapshotID ?? savedID
+            if let dogID, dog(id: dogID, active: pet) == nil { continue }
             guard visit.status == "completed", let activity = visit.activity,
                   processed.insert(visit.id).inserted else { continue }
             let breed = visit.senderID == accountID ? visit.breed : visit.hostBreed
@@ -283,6 +329,15 @@ struct DogBackup: Codable {
                 try validate(dog.pet)
             }
             guard roster.visitDogs.values.allSatisfy(ids.contains) else { throw BackupError.invalid }
+            if let memories = roster.memories {
+                guard memories.count <= 100, Set(memories.map(\.id)).count == memories.count,
+                      memories.allSatisfy({ $0.homeID != $0.guestID && ids.contains($0.homeID) && ids.contains($0.guestID) })
+                else { throw BackupError.invalid }
+                for memory in memories {
+                    try validate(memory.home)
+                    try validate(memory.guest)
+                }
+            }
         }
         if let social = archive.social {
             for (address, account) in social.accounts {
@@ -292,6 +347,12 @@ struct DogBackup: Codable {
             if let address = social.selected, social.accounts[address] == nil { throw BackupError.invalid }
         }
         return archive
+    }
+
+    private static func validate(_ dog: Playmate) throws {
+        guard !dog.name.isEmpty, dog.name.unicodeScalars.count <= 28,
+              (0...1).contains(dog.social), (0...1).contains(dog.playful),
+              (0...3).contains(dog.coat), (0...2).contains(dog.stage) else { throw BackupError.invalid }
     }
 
     private static func validate(_ dog: Pet) throws {

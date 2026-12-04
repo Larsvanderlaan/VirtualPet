@@ -56,6 +56,10 @@ struct AutomaticBackupTests {
         check(try disk.readDogSave().save.pet.name == "Nori")
         try checkLocalPlaydates()
         try checkDogDeletion(disk: disk, social: social)
+        try checkVisitAttribution()
+        var firstPuppy = Pet(needsBreedChoice: true)
+        firstPuppy.feed()
+        check(firstPuppy.canChooseStartingBreed)
         print("Passed migration, roster preservation, upgrade snapshots, private encoding, retention, corrupt-save recovery, local playdate history, and dog deletion.")
     }
 
@@ -95,6 +99,34 @@ struct AutomaticBackupTests {
         let friendship = roster.friendship(with: hostID)
         check(friendship.bond == 2 && friendship.routine.favorite == .tug)
         check(active.experience == 2 && roster.otherDogs[0].pet.experience == 2)
+    }
+
+    static func checkVisitAttribution() throws {
+        var active = Pet(name: "Moose")
+        let original = SavedDog(id: UUID(), pet: Pet(name: "Pip"))
+        var roster = DogRoster()
+        roster.otherDogs = [original]
+        var visit = Visit(id: "old-fetch", senderID: "me", recipientID: "friend",
+                          senderName: "Pip", recipientName: "Buddy", social: 0.5, playful: 0.5,
+                          coat: 0, stage: 2, trick: nil, status: "completed", activity: .play,
+                          sticker: .ball, receptive: true, hasRoom: nil, playedFetch: true,
+                          breed: nil, collectibleTrick: nil)
+        visit.senderDogID = original.id
+        check(roster.applyVisits([visit], accountID: "me", pet: &active))
+        check(active.experience == 0 && roster.otherDogs[0].pet.experience == 1)
+        check(!roster.applyVisits([visit], accountID: "me", pet: &active))
+        let oldID = roster.activeID
+        active.adoptedAt = Date(timeIntervalSince1970: 100)
+        var renamed = active
+        renamed.name = "Sprig"
+        roster.adoptRestoredIdentity(replacing: active, with: renamed)
+        check(roster.activeID == oldID)
+        roster.visitDogs["awaiting-completion"] = oldID
+        renamed.adoptedAt = Date(timeIntervalSince1970: 200)
+        roster.adoptRestoredIdentity(replacing: active, with: renamed)
+        check(roster.activeID != oldID && roster.otherDogs.first?.id == original.id)
+        check(roster.visitDogs["awaiting-completion"] == nil)
+        check(roster.deletedDogVisitIDs?.contains("awaiting-completion") == true)
     }
 
     static func checkDogDeletion(disk: Disk, social: SocialSettings) throws {

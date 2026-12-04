@@ -73,9 +73,16 @@ extension Disk {
 extension DogBackup {
     static let relayLimit = 256 * 1024
 
-    func relayValues(manual: Bool) throws -> [String: Any] {
+    func relayValues(manual: Bool, includesRecentHistory: Bool = true) throws -> [String: Any] {
         guard social == nil else { throw BackupError.invalid }
-        let bytes = try JSONEncoder().encode(self)
+        var compatible = roster
+        if !includesRecentHistory {
+            compatible?.localFriendships = nil
+            compatible?.deletedDogVisitIDs = nil
+            compatible?.memories = nil
+        }
+        let snapshot = includesRecentHistory ? self : DogBackup(pet: pet, roster: compatible)
+        let bytes = try JSONEncoder().encode(snapshot)
         let value = try JSONSerialization.jsonObject(with: bytes)
         let body: [String: Any] = ["backup": value, "manual": manual]
         guard try JSONSerialization.data(withJSONObject: body).count <= Self.relayLimit else {

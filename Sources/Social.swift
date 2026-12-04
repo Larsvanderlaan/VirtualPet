@@ -101,6 +101,12 @@ struct Visit: Codable, Identifiable {
     let collectibleTrick: String?
     var hostBreed: String? = nil
     var dogLook: DogLook? = nil
+    var senderDogID: UUID? = nil
+    var recipientDogID: UUID? = nil
+    var createdAt: TimeInterval? = nil
+    var updatedAt: TimeInterval? = nil
+    var scene: VisitActivity? = nil
+    var date: Date? { (updatedAt ?? createdAt).map(Date.init(timeIntervalSince1970:)) }
     var showcase: Trick? { collectibleTrick.flatMap(Trick.init(rawValue:)) ?? trick }
     var isLegacyCatVisit: Bool { breed == Breed.cat.rawValue || hostBreed == Breed.cat.rawValue }
 }
@@ -113,6 +119,7 @@ struct Playmate: Codable {
     let stage: Int
     let breed: String?
     let dogLook: DogLook?
+    var dogID: UUID? = nil
 
     init(visit: Visit) {
         name = visit.senderName
@@ -122,6 +129,7 @@ struct Playmate: Codable {
         stage = visit.stage
         breed = visit.breed
         dogLook = visit.dogLook
+        dogID = visit.senderDogID
     }
 
     init(pet: Pet) {
@@ -141,6 +149,10 @@ struct DogDelivery: Decodable, Identifiable {
     let opened: Bool
     let canArrive: Bool
     let dog: Playmate
+    var recipientDogID: UUID? = nil
+    var recipientName: String? = nil
+    var createdAt: TimeInterval? = nil
+    var arrivedAt: TimeInterval? = nil
 
     static let noteLimit = 240
     static func newID() -> String { UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "") }
@@ -161,7 +173,28 @@ struct DogDelivery: Decodable, Identifiable {
     }
 }
 
-struct DeliveryClaim: Decodable { let claimed: Bool }
+enum DogDeliveryStatus: String, Decodable {
+    case queued, arrived, expired
+}
+
+struct SentDogDelivery: Decodable, Identifiable {
+    let id: String
+    let recipientID: String
+    let senderName: String
+    let recipientName: String
+    let isNote: Bool
+    let status: DogDeliveryStatus
+    let createdAt: TimeInterval
+    let arrivedAt: TimeInterval?
+    let expiresAt: TimeInterval?
+    let senderDogID: UUID?
+    let recipientDogID: UUID?
+}
+
+struct DeliveryClaim: Decodable {
+    let claimed: Bool
+    var claimToken: String? = nil
+}
 
 struct Toss: Decodable {
     let sequence: Int
@@ -244,6 +277,8 @@ struct Inbox: Decodable {
     var backupsSupported: Bool? = nil
     var deliveriesSupported: Bool? = nil
     var deliveries: [DogDelivery]? = nil
+    var socialHistorySupported: Bool? = nil
+    var deliveryOutbox: [SentDogDelivery]? = nil
     static let empty = Inbox(friends: [], visits: [], liveSupported: nil, addedFriend: nil,
                              collectibleTricks: nil, catsSupported: nil)
 }

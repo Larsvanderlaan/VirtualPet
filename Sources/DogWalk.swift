@@ -17,7 +17,8 @@ struct LeashWalk {
     private(set) var wasteAt = 0.0
     private(set) var finished = false
     let grassX: CGFloat
-    let startedAt: Double
+    private(set) var startedAt: Double
+    private var waitingForGround: Bool
     let breed: Breed
     let stageOfLife: Int
     private let curiosity: Double
@@ -30,10 +31,11 @@ struct LeashWalk {
     private var random: WalkRandom
     private var lastPointer: CGPoint
     private var lastMovedAt: Double
-    private var wantsToFinish = false
+    private(set) var wantsToFinish = false
 
     init(x: CGFloat, facing: CGFloat, grassX: CGFloat, pointer: CGPoint, at time: Double,
-         breed: Breed, stage: Int, temperament: Temperament, seed: UInt64 = .random(in: 1...UInt64.max)) {
+         breed: Breed, stage: Int, temperament: Temperament, waitingForGround: Bool = false,
+         seed: UInt64 = .random(in: 1...UInt64.max)) {
         self.x = x
         self.facing = facing
         self.grassX = grassX
@@ -42,6 +44,7 @@ struct LeashWalk {
         lastMovedAt = time
         startedAt = time
         lastTime = time
+        self.waitingForGround = waitingForGround
         self.breed = breed
         stageOfLife = stage
         curiosity = temperament.curious
@@ -68,6 +71,15 @@ struct LeashWalk {
 
     mutating func advance(pointer: CGPoint, visible: CGRect, limits: ClosedRange<CGFloat>, at time: Double,
                           reducedMotion: Bool = false) {
+        if waitingForGround {
+            let delay = max(0, time - startedAt)
+            startedAt += delay
+            lastTime += delay
+            lastMovedAt += delay
+            nextStop += delay
+            nextSpecial += delay
+            waitingForGround = false
+        }
         let dt = CGFloat(min(0.05, max(0, time - lastTime)))
         lastTime = time
         let pointerHere = visible.contains(pointer)

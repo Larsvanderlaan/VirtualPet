@@ -37,8 +37,11 @@ struct ToyAudit {
         var favorite = ToyInterest(offeredAt: 0)
         var other = favorite
         precondition(!favorite.investigate(at: 1, affinity: 0.9, roll: 0))
+        precondition(favorite.isNewOffer)
         precondition(favorite.investigate(at: 2, affinity: 0.9, roll: 0.88))
-        precondition(!other.investigate(at: 2, affinity: 0.2, roll: 0.88))
+        precondition(!other.investigate(at: 2, affinity: 0.2, roll: 0.88, jitter: 0.5))
+        precondition(!other.isNewOffer && (20...30).contains(other.nextCheck - 2))
+        precondition(favorite.nextCheck > other.nextCheck)
         favorite.deferUntil(at: 5, affinity: 0.9, jitter: 0.5)
         other.deferUntil(at: 5, affinity: 0.2, jitter: 0.5)
         precondition(favorite.nextCheck < other.nextCheck)

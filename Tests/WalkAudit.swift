@@ -20,6 +20,7 @@ enum WalkAudit {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         print("Checking walk movement and activity timing...")
         try checkMotion()
+        checkAttachmentAfterLanding()
         try checkStops()
         try checkBlueHeeler()
         for stage in 0...2 {
@@ -29,6 +30,17 @@ enum WalkAudit {
         try renderAnimation(to: output)
         try renderGuidedWalk(to: output)
         print("PASS: all \(Breed.allCases.filter { $0 != .cat }.count) breeds × 3 ages; motion, bounds, reversals, pauses, stops, cleanup, ending, probabilities, 30/60/120 Hz.")
+    }
+
+    static func checkAttachmentAfterLanding() {
+        let pointer = CGPoint(x: 488, y: 120)
+        var walk = LeashWalk(x: 300, facing: 1, grassX: 450, pointer: pointer, at: 100,
+                             breed: .yorkie, stage: 2, temperament: personality, waitingForGround: true)
+        walk.advance(pointer: pointer, visible: visible, limits: limits, at: 101.2)
+        precondition(walk.opacity == 0)
+        if case .attaching = walk.stage {} else { preconditionFailure("Leash must begin attaching after landing.") }
+        walk.advance(pointer: pointer, visible: visible, limits: limits, at: 101.45)
+        precondition((0.45...0.55).contains(walk.opacity))
     }
 
     static func checkMotion() throws {
