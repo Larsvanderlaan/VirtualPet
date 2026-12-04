@@ -23,18 +23,16 @@ jobs:
       - name: Check toy favorites and render pickups
         shell: bash
         run: |
-          bundle="$RUNNER_TEMP/ToyAudit.app/Contents"
-          mkdir -p "$bundle/MacOS"
-          cp Info.plist "$bundle/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable ToyAudit' "$bundle/Info.plist"
-          ln -s "$PWD/Resources" "$bundle/Resources"
+          audit="$RUNNER_TEMP/toy-audit"
+          mkdir -p "$audit"
+          ln -s "$PWD/Resources/PetSprites" "$audit/PetSprites"
           sources=()
           for source in Sources/*.swift; do
             [[ "$source" == Sources/App.swift ]] || sources+=("$source")
           done
           xcrun swiftc -O -whole-module-optimization -j 2 -swift-version 5 -target "$(uname -m)-apple-macos13.0" \
-            "${sources[@]}" Tests/ToyAudit.swift -o "$bundle/MacOS/ToyAudit"
-          "$bundle/MacOS/ToyAudit" "$RUNNER_TEMP/walk-audit"
+            "${sources[@]}" Tests/ToyAudit.swift -o "$audit/ToyAudit"
+          "$audit/ToyAudit" "$RUNNER_TEMP/walk-audit"
       - name: Show rendered audit previews
         shell: bash
         run: |

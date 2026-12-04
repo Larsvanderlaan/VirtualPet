@@ -394,6 +394,7 @@ final class Desktop {
         case bone
         case walk(LeashWalk)
         case toy(ToyRound)
+        case toyFollow(until: Double)
         case hiddenTreat(HiddenTreatTrail)
     }
 
@@ -444,6 +445,7 @@ final class Desktop {
     }
     private var toyInterest: ToyInterest?
     private var toyThrow: (x: CGFloat, at: Double)?
+    private var toyWiggle = ToyWiggle()
     private let dish = DiningBowl()
     private let walkScenery = WalkScenery()
     private var automaticWalk = false
@@ -1246,17 +1248,10 @@ final class Desktop {
         let spot = clamp(home.x + side * distance, on: screen)
         toyWindow.offer(toy, at: spot, floor: screen.visibleFrame.minY + 3, scale: mouth.scale,
                         playground: screen.visibleFrame, onGrab: { [weak self] in
-            guard let self, case .toy = self.game else { return }
-            self.endSoloPlay()
-        }, onToss: { [weak self] x in
             guard let self else { return }
-            self.toyThrow = (x, self.now)
-            self.toyInterest = ToyInterest(offeredAt: self.now)
-            self.toyOfferStatus = .offered
-            self.noticeAttention(at: self.now)
-        }) { [weak self] in
-            self?.putToyAway()
-        }
+            self.toyWiggle = ToyWiggle()
+            if case .toy = self.game { self.endSoloPlay() }
+        }, onRelease: { [weak self] in self?.releaseToy($0) })
         deskToy = toy
         toyThrow = nil
         toyInterest = ToyInterest(offeredAt: now)
@@ -1272,7 +1267,58 @@ final class Desktop {
         toyThrow = nil
         toyOfferStatus = nil
         toyWindow.clear()
-        if case .toy = game { endSoloPlay() }
+        switch game {
+        case .toy, .toyFollow: endSoloPlay()
+        default: break
+        }
+    }
+
+    private func canReactToToy(floor: CGFloat, at time: Double, duringPerk: Bool = false) -> Bool {
+        canStartSoloPlay && placement == nil && refreshment == nil && courier == nil && !mealPending
+            && home.target == nil && approachingLedge == nil && homeHasLanded(on: floor)
+            && (time >= home.until || home.pose == .idle || (duringPerk && toyWiggle.perked && home.pose == .curious))
+    }
+
+    private func stepHeldToy(floor: CGFloat, at time: Double) {
+        guard let point = toyWindow.heldPosition else { return }
+        let dog = CGPoint(x: home.x, y: floor)
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        switch toyWiggle.update(to: point, near: dog, at: time,
+                                ready: canReactToToy(floor: floor, at: time), reduced: reduced) {
+        case .perk:
+            home.canvas.facing = point.x < home.x ? -1 : 1
+            home.act(.curious, for: 0.45, now: time)
+            pacing.begin(.interaction)
+            noticeAttention(at: time)
+        case .follow:
+            toyOfferStatus = .playing
+            start(.toyFollow(until: time + 2.5), kind: .toy)
+        case nil: break
+        }
+    }
+
+    private func stopFollowingToy(at time: Double) {
+        finishSoloPlay()
+        home.act(.idle, for: 0.15, now: time)
+    }
+
+    private func releaseToy(_ release: ToyRelease) {
+        let time = now
+        if case .toyFollow = game { stopFollowingToy(at: time) }
+        noticeAttention(at: time)
+        guard release.isFlick else { return }
+        toyThrow = (release.point.x, time)
+        toyInterest = ToyInterest(offeredAt: time)
+        toyOfferStatus = .offered
+        guard deskToy == .tennisBall, let screen,
+              canReactToToy(floor: screen.visibleFrame.minY + 3, at: time, duringPerk: true),
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let mouth = PuppyArt.toyMouthLayout(for: home.canvas) else { return }
+        let affinity = DogToy.tennisBall.affinity(for: pet)
+        toyInterest = ToyInterest(offeredAt: time, delay: 0)
+        _ = toyInterest?.investigate(at: time, affinity: affinity, roll: 0)
+        startToyRound(.tennisBall, affinity: affinity, at: release.landingX, mouth: mouth,
+                      on: screen, time: time, chasingToss: true)
     }
 
     private func considerToy(on screen: NSScreen, floor: CGFloat, at time: Double) {
@@ -1302,7 +1348,11 @@ final class Desktop {
             }
             return
         }
+        startToyRound(toy, affinity: affinity, at: toyX, mouth: mouth, on: screen, time: time)
+    }
 
+    private func startToyRound(_ toy: DogToy, affinity: Double, at toyX: CGFloat, mouth: ToyMouthLayout,
+                               on screen: NSScreen, time: Double, chasingToss: Bool = false) {
         let forward = mouth.desktopGrip(for: toy, gesture: ToyGesture(dip: 1)).x
         var facing: CGFloat = home.x < toyX ? 1 : -1
         if clamp(toyX - facing * forward, on: screen) != toyX - facing * forward { facing *= -1 }
@@ -1327,11 +1377,11 @@ final class Desktop {
                              approachTo: stop, facing: facing,
                              shouldShake: toy != .tennisBall && !reduced
                                 && Double.random(in: 0..<1) < 0.32 + 0.65 * affinity,
-                             invitingPlay: invitesPlay)
+                             invitingPlay: invitesPlay, chasingToss: chasingToss)
         toyOfferStatus = .playing
         start(.toy(round), kind: .toy, countsAsAttention: false)
         let approach = stalking ? clamp(stop - facing * 34, on: screen) : stop
-        let runs = !stalking && distance > 58 && (toy == .tennisBall || affinity > 0.53)
+        let runs = chasingToss ? distance > 28 : !stalking && distance > 58 && (toy == .tennisBall || affinity > 0.53)
         let pace = runs ? min(260, max(145, distance / 2.5)) * CGFloat(breed.activity)
             : (stalking ? 43 : 89) * CGFloat(breed.activity)
         home.move(to: approach, speed: pace, then: .idle, seconds: 0.1,
@@ -1351,6 +1401,7 @@ final class Desktop {
         let lift = heavy ? 0.53 : 0.40
         switch round.phase {
         case .approach:
+            if round.chasingToss && !toyWindow.stepDrop(at: time, floor: floor, reduced: reduced) { return }
             guard home.target == nil else { return }
             if round.stalking && !reduced {
                 home.act(.bow, for: 0.47, now: time)
@@ -1506,6 +1557,7 @@ final class Desktop {
             home.canvas.playToy = nil
             home.canvas.toyGesture = nil
         }
+        if case .toyFollow = game, deskToy != nil { toyOfferStatus = .leftForLater }
         game = nil
         automaticWalk = false
         walkScenery.clear()
@@ -1603,6 +1655,23 @@ final class Desktop {
             if home.target == nil && timestamp >= home.until { settleAfterPlay(at: timestamp) }
         case .toy(let round):
             stepToy(round, on: screen, floor: floor, at: timestamp)
+        case .toyFollow(let until):
+            let dog = CGPoint(x: home.x, y: floor)
+            guard timestamp < until, let point = toyWindow.heldPosition,
+                  toyWiggle.canFollow(point, near: dog, at: timestamp),
+                  !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+                stopFollowingToy(at: timestamp)
+                return
+            }
+            let gap = point.x - home.x
+            let target = clamp(home.x + (gap < 0 ? -1 : 1) * max(0, abs(gap) - 34), on: screen)
+            let distance = abs(target - home.x)
+            if distance > 6 {
+                let pace = min(110 * CGFloat(pet.breed.temperament.activity), max(35, 2.6 * distance))
+                home.move(to: target, speed: pace, seconds: 0.1, traveling: .walk, slowArrival: true)
+            } else if home.target != nil {
+                home.act(.idle, for: 0.15, now: timestamp)
+            }
         case .hiddenTreat(let trail):
             stepHiddenTreat(trail, on: screen, floor: floor, at: timestamp)
         }
@@ -1785,7 +1854,7 @@ final class Desktop {
     }
 
     private func detectPetting(at timestamp: Double, floor: CGFloat) {
-        guard !home.isResting else { pettingGesture = PettingGesture(); return }
+        guard !home.isResting, !toyWindow.isBeingDragged else { pettingGesture = PettingGesture(); return }
         let mouse = NSEvent.mouseLocation
         let base = homeFloor ?? floor
         let height: CGFloat = home.pose == .bellyRub ? 55 : 77
@@ -1993,6 +2062,7 @@ final class Desktop {
             _ = toyWindow.stepDrop(at: timestamp, floor: floor,
                                    reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         }
+        stepHeldToy(floor: floor, at: timestamp)
         stepGame(on: screen, floor: floor, at: timestamp, delta: delta)
         if game == nil, let quietAfterPlay {
             update(with: quietAfterPlay)

@@ -120,7 +120,7 @@ struct ToyInterest {
     private var encounters = 0
     var isNewOffer: Bool { encounters == 0 }
 
-    init(offeredAt time: Double) { nextCheck = time + 1.1 }
+    init(offeredAt time: Double, delay: Double = 1.1) { nextCheck = time + delay }
 
     mutating func investigate(at time: Double, affinity: Double, roll: Double = .random(in: 0..<1),
                               jitter: Double = .random(in: 0...1)) -> Bool {
@@ -203,10 +203,52 @@ struct ToyRound {
     let facing: CGFloat
     let shouldShake: Bool
     let invitingPlay: Bool
+    let chasingToss: Bool
 
     mutating func begin(_ phase: Phase, at time: Double) {
         self.phase = phase
         began = time
+    }
+}
+
+struct ToyRelease {
+    let point: CGPoint
+    let landingX: CGFloat
+
+    var isFlick: Bool { abs(landingX - point.x) >= 30 }
+}
+
+struct ToyWiggle {
+    enum Reaction { case perk, follow }
+
+    private var previous: CGPoint?
+    private var lastMotion = -Double.infinity
+    private var lowSince: Double?
+    private(set) var perked = false
+    private var followed = false
+
+    mutating func update(to toy: CGPoint, near dog: CGPoint, at time: Double,
+                         ready: Bool, reduced: Bool) -> Reaction? {
+        if previous.map({ hypot(toy.x - $0.x, toy.y - $0.y) >= 4 }) ?? true {
+            previous = toy
+            lastMotion = time
+        }
+        let low = canFollow(toy, near: dog, at: time)
+        lowSince = low ? lowSince ?? time : nil
+        let distance = abs(toy.x - dog.x)
+        guard ready, time - lastMotion < 0.36, distance <= 175,
+              (0...125).contains(toy.y - dog.y) else { return nil }
+        if !perked {
+            perked = true
+            return .perk
+        }
+        guard !followed, !reduced, distance >= 38, let lowSince, time - lowSince >= 0.25 else { return nil }
+        followed = true
+        return .follow
+    }
+
+    func canFollow(_ toy: CGPoint, near dog: CGPoint, at time: Double) -> Bool {
+        time - lastMotion < 0.48 && abs(toy.x - dog.x) <= 190 && (0...44).contains(toy.y - dog.y)
     }
 }
 
@@ -215,8 +257,9 @@ final class ToyWindow {
     private let panel: NSPanel
     private let canvas: ToyCanvas
     private struct Drag {
-        let origin: CGPoint
+        let pointerStart: CGPoint
         let offset: CGPoint
+        var pointer: CGPoint
         var point: CGPoint
         var lastMotion: Double
         var velocity: CGFloat = 0
@@ -227,10 +270,12 @@ final class ToyWindow {
     private var drag: Drag?
     private var playground: CGRect?
     private var onGrab: (() -> Void)?
-    private var onToss: ((CGFloat) -> Void)?
+    private var onRelease: ((ToyRelease) -> Void)?
     private var restAngle: CGFloat = 0
     private(set) var x: CGFloat = 0
-    var isParked: Bool { landing == nil && drag == nil && panel.isVisible }
+    var isBeingDragged: Bool { drag != nil }
+    var isParked: Bool { landing == nil && !isBeingDragged && panel.isVisible }
+    var heldPosition: CGPoint? { drag.flatMap { $0.moved ? $0.point : nil } }
 
     init() {
         let frame = NSRect(x: 0, y: 0, width: 38, height: 27)
@@ -246,23 +291,22 @@ final class ToyWindow {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenNone, .ignoresCycle]
     }
 
-    func offer(_ toy: DogToy, at x: CGFloat, floor: CGFloat, scale: CGFloat, playground: CGRect? = nil,
-               onGrab: (() -> Void)? = nil, onToss: ((CGFloat) -> Void)? = nil, remove: @escaping () -> Void) {
+    func offer(_ toy: DogToy, at x: CGFloat, floor: CGFloat, scale: CGFloat, playground: CGRect,
+               onGrab: (() -> Void)? = nil, onRelease: ((ToyRelease) -> Void)? = nil) {
         self.x = x
         drag = nil
         self.playground = playground
         self.onGrab = onGrab
-        self.onToss = onToss
+        self.onRelease = onRelease
         restAngle = 0
         canvas.toy = toy
         canvas.scale = scale
-        canvas.click = remove
         canvas.startDrag = { [weak self] point, time in self?.beginDrag(at: point, time: time) }
         canvas.updateDrag = { [weak self] point, time in self?.moveDrag(to: point, time: time) }
-        canvas.endDrag = { [weak self] time in self?.endDrag(at: time) }
-        canvas.toolTip = "Click to put away, or drag and release to toss"
+        canvas.endDrag = { [weak self] point, time in self?.endDrag(at: point, time: time) }
+        canvas.toolTip = "Drag to move or toss"
         canvas.setAccessibilityElement(true)
-        canvas.setAccessibilityRole(.button)
+        canvas.setAccessibilityRole(.image)
         canvas.setAccessibilityLabel(toy.label)
         park(floor: floor)
     }
@@ -307,46 +351,45 @@ final class ToyWindow {
     func clear() {
         landing = nil
         drag = nil
-        canvas.click = nil
         onGrab = nil
-        onToss = nil
+        onRelease = nil
         panel.orderOut(nil)
     }
 
     private func beginDrag(at pointer: CGPoint, time: Double) {
         guard isParked else { return }
-        onGrab?()
         let center = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
         let offset = CGPoint(x: center.x - pointer.x, y: center.y - pointer.y)
-        drag = Drag(origin: center, offset: offset, point: center, lastMotion: time)
+        drag = Drag(pointerStart: pointer, offset: offset, pointer: pointer, point: center, lastMotion: time)
+        onGrab?()
     }
 
     private func moveDrag(to pointer: CGPoint, time: Double) {
-        guard var drag, let playground else { return }
+        guard var drag, let playground, pointer != drag.pointer else { return }
+        guard drag.moved || hypot(pointer.x - drag.pointerStart.x, pointer.y - drag.pointerStart.y) >= 5 else { return }
         let center = CGPoint(x: boundedX(pointer.x + drag.offset.x, in: playground),
                              y: max(playground.minY + 3 + canvas.toy.groundHeight * canvas.scale,
                                     min(playground.maxY - 18, pointer.y + drag.offset.y)))
-        guard drag.moved || hypot(center.x - drag.origin.x, center.y - drag.origin.y) >= 5 else { return }
         let delta = max(1.0 / 120, time - drag.lastMotion)
         drag.velocity = min(740, max(-740, (center.x - drag.point.x) / delta))
         drag.moved = true
         drag.lastMotion = time
+        drag.pointer = pointer
         drag.point = center
         self.drag = drag
         draw(x: center.x, y: center.y, angle: -drag.velocity / 2300, shadow: false)
     }
 
-    private func endDrag(at time: Double) {
+    private func endDrag(at pointer: CGPoint, time: Double) {
+        // A fast gesture can reach mouse-up without an intermediate drag event.
+        moveDrag(to: pointer, time: time)
         guard let drag else { return }
         self.drag = nil
-        guard drag.moved, let playground else {
-            canvas.click?()
-            return
-        }
+        guard drag.moved, let playground else { return }
         let velocity = time - drag.lastMotion <= 0.14 ? drag.velocity : 0
         let landing = boundedX(drag.point.x + 0.23 * velocity, in: playground)
         drop(from: drag.point, to: landing, at: time, lift: min(25, abs(velocity) / 24))
-        onToss?(drag.point.x)
+        onRelease?(ToyRelease(point: drag.point, landingX: landing))
     }
 
     private func boundedX(_ x: CGFloat, in frame: CGRect) -> CGFloat {
@@ -368,18 +411,17 @@ private final class ToyCanvas: NSView {
     var scale: CGFloat = 1
     var angle: CGFloat = 0
     var showsGroundShadow = true
-    var click: (() -> Void)?
     var startDrag: ((CGPoint, Double) -> Void)?
     var updateDrag: ((CGPoint, Double) -> Void)?
-    var endDrag: ((Double) -> Void)?
+    var endDrag: ((CGPoint, Double) -> Void)?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) { startDrag?(NSEvent.mouseLocation, event.timestamp) }
-    override func mouseDragged(with event: NSEvent) { updateDrag?(NSEvent.mouseLocation, event.timestamp) }
-    override func mouseUp(with event: NSEvent) { endDrag?(event.timestamp) }
-    override func accessibilityPerformPress() -> Bool {
-        click?()
-        return true
+    override func mouseDown(with event: NSEvent) { startDrag?(screenPoint(for: event), event.timestamp) }
+    override func mouseDragged(with event: NSEvent) { updateDrag?(screenPoint(for: event), event.timestamp) }
+    override func mouseUp(with event: NSEvent) { endDrag?(screenPoint(for: event), event.timestamp) }
+
+    private func screenPoint(for event: NSEvent) -> CGPoint {
+        window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
     }
 
     override func draw(_ dirtyRect: NSRect) {
