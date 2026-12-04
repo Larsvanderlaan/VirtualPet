@@ -4,6 +4,26 @@ import re, runpy, subprocess, sys, time, zipfile
 root = Path(sys.argv[1])
 compile_installer = runpy.run_path("scripts/compile-graphical-installer.py")["compile_installer"]
 launcher = Path("install-virtualpet.applescript").read_text()
+# Run the real launcher's OS gate without opening dialogs or touching ~/Applications.
+gate_launcher, count = re.subn(
+    r'(?m)^\s*set destinationFolder to .*?$',
+    '\\tset destinationFolder to "/nonexistent-virtualpet-installer-fixture"',
+    launcher, count=1,
+)
+assert count == 1
+gate_launcher, count = re.subn(
+    r"(?ms)^on showAlert\(.*?^end showAlert$",
+    lambda _: (
+        'on showAlert(heading, details, firstButton, secondButton, isWarning)\n'
+        '\tif heading is not "Install VirtualPet?" then error heading\n'
+        '\treturn false\nend showAlert'
+    ),
+    gate_launcher, count=1,
+)
+assert count == 1
+gate_check = root / "os-gate-check.scpt"
+compile_installer(gate_check, gate_launcher, Path("installer-worker.applescript").read_text())
+subprocess.run(["/usr/bin/osascript", gate_check], check=True, timeout=10)
 launcher = re.sub(
     r"(?ms)^on run\n.*?^end run$",
     "on run arguments\n\tmy startInstaller(item 1 of arguments, item 2 of arguments)\nend run",
