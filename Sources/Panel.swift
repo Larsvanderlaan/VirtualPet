@@ -1481,7 +1481,7 @@ struct CarePanel: View {
                                                                     set: { if app.pet.showsBedtimePet != $0 { app.toggleBedtimeVisibility() } }))
                 Toggle("Bark sounds", isOn: Binding(get: { app.pet.barkSounds == true },
                                                    set: { app.setBarkSounds($0) }))
-                Toggle("Occasional cursor chase", isOn: Binding(get: { app.pet.chasesCursorAutomatically },
+                Toggle("React to nearby cursor", isOn: Binding(get: { app.pet.chasesCursorAutomatically },
                                                                 set: { app.setSpontaneousCursorChase($0) }))
             }
             Menu("Display") {

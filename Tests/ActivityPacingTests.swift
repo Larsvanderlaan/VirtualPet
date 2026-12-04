@@ -51,31 +51,54 @@ struct ActivityPacingTests {
         let floorDog = CGPoint(x: 400, y: 25)
         var rolls = 0
         func sample(_ x: CGFloat?, at time: Double, y: CGFloat = 85,
+                    canGlance: Bool = true, canInvite: Bool = false, canChase: Bool = false,
                     draw: Double = 0.15) -> CursorAmbush.Reaction? {
-            ambush.reaction(to: x.map { CGPoint(x: $0, y: y) }, near: floorDog, at: time, chaseChance: 0.25) {
+            ambush.reaction(to: x.map { CGPoint(x: $0, y: y) }, near: floorDog, at: time,
+                            canGlance: canGlance, canInvite: canInvite, canChase: canChase, chaseChance: 0.25) {
                 rolls += 1
                 return draw
             }
         }
-        precondition(sample(470, at: 0) == nil && sample(470, at: 0.03) == nil)
-        precondition(sample(473, at: 0.06) == nil && rolls == 0, "A stationary or slow cursor should get no roll")
-        precondition(sample(487, at: 0.09, draw: 0.80) == nil && rolls == 1)
-        precondition(sample(503, at: 0.12) == nil && rolls == 1, "One roll per dart")
-        precondition(sample(480, at: 1, y: 175) == nil && sample(500, at: 1.04, y: 175) == nil && rolls == 1)
-        precondition(sample(470, at: 2) == nil && sample(490, at: 2.04) == .chase && rolls == 2)
-        precondition(sample(nil, at: 2.05) == nil, "Busy or hidden dogs clear the previous pointer sample")
-        precondition(sample(470, at: 20) == nil && sample(490, at: 20.03) == nil && rolls == 2)
-        precondition(sample(470, at: 85) == nil && sample(490, at: 85.03) == .glance && rolls == 3)
-        precondition(sample(470, at: 900) == nil && sample(490, at: 900.03) == .glance && rolls == 4)
-        precondition(sample(470, at: 902) == nil && sample(490, at: 902.05) == .chase && rolls == 5)
+        precondition(sample(470, at: 0, y: 172) == nil)
+        precondition(sample(470, at: 0.1, y: 169) == .glance && rolls == 0,
+                     "A slow vertical approach gets a glance during ambient cooldown")
+        precondition(sample(470, at: 10, canGlance: false) == nil)
+        precondition(sample(470, at: 11) == nil, "A parked cursor doesn't repeatedly get noticed")
+        precondition(sample(555, at: 12) == nil && sample(540, at: 13) == nil, "Ignore movement at the edge")
+        precondition(sample(580, at: 14) == nil && sample(330, at: 15) == .glance)
+        precondition(sample(nil, at: 16) == nil && sample(470, at: 17) == nil, "The glance cooldown survives reentry")
 
-        var waiting = CursorAmbush()
-        let stationary = CGPoint(x: 470, y: 85)
-        let dart = CGPoint(x: 490, y: 85)
-        precondition(waiting.reaction(to: stationary, near: floorDog, at: 9.97,
-                                      canReact: false, chaseChance: 1) == nil)
-        precondition(waiting.reaction(to: dart, near: floorDog, at: 10, chaseChance: 1) == .chase,
-                     "The first ready tick must still see a pointer sample from cooldown")
+        ambush = CursorAmbush()
+        precondition(sample(470, at: 20) == .glance)
+        precondition(sample(490, at: 20.04, canChase: true, draw: 0.80) == nil && rolls == 1)
+        precondition(sample(510, at: 20.08, canChase: true) == nil && rolls == 1, "One roll per dart")
+        precondition(sample(470, at: 21) == nil)
+        precondition(sample(490, at: 21.04, canChase: true) == .chase(invited: false) && rolls == 2,
+                     "An eligible dart uses the pointer sample from ambient cooldown")
+        precondition(sample(470, at: 900) == nil && sample(490, at: 900.03, canChase: true) == nil && rolls == 2)
+        precondition(sample(470, at: 922) == nil)
+        precondition(sample(490, at: 922.04, canChase: true) == .chase(invited: false) && rolls == 3)
+
+        ambush = CursorAmbush()
+        func wiggle(_ time: Double, y: CGFloat = 85, canInvite: Bool = true,
+                    offsets: [CGFloat] = [50, 110, 50, 110], interval: Double = 0.2) -> [CursorAmbush.Reaction] {
+            offsets.enumerated().compactMap { index, offset in
+                sample(400 + offset, at: time + Double(index) * interval, y: y,
+                       canGlance: index == 0, canInvite: canInvite)
+            }
+        }
+        precondition(wiggle(1, offsets: [60, 78, 60, 78]) == [.glance], "Small movements are just a glance")
+        precondition(wiggle(3, offsets: [50, 80, 110, 140]).isEmpty, "One-way movement isn't a play invitation")
+        precondition(wiggle(5, interval: 1).isEmpty, "Slow reversals don't start a chase")
+        precondition(wiggle(10, y: 180).isEmpty, "A high cursor doesn't start a chase")
+        precondition(sample(nil, at: 10.9) == nil)
+        precondition(wiggle(11, canInvite: false) == [.glance], "A glance can be available when chasing is disabled")
+        ambush = CursorAmbush()
+        precondition(wiggle(13) == [.glance, .chase(invited: true)] && rolls == 3,
+                     "A deliberate invitation works during a glance and outside ambient pacing")
+        precondition(wiggle(22).isEmpty, "An invited chase has its own cooldown")
+        precondition(wiggle(45) == [.chase(invited: true)] && rolls == 3,
+                     "Deliberate invitations don't wait for the spontaneous chase cooldown")
 
         let pointer = CGPoint(x: 480, y: 85)
         var round = CursorAmbush.Round(pointer: pointer, at: 100, duration: 4)
@@ -89,6 +112,11 @@ struct ActivityPacingTests {
         }
         precondition(round.pace(distance: 100, at: 104.60) < 95, "Ease off before the chase expires")
         precondition(!round.shouldContinue(pointer: pointer, dog: floorDog, at: 104.65))
+
+        var invited = CursorAmbush.Round(pointer: pointer, at: 200, invited: true, duration: 4)
+        precondition(invited.shouldContinue(pointer: pointer, dog: floorDog, at: 200.90),
+                     "An invited dog has time to take a few steps after the bow")
+        precondition(!invited.shouldContinue(pointer: pointer, dog: floorDog, at: 201.20))
     }
 
     private static func testTreatTrail() {
