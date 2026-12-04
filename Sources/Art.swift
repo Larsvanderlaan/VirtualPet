@@ -462,6 +462,7 @@ struct PuppyArt {
                                                                     bite: time == 1 ? 0 : bite, phase: phase)
             c.draw(image, in: CGRect(x: -48, y: 0, width: 96, height: 96))
             if wardrobe.sweater || wardrobe.hat {
+                c.saveGState()
                 c.translateBy(x: -48, y: 96)
                 c.scaleBy(x: 0.5, y: -0.5)
                 let movingClothes = chase != nil || pose == .walk || running || pose == .play || pose == .bow
@@ -472,17 +473,12 @@ struct PuppyArt {
                     ?? ((lowering ?? 1) < 0.4 ? .idle : frame)
                 DogClothes.draw(wardrobe, for: sprites, breed: breed, stage: stage, frame: clothingFrame, sleepArt: art,
                                 motionArt: movingClothes ? tuck ?? motionArt : nil, in: c)
+                c.restoreGState()
             }
             if leashOpacity > 0 {
-                // Restore the sprite coordinate system after drawing clothes.
-                c.saveGState()
-                if wardrobe.sweater || wardrobe.hat {
-                    c.scaleBy(x: 2, y: -2); c.translateBy(x: 48, y: -96)
-                }
-                let collar = WalkDogArt.collar(mouth: sprites.standingMouth, lowered: sprites.drinkingMuzzle,
-                                              amount: grassMotion?.lowering ?? 0)
-                WalkDogArt.drawCollar(in: c, image: image, at: collar, opacity: leashOpacity)
-                c.restoreGState()
+                let collar = WalkCollar(breed: breed, mouth: sprites.standingMouth, lowered: sprites.drinkingMuzzle,
+                                        amount: grassMotion?.lowering ?? 0)
+                collar.draw(in: c, image: image, opacity: leashOpacity)
             }
             if opacity < 1 { c.endTransparencyLayer() }
             c.restoreGState()

@@ -1718,13 +1718,14 @@ final class Desktop {
     private func drawWalk(floor: CGFloat) {
         guard case .walk(let walk) = game,
               let sprites = DogSprites.forPet(home.canvas.breed, stage: home.canvas.stage, look: home.canvas.dogLook) else { return }
-        let p = WalkDogArt.collar(mouth: sprites.standingMouth, lowered: sprites.drinkingMuzzle,
-                                 amount: walk.motion?.lowering ?? 0)
-        let scale = min(home.canvas.artBounds.width / 120, home.canvas.artBounds.height / 98)
-        let growth = PuppyArt.spriteGrowth(for: home.canvas.breed, stage: home.canvas.stage)
-        let height = PuppyArt.spriteHeightGrowth(for: home.canvas.breed, stage: home.canvas.stage)
-        let anchor = CGPoint(x: home.x + walk.facing * ((p.x - 7) / 2 - 48) * growth * scale,
-                             y: (homeFloor ?? floor) + (7 + (89 - (p.y - 8) / 2) * height) * scale)
+        let canvas = home.canvas
+        let art = canvas.artBounds
+        let rect = CGRect(x: home.window.frame.minX + art.minX,
+                          y: home.window.frame.minY + canvas.bounds.maxY - art.maxY,
+                          width: art.width, height: art.height)
+        let collar = WalkCollar(breed: canvas.breed, mouth: sprites.standingMouth, lowered: sprites.drinkingMuzzle,
+                                amount: walk.motion?.lowering ?? 0)
+        let anchor = collar.leashAnchor(in: rect, facing: canvas.facing, breed: canvas.breed, stage: canvas.stage)
         walkScenery.draw(walk, anchor: anchor, floor: floor, below: home.window)
     }
 
