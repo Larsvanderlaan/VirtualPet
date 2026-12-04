@@ -58,20 +58,20 @@ struct DrinkingMotion {
     }
 }
 
-struct WaterBowlLayout {
+struct DiningBowlLayout {
     static let surface: CGFloat = 11.5
     let scale: CGFloat
     let forward: CGFloat
     let mouthRow: CGFloat
     let tongueLength: CGFloat
 
-    init(muzzle: CGPoint, artScale: CGFloat, growth: CGFloat, heightGrowth: CGFloat) {
+    init(muzzle: CGPoint, contents: DishContents, artScale: CGFloat, growth: CGFloat, heightGrowth: CGFloat) {
         scale = min(1.18, max(0.66, 0.88 * growth * artScale))
-        let mouthGap = 3.7 * scale
+        let mouthGap = (contents == .water ? 3.7 : 2.8) * scale
         let raisedHeight = Self.surface * scale + mouthGap
         // Match drawDog's floor inset, standing offset, and row-178 paw anchor.
         mouthRow = 2 * (89 - (raisedHeight / artScale - 7) / heightGrowth)
-        forward = (muzzle.x / 2 - 48) * growth * artScale + 2.5 * scale
+        forward = (muzzle.x / 2 - 48) * growth * artScale + (contents == .water ? 2.5 : 1.5) * scale
         tongueLength = mouthGap / (heightGrowth * artScale)
     }
 }
@@ -100,7 +100,7 @@ enum DrinkingArt {
     }
 
     static func lowering(_ standing: CGImage, from start: CGPoint, to lowered: CGImage, from end: CGPoint,
-                         mouthRow: CGFloat, amount: CGFloat) -> CGImage? {
+                         mouthRow: CGFloat, mouthX: CGFloat? = nil, amount: CGFloat) -> CGImage? {
         let size = DogSprites.tile
         let bounds = CGRect(x: 0, y: 0, width: size, height: size)
         let color = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
@@ -114,7 +114,7 @@ enum DrinkingArt {
               let down = dipped.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
         original.draw(standing, in: bounds)
         dipped.draw(lowered, in: bounds)
-        let mouth = CGPoint(x: start.x + (end.x - start.x) * amount,
+        let mouth = CGPoint(x: start.x + ((mouthX ?? end.x) - start.x) * amount,
                             y: start.y + (mouthRow - start.y) * amount)
         // Align the two heads as they change poses. The warp tapers toward the shoulders.
         func weight(at x: Int) -> CGFloat {

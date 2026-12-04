@@ -55,6 +55,8 @@ struct BedtimeTests {
         desktop.home.window.orderOut(nil)
         var gamesStarted = 0
         desktop.onSoloPlay = { if $0 != nil { gamesStarted += 1 } }
+        var offeredToy: DogToy?
+        desktop.onDeskToy = { offeredToy = $0 }
         desktop.home.goToBed(at: desktop.home.x, for: 90,
                              now: ProcessInfo.processInfo.systemUptime, alreadyTuckedIn: true)
         let until = desktop.home.until
@@ -62,6 +64,9 @@ struct BedtimeTests {
         desktop.throwBall(at: 0.8)
         desktop.chaseCursor()
         desktop.playTug()
+        desktop.walkDog()
+        desktop.offerToy(.tennisBall)
+        precondition(offeredToy == nil, "Toys should wait until the dog is awake")
         desktop.giveBone()
         desktop.cue(.spin, learned: true)
         desktop.react(.play, "play")
@@ -71,11 +76,23 @@ struct BedtimeTests {
         let wokeAt = ProcessInfo.processInfo.systemUptime
         precondition(desktop.home.isLeavingBed)
         desktop.playTug()
+        desktop.walkDog()
         precondition(gamesStarted == 0)
         // Repeated requests must not restart or interrupt the exit.
         for _ in 0..<5 { desktop.wakeFromNap() }
         desktop.home.draw(floor: 3, now: wokeAt + 8, delta: 1 / 30)
         precondition(desktop.home.target != nil)
+        for frame in 1...120 {
+            desktop.home.draw(floor: 3, now: wokeAt + 8 + Double(frame) / 30, delta: 1 / 30)
+        }
+        precondition(!desktop.home.isResting && desktop.home.target == nil)
+        desktop.walkDog()
+        precondition(gamesStarted == 1, "A walk should be available again when waking is complete")
+        desktop.endSoloPlay()
+        desktop.offerToy(.tennisBall)
+        precondition(offeredToy == .tennisBall)
+        desktop.putToyAway()
+        precondition(offeredToy == nil)
         desktop.home.hideApproachBed()
         pet.quiet = true
         pet.hideBedtimePet = true

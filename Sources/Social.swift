@@ -121,6 +121,16 @@ struct Playmate: Codable {
         breed = visit.breed
         dogLook = visit.dogLook
     }
+
+    init(pet: Pet) {
+        name = pet.name
+        social = pet.temperament.social
+        playful = pet.temperament.playful
+        coat = pet.coat
+        stage = pet.stage
+        breed = pet.appearance.rawValue
+        dogLook = pet.dogLook
+    }
 }
 
 struct DogDelivery: Decodable, Identifiable {
@@ -176,6 +186,7 @@ struct SocialSettings: Codable {
     var accounts: [String: Account] = [:]
     var ownerName: String?
     var visitRoutines: [String: VisitRoutine]?
+    var relayBackups: [String: RelayBackupPreference]?
 
     func routine(with friendID: String) -> VisitActivity? {
         guard let key = routineKey(for: friendID) else { return nil }
@@ -227,6 +238,7 @@ struct Inbox: Decodable {
     var largeDogsSupported: Bool? = nil
     var friendRequestsSupported: Bool? = nil
     var friendRequests: [FriendRequest]? = nil
+    var backupsSupported: Bool? = nil
     var deliveriesSupported: Bool? = nil
     var deliveries: [DogDelivery]? = nil
     static let empty = Inbox(friends: [], visits: [], liveSupported: nil, addedFriend: nil,

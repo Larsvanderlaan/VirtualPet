@@ -35,6 +35,7 @@ try {
     if (!sqlite.prepare("SELECT 1 FROM pragma_table_info('deliveries') WHERE name = 'dog_look'").get()) {
         sqlite.exec(readFileSync(new URL("drizzle/0005_delivery_dog_looks.sql", import.meta.url), "utf8"));
     }
+    sqlite.exec(readFileSync(new URL("drizzle/0006_dog_backups.sql", import.meta.url), "utf8"));
     sqlite.exec("COMMIT");
 } catch (error) {
     sqlite.exec("ROLLBACK");
@@ -72,7 +73,7 @@ const server = createServer(async (incoming, reply) => {
         let size = 0;
         for await (const chunk of incoming) {
             size += chunk.length;
-            if (size > 4096) {
+            if (size > (url.pathname === "/v1/backups" ? 256 * 1024 : 4096)) {
                 reply.writeHead(413, {"Content-Type": "application/json"});
                 reply.end(JSON.stringify({error: "Request is too large."}));
                 return;
@@ -81,7 +82,7 @@ const server = createServer(async (incoming, reply) => {
         }
         const result = await worker.fetch(new Request(url, {
             method, headers: incoming.headers, body: method === "GET" || method === "HEAD" ? undefined : Buffer.concat(chunks)
-        }), {DB});
+        }), {DB, BACKUP_ADMIN_TOKEN: process.env.VIRTUALPET_BACKUP_ADMIN_TOKEN});
         reply.writeHead(result.status, Object.fromEntries(result.headers));
         reply.end(Buffer.from(await result.arrayBuffer()));
     } catch {

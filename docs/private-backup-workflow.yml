@@ -1,0 +1,27 @@
+# Copy to .github/workflows/dog-backups.yml in a SEPARATE PRIVATE repository.
+# Copy scripts/export-relay-backups.py into that repository too.
+name: Private daily dog ledger
+on:
+  schedule:
+    - cron: '17 10 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: private-dog-ledger
+  cancel-in-progress: false
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Archive the relay ledger into this private repository
+        env:
+          VIRTUALPET_RELAY_URL: ${{ vars.VIRTUALPET_RELAY_URL }}
+          VIRTUALPET_BACKUP_ADMIN_TOKEN: ${{ secrets.VIRTUALPET_BACKUP_ADMIN_TOKEN }}
+          VIRTUALPET_BACKUP_REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/export-relay-backups.py

@@ -20,11 +20,44 @@ struct SavedDog: Codable, Identifiable {
     var pet: Pet
 }
 
+struct LocalDogFriendship: Codable {
+    var bond = 0
+    var routine = VisitRoutine()
+}
+
 struct DogRoster: Codable {
     var activeID = UUID()
     var otherDogs: [SavedDog] = []
     // Outgoing visits can finish after the dog that left has been swapped out.
     var visitDogs: [String: UUID] = [:]
+    var localFriendships: [String: LocalDogFriendship]?
+
+    func friendship(with dogID: UUID) -> LocalDogFriendship {
+        localFriendships?[friendshipKey(with: dogID)] ?? LocalDogFriendship()
+    }
+
+    private func friendshipKey(with dogID: UUID) -> String {
+        [activeID.uuidString, dogID.uuidString].sorted().joined(separator: "/")
+    }
+
+    @discardableResult
+    mutating func recordPlaydate(id: UUID, guestID: UUID, activity: VisitActivity,
+                                 receptive: Bool, host: inout Pet) -> Bool {
+        let visitID = id.uuidString
+        guard guestID != activeID, host.kind == .dog,
+              let index = otherDogs.firstIndex(where: { $0.id == guestID && $0.pet.kind == .dog }),
+              !host.processed.contains(visitID), !otherDogs[index].pet.processed.contains(visitID) else { return false }
+        host.remember(visitID, activity.relayActivity, receptive: receptive, as: .dog)
+        otherDogs[index].pet.remember(visitID, activity.relayActivity, receptive: receptive, as: .dog)
+
+        var friendship = self.friendship(with: guestID)
+        friendship.bond = min(12, 1 + min(12, max(0, friendship.bond)))
+        friendship.routine.record(activity)
+        var friendships = localFriendships ?? [:]
+        friendships[friendshipKey(with: guestID)] = friendship
+        localFriendships = friendships
+        return true
+    }
 
     mutating func activate(_ dog: SavedDog, replacing pet: Pet) {
         let previous = SavedDog(id: activeID, pet: pet)
@@ -85,7 +118,7 @@ extension Disk {
         } catch let error as CocoaError where [.fileNoSuchFile, .fileReadNoSuchFile].contains(error.code) {
             // A failed legacy import can leave only pet.json or social.json.
         }
-        try save(state, DogSave.fileName)
+        try save(state, DogSave.fileName, preservingPreviousSave: false)
     }
 }
 
@@ -203,7 +236,7 @@ struct DogBackup: Codable {
         return output
     }
 
-    private static func decode(_ data: Data) throws -> Self {
+    static func decode(_ data: Data) throws -> Self {
         guard data.count <= fileLimit,
               let archive = try? JSONDecoder().decode(Self.self, from: data) else { throw BackupError.invalid }
         guard archive.version == 1 || archive.version == 2 else { throw BackupError.version }

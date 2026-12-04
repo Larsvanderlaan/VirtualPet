@@ -210,6 +210,22 @@ struct DogFace {
         return canvas.makeImage()
     }
 
+    func chewing(_ image: CGImage, at muzzle: CGPoint, amount: CGFloat) -> CGImage? {
+        let color = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let canvas = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                     bytesPerRow: image.width * 4, space: color,
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let pixels = canvas.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        canvas.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let original = Data(bytes: pixels, count: canvas.bytesPerRow * canvas.height)
+        let chin = Feature(muzzle.x - 2, muzzle.y + 1, mouth.width * 0.8, mouth.height * 0.9)
+        original.withUnsafeBytes { bytes in
+            reshape(chin, in: canvas, source: bytes.bindMemory(to: UInt8.self), target: pixels,
+                    power: 1 + 0.36 * amount, lift: -2.45 * amount)
+        }
+        return canvas.makeImage()
+    }
+
     func barking(_ resting: CGImage, toward open: CGImage, amount: CGFloat) -> CGImage? {
         guard let canvas = CGContext(data: nil, width: resting.width, height: resting.height, bitsPerComponent: 8,
                                      bytesPerRow: resting.width * 4, space: CGColorSpaceCreateDeviceRGB(),

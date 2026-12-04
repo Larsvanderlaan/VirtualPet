@@ -67,6 +67,7 @@ struct CarePanel: View {
             Text("VirtualPet couldn’t read your save. Restore a backup or start fresh. Your old save will be kept.")
                 .font(.system(size: 12))
                 .fixedSize(horizontal: false, vertical: true)
+            button("Open Automatic Backups…", icon: "folder") { app.openAutomaticBackups() }
             button("Restore from File…", icon: "doc", primary: true) { app.chooseDogBackup() }
             button("Restore from Link…", icon: "link") { app.pasteDogRestoreLink() }
             if app.canUndoRestore {
@@ -299,7 +300,10 @@ struct CarePanel: View {
     }
 
     private var firstPuppySetupButton: some View {
-        button("Set Up Puppy…", icon: "pawprint", primary: true) { app.chooseFirstPuppy() }
+        button("Set Up Puppy…", icon: "pawprint", primary: true) {
+            closePanel()
+            Task { @MainActor in app.chooseFirstPuppy() }
+        }
             .disabled(!app.canManageDogs)
     }
 
@@ -309,8 +313,20 @@ struct CarePanel: View {
             ForEach(app.roster.otherDogs) { dog in
                 Button("\(dog.pet.name) · \(dog.pet.breed.name)") { app.switchDog(to: dog.id) }
             }
+            if !app.localPlaymates.isEmpty {
+                Menu("Playdate with…") {
+                    ForEach(app.localPlaymates) { dog in
+                        Button("\(dog.pet.name) · \(dog.pet.breed.name)") {
+                            if app.startLocalPlaydate(with: dog.id) { open(.play) }
+                        }
+                    }
+                }
+            }
             Divider()
-            Button("Adopt a Puppy…") { app.chooseNewPuppy() }
+            Button("Adopt a Dog…") {
+                closePanel()
+                Task { @MainActor in app.chooseNewDog() }
+            }
             if app.pet.experience > 0 {
                 Button("Start Over as a Puppy…") { app.restartDogGrowth() }
             }
@@ -327,7 +343,12 @@ struct CarePanel: View {
 
     private var play: some View {
         Group {
-            soloPlay
+            if let visit = app.localPlaydate {
+                localPlaydateCard(visit)
+            } else {
+                soloPlay
+            }
+            if app.pet.kind == .dog { toys }
             card {
                 DisclosureGroup(isExpanded: $tricksExpanded) {
                     VStack(alignment: .leading, spacing: 9) {
@@ -539,7 +560,9 @@ struct CarePanel: View {
                 case .fetch: ("Fetch", "\(app.pet.name) is fetching the ball.")
                 case .cursor: ("Cursor chase", "Move your pointer and \(app.pet.name) will chase it.")
                 case .tug: ("Tug-of-war", "Bring the loose end to your dog. Hold the end just above \(app.pet.objectPronoun) for a jump. Give the rope a firm pull to win it back.")
+                case .walk: ("On a walk", "Move your cursor to hold the leash. Lead \(app.pet.name) to the grass and pause to let \(app.pet.objectPronoun) sniff. Click any little mess to clean up; End walk finishes the current stop.")
                 case .bone: ("Chew time", "\(app.pet.name) is enjoying a bone.")
+                case .toy: ("Toy time", "\(app.pet.name) is playing on \(app.pet.possessivePronoun) own.")
                 }
                 section(title)
                 Text(instructions).fixedSize(horizontal: false, vertical: true)
@@ -571,6 +594,10 @@ struct CarePanel: View {
                     quickAction("Tug-of-war", icon: "hand.draw") { app.playTug() }
                     quickAction("Give bone", icon: "gift") { app.giveBone() }
                 }
+                quickAction("Take a walk", icon: "figure.walk") {
+                    app.walkDog()
+                    closePanel()
+                }
                 Text("Move your mouse back and forth over your dog to pet \(app.pet.objectPronoun).")
                     .foregroundStyle(forest)
                     .fixedSize(horizontal: false, vertical: true)
@@ -580,6 +607,38 @@ struct CarePanel: View {
         .disabled(!app.canPlaySolo && app.soloPlay == nil)
         .onChange(of: app.canPlaySolo) { if !$0 { app.clearFetchAim() } }
         .onDisappear { app.clearFetchAim() }
+    }
+
+    private var toys: some View {
+        card {
+            HStack {
+                section("Toys")
+                Spacer()
+                Menu {
+                    ForEach(DogToy.allCases) { toy in
+                        Button { app.giveToy(toy) } label: { Label(toy.label, systemImage: toy.icon) }
+                    }
+                } label: {
+                    Label("Give a toy", systemImage: "gift")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .disabled(!app.canPlaySolo || app.aimingFetch)
+            }
+            let favorite = app.pet.favoriteToy
+            Label("\(app.pet.name)’s favorite is the \(favorite.label.lowercased()).", systemImage: "heart.fill")
+                .foregroundStyle(forest)
+                .fixedSize(horizontal: false, vertical: true)
+            if let toy = app.deskToy {
+                HStack {
+                    Label(toy.label, systemImage: toy.icon)
+                    Spacer()
+                    button("Put away", icon: nil) { app.putToyAway() }
+                        .accessibilityLabel("Put away \(toy.label.lowercased())")
+                }
+            }
+        }
+        .font(.system(size: 11))
     }
 
     private var friends: some View {
@@ -617,7 +676,7 @@ struct CarePanel: View {
                                 button("Decline", icon: nil) { Task { await app.decline(visit) } }
                             }
                         }
-                        .disabled(app.busy || app.playing != nil || app.liveVisit != nil)
+                        .disabled(app.busy || app.isInVisit)
                     }
                 }
             }
@@ -940,7 +999,7 @@ struct CarePanel: View {
                     button("Join live", icon: "tennisball", primary: true) {
                         Task { await app.joinPlaydate(visit) }
                     }
-                    .disabled(app.busy || app.playing != nil || app.liveVisit != nil)
+                    .disabled(app.busy || app.isInVisit)
                 } else {
                     Text(visit.status == "pending" ? "Waiting" : "Visiting")
                         .font(.system(size: 10, weight: .medium)).foregroundStyle(forest)
@@ -975,6 +1034,36 @@ struct CarePanel: View {
         }
     }
 
+    private var visitActivityPicker: some View {
+        HStack(spacing: 8) {
+            Picker("Activity", selection: Binding<VisitActivity?>(get: { app.selectedActivity }, set: {
+                if let activity = $0 { app.choose(activity) }
+            })) {
+                Text("Choose an activity").tag(nil as VisitActivity?)
+                ForEach(app.availableVisitActivities) { activity in
+                    Text(activity.label).tag(Optional(activity))
+                }
+            }
+            .labelsHidden()
+            .accessibilityLabel("Visit activity")
+            if let activity = app.selectedActivity, activity != .fetch || app.liveVisit == nil {
+                button("Again", icon: "arrow.clockwise") { app.choose(activity) }
+                    .accessibilityLabel("Repeat visit activity")
+            }
+        }
+    }
+
+    private func localPlaydateCard(_ visit: LocalPlaydate) -> some View {
+        card {
+            section("Playdate with \(visit.guest.pet.name)")
+            Text(visit.message)
+                .font(.system(size: 11))
+                .fixedSize(horizontal: false, vertical: true)
+            visitActivityPicker
+            button("End playdate", icon: "stop.circle") { app.finishLocalPlaydate() }
+        }
+    }
+
     private func visitCard(_ visit: Visit) -> some View {
         card {
             section("Visiting with \(visit.senderName)")
@@ -983,23 +1072,8 @@ struct CarePanel: View {
             if let trick = visit.showcase {
                 button("Watch \(trick.label.lowercased())", icon: "sparkles") { app.showTrick() }
             }
-            HStack(spacing: 8) {
-                Picker("Activity", selection: Binding<VisitActivity?>(get: { app.selectedActivity }, set: {
-                    if let activity = $0 { app.choose(activity) }
-                })) {
-                    Text("Choose an activity").tag(nil as VisitActivity?)
-                    ForEach(app.availableVisitActivities) { activity in
-                        Text(activity.label).tag(Optional(activity))
-                    }
-                }
-                .labelsHidden()
-                .accessibilityLabel("Visit activity")
-                if let activity = app.selectedActivity, activity != .fetch || app.liveVisit == nil {
-                    button("Again", icon: "arrow.clockwise") { app.choose(activity) }
-                        .accessibilityLabel("Repeat visit activity")
-                }
-            }
-            .disabled(app.busy)
+            visitActivityPicker
+                .disabled(app.busy)
             if app.liveVisit?.id == visit.id {
                 liveControls
             } else if app.offersLive {
@@ -1047,7 +1121,7 @@ struct CarePanel: View {
                 button("Give a treat", icon: "gift", primary: true) { app.reward() }
             }
             if app.soloPlay != nil {
-                button("End play", icon: "stop.circle") { app.endSoloPlay() }
+                button(app.soloPlay == .walk ? "End walk" : "End play", icon: "stop.circle") { app.endSoloPlay() }
             }
         }
         .padding(.horizontal, 19)
@@ -1059,7 +1133,10 @@ struct CarePanel: View {
     private var settings: some View {
         Menu {
             if app.pet.kind == .dog {
-                Button("Edit Dog…") { app.editDogProfile() }
+                Button("Edit Dog…") {
+                    closePanel()
+                    Task { @MainActor in app.editDogProfile() }
+                }
                     .disabled(!app.canManageDogs)
                 Divider()
             }
@@ -1082,6 +1159,17 @@ struct CarePanel: View {
                     .disabled(app.busy)
             }
             Menu("Backup") {
+                Button("Open Automatic Backups…") { app.openAutomaticBackups() }
+                Divider()
+                Toggle("Daily relay backups", isOn: Binding(get: { app.dailyRelayBackups },
+                    set: { app.setDailyRelayBackups($0) }))
+                    .disabled(app.busy || app.relayBackupBusy || app.inbox.backupsSupported != true)
+                Text(app.relayBackupSummary)
+                Button("Back Up to Relay Now") { Task { await app.backUpDogsNow() } }
+                    .disabled(app.busy || app.relayBackupBusy || !app.dailyRelayBackups)
+                Button("Restore from Relay…") { Task { await app.restoreRelayBackup() } }
+                    .disabled(app.busy || app.relayBackupBusy || app.inbox.backupsSupported != true)
+                Divider()
                 Button("Save Backup File…") { app.saveDogBackup() }
                 Button("Copy Restore Link") { app.copyDogRestoreLink() }
                 Divider()

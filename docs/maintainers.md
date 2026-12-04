@@ -47,7 +47,7 @@ Enter the HTTPS address from the deployment output under **Settings → Friends 
 
 With the Apple Command Line Tools installed, run `./build.sh` from the repository root. The app appears at `build/VirtualPet.app`. Pass a destination path followed by `--universal` to build for both Apple silicon and Intel.
 
-App data lives under `~/Library/Application Support/VirtualPet`. Feeding, training, and habits stay on the Mac. The relay stores pet names, optional owner names, friend requests, friendship history, visits, live tosses, and deliveries. The app shows recent letters only to their recipient. The relay stores letter text, so its operator can read it. Owner names appear only to direct friends. Window perches use window geometry on the Mac.
+App data lives under `~/Library/Application Support/VirtualPet`. Feeding, training, and habits stay on the Mac unless the user enables daily dog backups. Those snapshots contain the complete dog roster and progress, without relay credentials or letters. The relay stores pet names, optional owner names, friend requests, friendship history, visits, live tosses, and deliveries. The app shows recent letters only to their recipient. The relay stores letter text, so its operator can read it. Owner names appear only to direct friends. Window perches use window geometry on the Mac.
 
 ## Verify a source download
 
@@ -67,6 +67,38 @@ Increase both version fields in `Info.plist`. Run `scripts/package-release.sh La
 
 Set `VIRTUALPET_RELAY_URL` to a working relay HTTPS origin before packaging to connect new installs automatically when they open **Friends**.
 
+## Private daily dog backups and operator ledger
+
+Deploy migration `Relay/drizzle/0006_dog_backups.sql` before deploying the updated Worker (`npx wrangler d1 migrations apply DB --remote`, then `npx wrangler deploy`). The local runner applies it on startup. The app asks each account whether to enable backups. Older apps and people who decline remain usable; the ledger marks accounts without snapshots. This covers anyone on the relay, including friends of friends.
+
+Snapshots are limited to 256 KiB and 100 inactive dogs per account. The server retains at most 30 snapshots per account. Automatic uploads are immutable within their UTC day; manual backups add a snapshot. Local app snapshots retain up to 30 files and preserve all dogs and relay accounts before a new build/day changes an existing save. Files have owner-only permissions. The installer continues to replace only the app bundle. Restoration always uses confirmation and Undo Last Restore.
+
+Dog backups include names, breeds, gender, traits, progress, training, visit identifiers, and appearance preferences. They omit SocialSettings, relay tokens, invite codes, owner names, and letters. Only the authenticated account can manage its snapshots. The operator API uses a separate secret and is disabled until configured. Transport uses HTTPS; the operator and hosting provider can read the stored states. These backups are not end-to-end encrypted.
+
+Generate a separate 64-character hexadecimal operator secret (for example, `openssl rand -hex 32`). In the Relay folder, store it using `npx wrangler secret put BACKUP_ADMIN_TOKEN`. For a local relay, supply `VIRTUALPET_BACKUP_ADMIN_TOKEN`. Never include this key, a GitHub token, or a D1 token in the app or public repository.
+
+Use `Authorization: Bearer <operator secret>` with these read-only routes:
+
+| Route | Result |
+| --- | --- |
+| `GET /admin/backups` | All registered accounts and their latest complete dog state, or `latest: null` if none exists. |
+| `GET /admin/backups/export` | All retained snapshots. |
+
+Both return up to 10 records and a `next` cursor; pass it as `?after=...`. Metadata timestamps use server UTC Unix seconds. `backup.savedAt` uses the Swift archive epoch; assess freshness using the metadata. Closed or offline apps cannot upload new changes; their previous backup remains available. Losing the relay account requires its original credentials to fetch backups; local backup files preserve those credentials.
+
+### Optional daily archive in a separate private GitHub repository
+
+Create a **separate private repository**. Copy `scripts/export-relay-backups.py` and `docs/private-backup-workflow.yml` into it, putting the workflow at `.github/workflows/dog-backups.yml`. Set the repository variable `VIRTUALPET_RELAY_URL` to the relay HTTPS origin and the secret `VIRTUALPET_BACKUP_ADMIN_TOKEN` to the operator key. The workflow uses that private repository's `github.token` with contents-write permission. Run **Run workflow** once to verify setup; it then runs daily. GitHub scheduled jobs can be delayed.
+
+The exporter verifies that the destination is private before reading dog states and before each write, and never follows redirects with tokens. It writes the latest state of each backed-up account under `snapshots/YYYY-MM-DD/ACCOUNT_ID.json`, a dated ledger, and `ledger/latest.json`. Accounts without backups have `lastBackupAt: null`. It archives the latest uploaded state; it cannot query people's Macs.
+
+For a trusted server scheduler, configure `VIRTUALPET_RELAY_URL`, `VIRTUALPET_BACKUP_ADMIN_TOKEN`, `VIRTUALPET_BACKUP_REPOSITORY=owner/private-repo`, and `GH_TOKEN`, then run `python3 scripts/export-relay-backups.py` daily. The GitHub token needs contents read/write permission only on the private archive repository. The exporter rejects a public destination.
+
+Relay retention and opt-out deletion do not erase exported files or Git history. Private archives persist until the operator removes them and, where needed, their history. Keep this separate retention policy in mind before enabling exports.
+
+### Backup checks
+
+Run `node --test Relay/tests/backups.test.mjs` with Node 22.13+, and `python3 -m unittest discover -s tests -p 'test_*.py'`. On macOS, run `bash scripts/test-backups.sh` to check legacy migration, roster preservation, pre-update snapshots, private encoding, retention, and corrupt-save recovery. Tests use temporary saves and an in-memory database.
 
 ## Behavior timing
 
@@ -87,7 +119,7 @@ The base timings below are randomized. Ordinary quiet intervals scale modestly w
 | Sneeze or tail chase | Wait 300–620 seconds after the last surprise finishes |
 | Automatic cursor chase | At least 150–270 seconds between opportunities; requires a nearby cursor and a receptive dog |
 
-Explicit bedtime continues until the owner wakes the dog. Fetch, cursor chase, tug, bones, tricks, hover petting, and routine scheduling cannot interrupt a nap or its exit animation. Feeding wakes the dog gradually and serves the meal after the exit finishes. Shared naps also finish their wake-up sequence before play resumes.
+Explicit bedtime continues until the owner wakes the dog. Fetch, cursor chase, tug, bones, toys, leash walks, tricks, hover petting, and routine scheduling cannot interrupt a nap or its exit animation. Feeding wakes the dog gradually and serves the meal after the exit finishes. Shared naps also finish their wake-up sequence before play resumes.
 
 Run `bash scripts/test-bedtime.sh` on macOS to check timing, protected play commands, and all 195 combinations of 13 dog breeds, three growth stages, and five bed styles. Pass an output directory to render wake-up contact sheets for visual review.
 

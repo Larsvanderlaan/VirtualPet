@@ -10,6 +10,55 @@ permissions:
   contents: read
 
 jobs:
+  walk-audit:
+    name: Check leash walks and toy play across breeds
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check movement and render walk artwork
+        run: bash scripts/check-leash-walk.sh "$RUNNER_TEMP/walk-audit"
+      - name: Check toy favorites and render pickups
+        shell: bash
+        run: |
+          bundle="$RUNNER_TEMP/ToyAudit.app/Contents"
+          mkdir -p "$bundle/MacOS"
+          cp Info.plist "$bundle/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable ToyAudit' "$bundle/Info.plist"
+          ln -s "$PWD/Resources" "$bundle/Resources"
+          sources=()
+          for source in Sources/*.swift; do
+            [[ "$source" == Sources/App.swift ]] || sources+=("$source")
+          done
+          xcrun swiftc -O -whole-module-optimization -j 2 -swift-version 5 -target "$(uname -m)-apple-macos13.0" \
+            "${sources[@]}" Tests/ToyAudit.swift -o "$bundle/MacOS/ToyAudit"
+          "$bundle/MacOS/ToyAudit" "$RUNNER_TEMP/walk-audit"
+      - name: Show rendered audit previews
+        shell: bash
+        run: |
+          for preview in "$RUNNER_TEMP/walk-audit/"*.png; do
+            sips -s format jpeg -s formatOptions 65 "$preview" --out "${preview%.png}.jpg" >/dev/null
+          done
+          python3 - "$RUNNER_TEMP/walk-audit" <<'PY'
+          import base64, pathlib, sys
+          for image in sorted(pathlib.Path(sys.argv[1]).glob("*.jpg")):
+              data = base64.b64encode(image.read_bytes()).decode("ascii")
+              chunks = [data[i:i+8192] for i in range(0, len(data), 8192)]
+              for index, chunk in enumerate(chunks):
+                  prefix = "TOY_PREVIEW" if image.stem.startswith("toy-preview-") else "WALK_PREVIEW"
+                  print(f"{prefix}:{image.name}:{index}:{len(chunks)}:{chunk}")
+          PY
+      - name: Upload walk artwork
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: VirtualPet-walk-audit
+          path: |
+            ${{ runner.temp }}/walk-audit/*.png
+            ${{ runner.temp }}/walk-audit/*.gif
+          if-no-files-found: error
+
   build:
     name: Build the packaged source on macOS
     runs-on: macos-15
@@ -38,6 +87,27 @@ jobs:
           bash build.sh "$RUNNER_TEMP/VirtualPet.app" --universal
           xcrun lipo "$RUNNER_TEMP/VirtualPet.app/Contents/MacOS/VirtualPet" -verify_arch arm64 x86_64
           /usr/bin/codesign --verify --deep --strict "$RUNNER_TEMP/VirtualPet.app"
+
+      - name: Check local dog save preservation
+        shell: bash
+        run: bash scripts/test-backups.sh
+
+      - name: Check tug jump across breeds and growth stages
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/virtualpet-source/VirtualPet"
+          bundle="$RUNNER_TEMP/TugJumpCheck.app/Contents"
+          mkdir -p "$bundle/MacOS"
+          cp Info.plist "$bundle/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable TugJumpCheck' "$bundle/Info.plist"
+          ln -s "$RUNNER_TEMP/VirtualPet.app/Contents/Resources" "$bundle/Resources"
+          sources=()
+          for source in Sources/*.swift; do
+            [[ "$source" == Sources/App.swift ]] || sources+=("$source")
+          done
+          xcrun swiftc -O -j 2 -swift-version 5 -target "$(uname -m)-apple-macos13.0" \
+            "${sources[@]}" scripts/check-tug-jump.swift -o "$bundle/MacOS/TugJumpCheck"
+          "$bundle/MacOS/TugJumpCheck"
 
       - name: Check activity pacing and bed transitions
         shell: bash
@@ -97,3 +167,17 @@ jobs:
           gh attestation verify download/VirtualPet-source.zip --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/verified-source.yml" \
             --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+
+  backups:
+    name: Check private relay backups and exports
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+      - run: node --test Relay/tests/backups.test.mjs
+      - run: python3 -m unittest discover -s tests -p 'test_*.py'

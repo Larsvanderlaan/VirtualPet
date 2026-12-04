@@ -2,6 +2,16 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct LocalPlaydate {
+    let id = UUID()
+    let guest: SavedDog
+    let companion: Playmate
+    let bond: Int
+    var activity: VisitActivity? = nil
+    var receptive = false
+    var message: String
+}
+
 @MainActor
 final class Controller: ObservableObject {
     @Published private(set) var pet: Pet
@@ -18,6 +28,7 @@ final class Controller: ObservableObject {
     @Published private(set) var network = ""
     @Published private(set) var relayNeedsReconnect: String?
     @Published private(set) var playing: Visit?
+    @Published private(set) var localPlaydate: LocalPlaydate?
     @Published private(set) var selectedActivity: VisitActivity?
     @Published private(set) var newFriendID: String?
     @Published private(set) var liveVisit: Visit?
@@ -26,10 +37,13 @@ final class Controller: ObservableObject {
     @Published private(set) var liveMessage = ""
     @Published var showingFriends = false
     @Published var inviteText = ""
+    @Published private(set) var relayBackupBusy = false
+    @Published private(set) var relayBackupStatus = ""
     @Published private(set) var recoveryRequired = false
     private(set) var shouldOfferFirstPuppySetup = false
     @Published private(set) var soloPlay: SoloPlay?
     @Published private(set) var aimingFetch = false
+    @Published private(set) var deskToy: DogToy?
     @Published private(set) var resting = false
     @Published private(set) var waking = false
 
@@ -46,6 +60,7 @@ final class Controller: ObservableObject {
     private var tossNonce: String?
     private var lastToss = 0
     private var clickAction: (() -> Void)?
+    private var puppySetup: PuppySetup?
     var badge: ((Int) -> Void)?
 
     var server: String? { social.selected }
@@ -86,12 +101,11 @@ final class Controller: ObservableObject {
         pet.masteredTricks.filter { $0 != .tailChase && (!$0.isCollectible || inbox.collectibleTricks == true) }
     }
     var canToss: Bool {
-        guard let playdate, playdate.status == "accepted" else { return false }
+        guard !pet.quiet, !resting, let playdate, playdate.status == "accepted" else { return false }
         return playdate.otherOnline && playdate.turnID == account?.id && !tossBusy
     }
-    var canPlaySolo: Bool {
-        !pet.quiet && !resting && liveVisit == nil && playing == nil && soloPlay == nil
-    }
+    var isInVisit: Bool { playing != nil || liveVisit != nil || localPlaydate != nil }
+    var canPlaySolo: Bool { !pet.quiet && !desktop.isResting && !isInVisit && soloPlay == nil }
     var incoming: [Visit] {
         inbox.visits.filter {
             $0.recipientID == account?.id && ($0.status == "pending" || $0.status == "accepted" && !$0.isLegacyCatVisit)
@@ -133,6 +147,7 @@ final class Controller: ObservableObject {
         desktop.onHabit = { [weak self] habit in self?.notice(habit) }
         desktop.onSoloPlay = { [weak self] game in self?.soloPlay = game }
         desktop.onFetchAim = { [weak self] aiming in self?.aimingFetch = aiming }
+        desktop.onDeskToy = { [weak self] toy in self?.deskToy = toy }
         save()
         poll = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in await self?.refresh() }
@@ -249,12 +264,25 @@ final class Controller: ObservableObject {
         desktop.playTug()
     }
 
+    func walkDog() {
+        guard canPlaySolo else { return }
+        desktop.walkDog()
+        note = "Move your cursor to lead \(pet.name). Pause at the grass to explore."
+    }
+
     func giveBone() {
         guard canPlaySolo else { return }
         desktop.giveBone()
     }
 
-    func endSoloPlay() { desktop.endSoloPlay() }
+    func giveToy(_ toy: DogToy) {
+        guard canPlaySolo else { return }
+        desktop.offerToy(toy)
+    }
+
+    func putToyAway() { desktop.putToyAway() }
+
+    func endSoloPlay() { desktop.requestEndSoloPlay() }
 
     func reward() {
         guard !pet.quiet, !desktop.isResting else { clearReward(); return }
@@ -285,6 +313,10 @@ final class Controller: ObservableObject {
         if pet.quiet {
             clearReward()
             leavePlaydate()
+            if localPlaydate != nil {
+                finishLocalPlaydate()
+                return
+            }
         }
         save()
     }
@@ -371,6 +403,7 @@ final class Controller: ObservableObject {
             _ = try await self.select(address)
             self.network = "Connected."
         }
+        await synchronizeRelayBackup()
     }
 
     func configureFriendsRelay() {
@@ -412,6 +445,7 @@ final class Controller: ObservableObject {
             self.inviteText = ""
             self.network = "Friend added. You can send your first visit."
         }
+        await synchronizeRelayBackup()
     }
 
     func copyInvite() {
@@ -428,7 +462,7 @@ final class Controller: ObservableObject {
     }
 
     func refresh() async {
-        guard let relay = client, relay.server != relayNeedsReconnect else { return }
+        guard !relayBackupBusy, let relay = client, relay.server != relayNeedsReconnect else { return }
         await run {
             let name = self.pet.name
             let ownerName = self.social.ownerName
@@ -446,6 +480,7 @@ final class Controller: ObservableObject {
             if self.network.isEmpty || self.network.hasPrefix("Could") { self.network = "Connected." }
             await self.presentDelivery(on: relay)
         }
+        await synchronizeRelayBackup()
     }
 
     func sendDelivery(to friend: Friend, id: String, note: String? = nil) async -> Bool {
@@ -493,8 +528,8 @@ final class Controller: ObservableObject {
     }
 
     private func presentDelivery(on relay: Relay) async {
-        guard readingLetter == nil, pendingTrick == nil, pendingHabit == nil, playing == nil,
-              liveVisit == nil, desktop.canShowDelivery,
+        guard readingLetter == nil, pendingTrick == nil, pendingHabit == nil, !isInVisit,
+              desktop.canShowDelivery,
               let next = deliveries.last(where: { $0.canArrive && $0.dog.breed != Breed.cat.rawValue }) else { return }
         do {
             let response: DeliveryClaim = try await relay.request("deliveries/\(next.id)/arrive", [:])
@@ -558,8 +593,12 @@ final class Controller: ObservableObject {
     }
 
     func host(_ visit: Visit) async {
-        guard !visit.isLegacyCatVisit, let relay = client, liveVisit == nil,
+        guard !visit.isLegacyCatVisit, let relay = client, liveVisit == nil, localPlaydate == nil,
               playing == nil || playing?.id == visit.id else { return }
+        guard !pet.quiet, !desktop.isResting else {
+            network = "Choose Wake up before starting a playdate."
+            return
+        }
         await run {
             if visit.status == "pending" {
                 let updated: Inbox = try await relay.request("visits/\(visit.id)/accept", [:])
@@ -568,7 +607,10 @@ final class Controller: ObservableObject {
             guard let active = self.incoming.first(where: { $0.id == visit.id && $0.status == "accepted" }) else {
                 return
             }
-            if self.pet.quiet { self.toggleQuiet() }
+            guard !self.pet.quiet, !self.desktop.isResting else {
+                self.network = "Choose Wake up before welcoming \(active.senderName)."
+                return
+            }
             self.playing = active
             self.selectedActivity = nil
             self.chosenVisitScene = nil
@@ -610,7 +652,7 @@ final class Controller: ObservableObject {
     }
 
     private var canShareDogActivities: Bool {
-        pet.kind == .dog && playing.map { $0.breed != Breed.cat.rawValue } == true
+        pet.kind == .dog && (localPlaydate != nil || playing.map { $0.breed != Breed.cat.rawValue } == true)
     }
 
     var availableVisitActivities: [VisitActivity] {
@@ -621,22 +663,44 @@ final class Controller: ObservableObject {
     }
 
     func choose(_ activity: VisitActivity) {
-        guard let visit = playing else { return }
-        guard activity != .fetch || liveVisit == nil else { return }
-        guard availableVisitActivities.contains(activity) else { return }
-        if pet.quiet { toggleQuiet() }
+        guard activity != .fetch || liveVisit == nil, availableVisitActivities.contains(activity) else { return }
+        let temperament: VisitTemperament
+        if let localPlaydate {
+            temperament = VisitTemperament(home: pet.temperament, guest: localPlaydate.companion,
+                                           homeBreed: pet.appearance, bond: localPlaydate.bond)
+        } else if let visit = playing {
+            temperament = visitTemperament(for: visit)
+        } else {
+            return
+        }
+        guard !pet.quiet, !desktop.isResting else {
+            note = "Let the dogs finish resting, or choose Wake up."
+            return
+        }
         let warmedUp = selectedActivity == .space || selectedActivity == .sniff || selectedActivity == .nap
         selectedActivity = activity
-        let receptive = visitTemperament(for: visit).isReceptive(afterWarmup: warmedUp)
+        let receptive = temperament.isReceptive(afterWarmup: warmedUp)
         let scene = desktop.activity(activity, receptive: receptive)
-        chosenVisitScene = scene == .play && !receptive ? nil : scene
+        let completed = scene == .play && !receptive ? nil : scene
+        let message: String
         switch scene {
-        case .space: network = "The dogs settle down side by side."
-        case .sniff: network = "They take turns sniffing."
-        case .play: network = receptive ? "They're having a good romp." : "One pup hangs back. Try sniffing or giving them space."
-        case .tug: network = "They tug on the same rope."
-        case .nap: network = "They curl up together on one big bed."
-        case .fetch: network = "The dogs are playing fetch."
+        case .space: message = "The dogs settle down side by side."
+        case .sniff: message = "They take turns sniffing."
+        case .play: message = receptive ? "They're having a good romp." : "One pup hangs back. Try sniffing or giving them space."
+        case .tug: message = "They tug on the same rope."
+        case .nap: message = "They curl up together on one big bed."
+        case .fetch: message = "The dogs are playing fetch."
+        }
+        if var localPlaydate {
+            if let completed {
+                localPlaydate.activity = completed
+                localPlaydate.receptive = receptive
+            }
+            localPlaydate.message = message
+            self.localPlaydate = localPlaydate
+        } else {
+            chosenVisitScene = completed
+            network = message
         }
     }
 
@@ -742,13 +806,16 @@ final class Controller: ObservableObject {
             readingLetter = nil
             desktop.clearCourier()
             playing = nil
-            selectedActivity = nil
-            desktop.clearVisit()
+            if localPlaydate == nil {
+                selectedActivity = nil
+                desktop.clearVisit()
+            }
         }
         configuration.selected = address
         configuration.ownerName = social.ownerName
         try disk.save(DogSave(pet: pet, social: configuration, roster: roster), DogSave.fileName)
         social = configuration
+        relayBackupStatus = ""
         relayNeedsReconnect = nil
         saveProblem = nil
         lastRemoteName = inviteCode == nil ? name : nil
@@ -821,7 +888,7 @@ final class Controller: ObservableObject {
     }
 
     private func notice(_ habit: Habit) {
-        guard pendingTrick == nil, playing == nil, liveVisit == nil else { return }
+        guard pendingTrick == nil, !isInVisit else { return }
         clearReward()
         pendingHabit = habit
         startRewardWindow(24)
@@ -837,7 +904,7 @@ final class Controller: ObservableObject {
     }
 
     private func clickDog() {
-        if !pet.quiet && !desktop.isResting && playing == nil && liveVisit == nil && pendingHabit == nil
+        if !pet.quiet && !desktop.isResting && !isInVisit && pendingHabit == nil
             && pendingTrick == nil && soloPlay == nil && !aimingFetch {
             cue(.come)
         }
@@ -846,57 +913,144 @@ final class Controller: ObservableObject {
 }
 
 extension Controller {
-    var canManageDogs: Bool { !recoveryRequired && !busy && !tossBusy && playing == nil && liveVisit == nil }
+    var canManageDogs: Bool { !recoveryRequired && !busy && !relayBackupBusy && !tossBusy && !isInVisit }
+    var localPlaymates: [SavedDog] {
+        guard pet.kind == .dog else { return [] }
+        return roster.otherDogs.filter { $0.id != roster.activeID && $0.pet.kind == .dog }
+    }
+
+    @discardableResult
+    func startLocalPlaydate(with id: UUID) -> Bool {
+        guard canManageDogs, let guest = localPlaymates.first(where: { $0.id == id }) else { return false }
+        let companion = Playmate(pet: guest.pet)
+        let friendship = roster.friendship(with: id)
+        let temperament = VisitTemperament(home: pet.temperament, guest: companion,
+                                           homeBreed: pet.appearance, bond: friendship.bond)
+        let message: String
+        if temperament.hangsBack {
+            message = "One pup is hanging back. A quiet hello might help."
+        } else if friendship.bond >= 4 {
+            message = "They’re already wagging at each other."
+        } else {
+            message = "\(guest.pet.name) is here to play."
+        }
+        let visit = LocalPlaydate(guest: guest, companion: companion, bond: friendship.bond, message: message)
+        guard !pet.quiet, !desktop.isResting else {
+            note = "Choose Wake up before starting a playdate."
+            return false
+        }
+        guard desktop.greet(companion, id: visit.id.uuidString, bond: friendship.bond,
+                            favorite: friendship.routine.favorite?.relayActivity,
+                            routine: friendship.routine.favorite, wardrobe: guest.pet.wardrobe) else {
+            note = "Your dogs need an active display to start a playdate."
+            return false
+        }
+        clearReward()
+        localPlaydate = visit
+        selectedActivity = nil
+        note = ""
+        return true
+    }
+
+    func finishLocalPlaydate() {
+        guard let visit = localPlaydate else { return }
+        localPlaydate = nil
+        selectedActivity = nil
+        if pet.quiet { desktop.clearVisit() } else { desktop.sendHome() }
+
+        if let activity = visit.activity {
+            var updatedPet = pet
+            var updatedRoster = roster
+            if updatedRoster.recordPlaydate(id: visit.id, guestID: visit.guest.id, activity: activity,
+                                           receptive: visit.receptive, host: &updatedPet) {
+                pet = updatedPet
+                roster = updatedRoster
+            }
+        }
+        note = "\(visit.guest.pet.name) is heading back."
+        save()
+    }
 
     func chooseFirstPuppy() {
         guard canManageDogs, pet.canChooseStartingBreed else { return }
-        let dogID = roster.activeID
-        let setup = PuppySetup(.firstPuppy(pet), namesInUse: otherDogNames)
-        guard let selection = setup.run(), canManageDogs, roster.activeID == dogID,
-              pet.canChooseStartingBreed else { return }
-        applyDogProfile(selection, firstPuppy: true)
+        showPuppySetup(.firstPuppy(pet), namesInUse: otherDogNames)
     }
 
     func editDogProfile() {
         guard canManageDogs, pet.kind == .dog else { return }
-        let dogID = roster.activeID
-        let setup = PuppySetup(.edit(pet), namesInUse: otherDogNames)
-        guard let selection = setup.run(), canManageDogs, roster.activeID == dogID, pet.kind == .dog else { return }
-        applyDogProfile(selection, firstPuppy: false)
+        showPuppySetup(.edit(pet), namesInUse: otherDogNames)
     }
 
-    private func applyDogProfile(_ selection: PuppySetup.Selection, firstPuppy: Bool) {
+    private func showPuppySetup(_ mode: PuppySetup.Mode, namesInUse: [String]) {
+        if let puppySetup {
+            puppySetup.show()
+            return
+        }
+        let dogID = roster.activeID
+        puppySetup = PuppySetup(mode, namesInUse: namesInUse) { [weak self] draft in
+            guard let self else { return false }
+            guard self.canManageDogs else {
+                self.showDogSetupMessage("Try again in a moment or after the current visit ends.")
+                return false
+            }
+            switch mode {
+            case .adoption:
+                return self.adoptPuppy(draft)
+            case .firstPuppy:
+                guard self.roster.activeID == dogID, self.pet.canChooseStartingBreed else {
+                    self.showDogSetupMessage("Reopen dog setup from the menu for the active dog.")
+                    return false
+                }
+                return self.applyDogProfile(draft, firstPuppy: true)
+            case .edit:
+                guard self.roster.activeID == dogID, self.pet.kind == .dog else {
+                    self.showDogSetupMessage("Reopen Edit Dog from the menu for the active dog.")
+                    return false
+                }
+                return self.applyDogProfile(draft, firstPuppy: false)
+            }
+        } onClose: { [weak self] in
+            self?.puppySetup = nil
+        }
+        puppySetup?.show()
+    }
+
+    private func showDogSetupMessage(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "Dog setup is unavailable right now"
+        alert.informativeText = message
+        alert.runModal()
+    }
+
+    private func applyDogProfile(_ selection: Pet, firstPuppy: Bool) -> Bool {
         var dog = pet
         let name = Self.cleanedPetName(selection.name)
         if !name.isEmpty { dog.name = name }
-        dog.chosenBreed = selection.breed.rawValue
-        dog.dogGender = selection.gender
-        dog.chosenDogLook = selection.look
+        dog.chosenBreed = selection.chosenBreed
+        dog.dogGender = selection.dogGender
+        dog.chosenDogLook = selection.chosenDogLook
         dog.needsBreedChoice = false
-        saveAndShowDog(dog, roster: roster, message: firstPuppy ? "Meet \(dog.name)!" : "Saved \(dog.name)’s details.",
-                       resetDesktop: firstPuppy || dog.breed != pet.breed)
+        return saveAndShowDog(dog, roster: roster, message: firstPuppy ? "Meet \(dog.name)!" : "Saved \(dog.name)’s details.",
+                              resetDesktop: firstPuppy || dog.breed != pet.breed)
     }
 
     private var otherDogNames: [String] { roster.otherDogs.map(\.pet.name) }
 
-    func chooseNewPuppy() {
+    func chooseNewDog() {
         guard canManageDogs else { return }
-        let setup = PuppySetup(.adoption(pet.breed), namesInUse: otherDogNames + [pet.name])
-        guard let selection = setup.run() else { return }
-        adoptPuppy(breed: selection.breed, name: selection.name, gender: selection.gender, look: selection.look)
+        showPuppySetup(.adoption(pet.breed), namesInUse: otherDogNames + [pet.name])
     }
 
-    func adoptPuppy(breed: Breed, name: String, gender: DogGender? = nil, look: DogLook? = nil) {
-        guard canManageDogs, breed != .cat else { return }
-        let cleaned = Self.cleanedPetName(name)
-        let puppyName = cleaned.isEmpty ? PuppyNames.suggestion(excluding: otherDogNames + [pet.name]) : cleaned
-        var puppy = Pet(name: puppyName, adoptedAt: .now, chosenBreed: breed.rawValue,
-                        dogGender: gender, chosenDogLook: look)
-        puppy.startingTraits = puppy.traits
-        puppy.assignSpecialtyIfNeeded()
+    private func adoptPuppy(_ draft: Pet) -> Bool {
+        var dog = draft
+        let cleaned = Self.cleanedPetName(dog.name)
+        dog.name = cleaned.isEmpty ? PuppyNames.suggestion(excluding: otherDogNames + [pet.name]) : cleaned
+        dog.adoptedAt = .now
+        dog.startingTraits = dog.traits
+        dog.assignSpecialtyIfNeeded()
         var updatedRoster = roster
-        updatedRoster.activate(SavedDog(id: UUID(), pet: puppy), replacing: pet)
-        saveAndShowDog(puppy, roster: updatedRoster, message: "Meet \(puppy.name)!")
+        updatedRoster.activate(SavedDog(id: UUID(), pet: dog), replacing: pet)
+        return saveAndShowDog(dog, roster: updatedRoster, message: "Meet \(dog.name)!")
     }
 
     func switchDog(to id: UUID) {
@@ -928,13 +1082,14 @@ extension Controller {
         saveAndShowDog(restored, roster: roster, message: "\(restored.name)’s growth was restored.")
     }
 
+    @discardableResult
     private func saveAndShowDog(_ dog: Pet, roster updatedRoster: DogRoster, message: String,
-                                resetDesktop: Bool = true) {
+                                resetDesktop: Bool = true) -> Bool {
         do {
             try disk.save(DogSave(pet: dog, social: social, roster: updatedRoster), DogSave.fileName)
         } catch {
             reportBackupError(error)
-            return
+            return false
         }
         pet = dog
         roster = updatedRoster
@@ -947,6 +1102,7 @@ extension Controller {
         desktop.update(with: pet, moveToPerch: resetDesktop)
         note = message
         Task { await refresh() }
+        return true
     }
 }
 
@@ -1061,8 +1217,8 @@ extension Controller {
     }
 
     private func installRestoredSave(_ backup: DogBackup) throws {
-        guard !busy, !tossBusy else {
-            throw RelayFailure(error: "A playdate or relay change is syncing. Try restoring again in a moment.")
+        guard !busy, !relayBackupBusy, !tossBusy else {
+            throw RelayFailure(error: "A playdate, backup, or relay change is syncing. Try restoring again in a moment.")
         }
         var restored = backup.pet
         if restored.startingTraits == nil { restored.startingTraits = restored.traits }
@@ -1086,12 +1242,14 @@ extension Controller {
         roster = restoredRoster
         social = configuration
         recoveryRequired = false
+        relayBackupStatus = ""
         relayNeedsReconnect = nil
         saveProblem = nil
         lastRemoteName = nil
         lastRemoteOwnerName = nil
         lastRemoteDetails = nil
         playing = nil
+        localPlaydate = nil
         selectedActivity = nil
         newFriendID = nil
         inbox = .empty
@@ -1115,8 +1273,12 @@ extension Controller {
 
 extension Controller {
     func joinPlaydate(_ visit: Visit) async {
-        guard !visit.isLegacyCatVisit, let relay = client, liveVisit == nil,
+        guard !visit.isLegacyCatVisit, let relay = client, liveVisit == nil, localPlaydate == nil,
               playing == nil || playing?.id == visit.id else { return }
+        guard !pet.quiet, !desktop.isResting else {
+            network = "Choose Wake up before starting a playdate."
+            return
+        }
         await run {
             let room: Playdate = try await relay.request("visits/\(visit.id)/live/join", self.relayAppearance)
             guard room.status == "accepted" else {
@@ -1128,7 +1290,11 @@ extension Controller {
                 self.network = "This playdate needs two dogs."
                 return
             }
-            if self.pet.quiet { self.toggleQuiet() }
+            guard !self.pet.quiet, !self.desktop.isResting else {
+                let _: Playdate? = try? await relay.request("visits/\(visit.id)/live/leave", [:])
+                self.network = "Choose Wake up before starting a playdate."
+                return
+            }
             self.clearReward()
             self.liveVisit = visit
             self.lastToss = room.sequence
@@ -1229,5 +1395,158 @@ extension Controller {
         playdate = nil
         tossNonce = nil
         liveMessage = ""
+    }
+}
+
+extension Controller {
+    private var relayBackupKey: String? {
+        guard let server, let account else { return nil }
+        return server + "/" + account.id
+    }
+
+    var dailyRelayBackups: Bool {
+        guard let key = relayBackupKey else { return false }
+        return social.relayBackups?[key]?.enabled == true
+    }
+
+    var relayBackupSummary: String {
+        if !relayBackupStatus.isEmpty { return relayBackupStatus }
+        guard let key = relayBackupKey else { return "Connect to a relay to back up your dogs." }
+        if social.relayBackups?[key]?.deletePending == true { return "Waiting to delete relay backups." }
+        guard dailyRelayBackups else { return "Daily relay backups are off." }
+        if let date = social.relayBackups?[key]?.lastSavedAt {
+            return "Last backup: " + date.formatted(date: .abbreviated, time: .shortened)
+        }
+        return "Waiting for the first relay backup."
+    }
+
+    func openAutomaticBackups() {
+        do {
+            try FileManager.default.createDirectory(at: disk.automaticBackups, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            NSWorkspace.shared.open(disk.automaticBackups)
+        } catch { reportBackupError(error) }
+    }
+
+    private func storeBackupPreference(_ preference: RelayBackupPreference, key: String) {
+        var preferences = social.relayBackups ?? [:]
+        preferences[key] = preference
+        social.relayBackups = preferences
+        save()
+    }
+
+    private func askToEnableRelayBackups() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Back up your dogs each day?"
+        alert.informativeText = "Save all your dogs, traits, training, and progress to \(server ?? "your relay") while VirtualPet is open and connected. The relay keeps up to 30 snapshots. Only your relay account and the relay operator can read them. Relay passwords and letters are excluded. Restoring always asks first. You can turn this off and delete relay backups in Settings → Backup."
+        alert.addButton(withTitle: "Enable Daily Backups")
+        alert.addButton(withTitle: "Not Now")
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    func setDailyRelayBackups(_ enabled: Bool) {
+        guard !busy, !relayBackupBusy, !recoveryRequired, let key = relayBackupKey,
+              inbox.backupsSupported == true, enabled != dailyRelayBackups else { return }
+        var preference = social.relayBackups?[key] ?? RelayBackupPreference()
+        if enabled {
+            guard askToEnableRelayBackups(), relayBackupKey == key else { return }
+            preference.enabled = true
+            preference.deletePending = false
+        } else {
+            let alert = NSAlert()
+            alert.messageText = "Turn off daily relay backups?"
+            alert.informativeText = "This also deletes the snapshots stored on your relay when it next connects. Your local dogs and backup files stay on this Mac. Any copies previously exported by the relay operator are separate."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Turn Off and Delete")
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertSecondButtonReturn, relayBackupKey == key else { return }
+            preference.enabled = false
+            preference.deletePending = true
+            preference.lastDailyDay = nil
+            preference.lastSavedAt = nil
+        }
+        relayBackupStatus = ""
+        storeBackupPreference(preference, key: key)
+        Task { await synchronizeRelayBackup() }
+    }
+
+    func backUpDogsNow() async { await synchronizeRelayBackup(manual: true) }
+
+    private func synchronizeRelayBackup(manual: Bool = false) async {
+        guard !busy, !relayBackupBusy, !recoveryRequired, saveProblem == nil,
+              inbox.backupsSupported == true, let relay = client, let key = relayBackupKey,
+              relay.server != relayNeedsReconnect else { return }
+        // Also protects the nested AppKit modal run loop against another timer-triggered upload.
+        relayBackupBusy = true
+        defer { relayBackupBusy = false }
+        var preference: RelayBackupPreference
+        if let previous = social.relayBackups?[key] {
+            preference = previous
+        } else {
+            // Ask once per account; an update never silently uploads an existing local save.
+            preference = RelayBackupPreference(enabled: askToEnableRelayBackups())
+            guard relayBackupKey == key else { return }
+            storeBackupPreference(preference, key: key)
+            guard saveProblem == nil else { return }
+        }
+        if !preference.enabled && preference.deletePending != true { return }
+        if preference.enabled && !manual && preference.lastDailyDay == BackupDay.key() { return }
+        do {
+            if preference.deletePending == true {
+                let result: RelayBackupDeletion = try await relay.request("backups/delete", [:])
+                guard relayBackupKey == key, result.deleted else { return }
+                preference.deletePending = false
+                storeBackupPreference(preference, key: key)
+                relayBackupStatus = "Relay backups deleted."
+                return
+            }
+            // Omit SocialSettings, which contains relay account credentials.
+            let snapshot = DogBackup(pet: pet, roster: roster)
+            let stored: RelaySnapshot = try await relay.request("backups", snapshot.relayValues(manual: manual))
+            guard relayBackupKey == key else { return }
+            preference.lastSavedAt = stored.date
+            if !manual { preference.lastDailyDay = BackupDay.key(stored.date) }
+            storeBackupPreference(preference, key: key)
+            relayBackupStatus = "Last backup: " + stored.date.formatted(date: .abbreviated, time: .shortened)
+        } catch {
+            if relayBackupKey == key { relayBackupStatus = "Backup pending: " + error.localizedDescription }
+        }
+    }
+
+    func restoreRelayBackup() async {
+        guard !busy, !relayBackupBusy, !recoveryRequired, let relay = client, let key = relayBackupKey else { return }
+        relayBackupBusy = true
+        do {
+            let list: RelaySnapshotList = try await relay.request("backups")
+            guard relayBackupKey == key else { relayBackupBusy = false; return }
+            guard !list.snapshots.isEmpty else {
+                relayBackupStatus = "No relay backups yet."
+                relayBackupBusy = false
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = "Choose a dog backup"
+            alert.informativeText = "Choose a dated snapshot. You can review the date before replacing your dogs."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Review Restore")
+            let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 340, height: 26))
+            for (index, snapshot) in list.snapshots.enumerated() {
+                picker.addItem(withTitle: "\(index + 1). " + snapshot.date.formatted(date: .abbreviated, time: .standard)
+                    + " · \(snapshot.dogCount) " + (snapshot.dogCount == 1 ? "dog" : "dogs"))
+            }
+            alert.accessoryView = picker
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertSecondButtonReturn else { relayBackupBusy = false; return }
+            let selected = list.snapshots[picker.indexOfSelectedItem]
+            let downloaded: RelaySnapshotDownload = try await relay.request("backups/" + selected.id)
+            guard relayBackupKey == key else { relayBackupBusy = false; return }
+            let backup = try downloaded.backup.validatedRelayBackup()
+            relayBackupBusy = false
+            try confirmDogRestore(backup)
+        } catch {
+            relayBackupBusy = false
+            reportBackupError(error)
+        }
     }
 }
