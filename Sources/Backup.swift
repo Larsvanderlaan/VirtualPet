@@ -68,10 +68,12 @@ struct DogRoster: Codable {
 }
 
 extension Disk {
-    func readDogSave() throws -> DogSave {
-        if let current = try read(DogSave.self, DogSave.fileName) { return current }
-        return DogSave(pet: try read(Pet.self, "pet.json") ?? Pet(needsBreedChoice: true),
-                       social: try read(SocialSettings.self, "social.json") ?? SocialSettings())
+    func readDogSave() throws -> (save: DogSave, isNewDog: Bool) {
+        if let current = try read(DogSave.self, DogSave.fileName) { return (current, false) }
+        let savedPet = try read(Pet.self, "pet.json")
+        let social = try read(SocialSettings.self, "social.json") ?? SocialSettings()
+        let pet = savedPet ?? Pet(name: PuppyNames.suggestion(), needsBreedChoice: true)
+        return (DogSave(pet: pet, social: social), savedPet == nil)
     }
 
     func recoverDogSave(_ state: DogSave) throws {
