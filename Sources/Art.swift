@@ -322,7 +322,7 @@ struct PuppyArt {
         let scale = min(rect.width / 120, rect.height / 98)
         let growth = spriteGrowth(for: breed, stage: stage)
         let heightGrowth = spriteHeightGrowth(for: breed, stage: stage)
-        let bowl = lowering.map { _ in
+        let bowlLayout = lowering.map { _ in
             DiningBowlLayout(muzzle: sprites.drinkingMuzzle, contents: drink != nil ? .water : .kibble,
                              artScale: scale, growth: growth, heightGrowth: heightGrowth)
         }
@@ -388,13 +388,13 @@ struct PuppyArt {
             let motionArt: CGImage?
             if let chasingArt {
                 motionArt = chasingArt
-            } else if let eating, let bowl {
-                motionArt = sprites.mealArt(eating, mouthRow: bowl.mouthRow)
-            } else if let drink, let bowl {
-                motionArt = sprites.bowlArt(lowering: drink.lowering, mouthRow: bowl.mouthRow)
+            } else if let eating, let bowlLayout {
+                motionArt = sprites.mealArt(eating, mouthRow: bowlLayout.mouthRow)
+            } else if let drink, let bowlLayout {
+                motionArt = sprites.bowlArt(lowering: drink.lowering, mouthRow: bowlLayout.mouthRow)
                 if time != 1 {
-                    let root = CGPoint(x: sprites.drinkingMuzzle.x / 2 - 48, y: 96 - bowl.mouthRow.rounded() / 2)
-                    DrinkingArt.drawTongue(in: c, breed: breed, at: root, length: bowl.tongueLength, amount: drink.tongue)
+                    let root = CGPoint(x: sprites.drinkingMuzzle.x / 2 - 48, y: 96 - bowlLayout.mouthRow.rounded() / 2)
+                    DrinkingArt.drawTongue(in: c, breed: breed, at: root, length: bowlLayout.tongueLength, amount: drink.tongue)
                 }
             } else if pose == .bark {
                 motionArt = sprites.barkArt(at: phase, reduced: time == 1)
