@@ -67,6 +67,12 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Enable updater compilation in pull request builds
+        if: github.event_name == 'pull_request' && env.VIRTUALPET_UPDATE_PUBLIC_KEY == ''
+        shell: bash
+        run: |
+          # Only pull request artifacts use the public key from the RFC 8032 test vector.
+          echo 'VIRTUALPET_UPDATE_PUBLIC_KEY=11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=' >> "$GITHUB_ENV"
       - name: Fetch Sparkle for builds with in-app updates
         if: env.VIRTUALPET_UPDATE_PUBLIC_KEY != ''
         shell: bash
