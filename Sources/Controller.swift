@@ -132,7 +132,8 @@ final class Controller: ObservableObject {
                    supportsBoxer: inbox.boxerSupported == true,
                    supportsDachshund: inbox.dachshundSupported == true,
                    supportsLargeDogs: inbox.largeDogsSupported == true,
-                   supportsBlueHeelerMix: inbox.blueHeelerMixSupported == true)
+                   supportsBlueHeelerMix: inbox.blueHeelerMixSupported == true,
+                   supportsBorzoi: inbox.borzoiSupported == true)
     }
     private var relayAppearance: [String: Any] { relayAppearance(for: sendingDog(nil)) }
 
@@ -143,7 +144,8 @@ final class Controller: ObservableObject {
                                  supportsBoxer: inbox.boxerSupported == true,
                                  supportsDachshund: inbox.dachshundSupported == true,
                                  supportsLargeDogs: inbox.largeDogsSupported == true,
-                                 supportsBlueHeelerMix: inbox.blueHeelerMixSupported == true)
+                                 supportsBlueHeelerMix: inbox.blueHeelerMixSupported == true,
+                                 supportsBorzoi: inbox.borzoiSupported == true)
         var values: [String: Any] = [
             "social": pet.temperament.social, "playful": pet.temperament.playful,
             "coat": pet.coat, "stage": pet.stage, "breed": details.breed
@@ -1061,7 +1063,8 @@ final class Controller: ObservableObject {
                                      supportsBoxer: capabilities.boxerSupported == true,
                                      supportsDachshund: capabilities.dachshundSupported == true,
                                      supportsLargeDogs: capabilities.largeDogsSupported == true,
-                                     supportsBlueHeelerMix: capabilities.blueHeelerMixSupported == true)
+                                     supportsBlueHeelerMix: capabilities.blueHeelerMixSupported == true,
+                                     supportsBorzoi: capabilities.borzoiSupported == true)
             }
             latest = try await updateProfile(on: relay, name: name, ownerName: ownerName, details: details, dogID: dogID)
         }

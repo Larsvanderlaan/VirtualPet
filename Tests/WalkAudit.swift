@@ -24,6 +24,7 @@ enum WalkAudit {
         checkAttachmentAfterLanding()
         try checkStops()
         try checkBlueHeeler()
+        try checkBorzoi()
         for stage in 0...2 {
             print("Rendering all breeds at age stage \(stage)...")
             try renderSheet(stage: stage, to: output)
@@ -192,6 +193,37 @@ enum WalkAudit {
             }
         }
         print("Checked Blue Heeler Mix artwork, mouth anchors, and relay compatibility across ages and looks.")
+    }
+
+    static func checkBorzoi() throws {
+        let breed = Breed.borzoi
+        var pet = Pet()
+        pet.chosenBreed = breed.rawValue
+        let restored = try JSONDecoder().decode(Pet.self, from: JSONEncoder().encode(pet))
+        precondition(restored.breed == breed)
+        precondition(DogDetails(pet: restored, supportsLargeDogs: false).breed == breed.rawValue)
+        precondition(DogDetails(pet: restored, supportsBorzoi: false).breed == Breed.mixed.rawValue)
+
+        for stage in 0...2 {
+            for look in DogLook.allCases {
+                guard let dog = DogSprites.forPet(breed, stage: stage, look: look) else {
+                    preconditionFailure("Missing Borzoi sprites")
+                }
+                let standing = dog.silhouette(for: .idle)
+                precondition(standing?.contains(dog.standingMouth) == true)
+                precondition(dog.silhouette(for: .sniff)?.contains(dog.drinkingMuzzle) == true)
+                precondition(dog.drawsCarriedBall && dog.carriedBallCenter != nil)
+                precondition(DogSleepPose.weights(for: breed).allSatisfy { dog.sleepArt($0.pose) != nil })
+                let phases = (0..<24).map { Double($0) / 24 }
+                precondition(phases.allSatisfy { dog.walkingArt(cycle: $0) != nil })
+                precondition(phases.allSatisfy { dog.runningArt(at: $0) != nil })
+                for pose in [Pose.happy, .pant, .excited, .sleepy, .curious, .shy, .yawn] {
+                    let expression = dog.art(for: .idle, pose: pose, time: 1, bite: 0)
+                    precondition(DogSprites.Silhouette(expression)?.bounds.maxY == standing?.bounds.maxY)
+                }
+            }
+        }
+        print("Checked Borzoi artwork, gait cycles, mouth anchors, and relay compatibility.")
     }
 
     @MainActor static func renderSheet(stage: Int, to output: URL) throws {

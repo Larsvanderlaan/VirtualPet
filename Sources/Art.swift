@@ -40,6 +40,9 @@ struct PuppyArt {
             case .italianGreyhound:
                 return Look(fur: 0x8494A8, dark: 0x5C6C82, light: 0xD5DEE6,
                             width: 67, depth: 24, legs: 29, head: 0.86, scale: 0.93, neck: 12)
+            case .borzoi:
+                return Look(fur: 0xEEDBC3, dark: 0xB89472, light: 0xFFF2DE,
+                            width: 76, depth: 29, legs: 32, head: 0.90, muzzle: 34, scale: 1.04, neck: 13)
             case .lab:
                 let colors: [(UInt32, UInt32, UInt32)] = [
                     (0x79544A, 0x563730, 0xAD7F6C), (0x4F4C58, 0x32303B, 0x787480),
@@ -255,6 +258,7 @@ struct PuppyArt {
         case .dachshund: return puppy ? CGPoint(x: 150, y: 157) : CGPoint(x: 160, y: 153)
         case .mastiff: return puppy ? CGPoint(x: 164, y: 163) : CGPoint(x: 173, y: 161)
         case .greatDane: return puppy ? CGPoint(x: 159, y: 152) : CGPoint(x: 173, y: 150)
+        case .borzoi: return puppy ? CGPoint(x: 152, y: 139) : CGPoint(x: 168, y: 126)
         case .cat: return .zero
         }
     }
@@ -277,7 +281,7 @@ struct PuppyArt {
         switch breed {
         case .yorkie: jump = 43
         case .dachshund, .corgi, .pug, .mastiff: jump = 29
-        case .italianGreyhound, .boxer, .australianShepherd, .blueHeelerMix: jump = 43
+        case .borzoi, .italianGreyhound, .boxer, .australianShepherd, .blueHeelerMix: jump = 43
         default: jump = 36
         }
         return TugRound.Dog(spriteMuzzle: CGPoint(x: mouth.x / 2 - 48, y: 96 - mouth.y / 2),
@@ -939,7 +943,7 @@ struct PuppyArt {
         case .cat:
             catFace(c, look: look, age: age, eyesClosed: closed || pose == .loaf, yawn: yawn)
             return
-        case .italianGreyhound:
+        case .italianGreyhound, .borzoi:
             greyhoundFace(c, look: look, closed: closed, eye: eye)
             nose = CGPoint(x: 31, y: -2)
         case .yorkie:

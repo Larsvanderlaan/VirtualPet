@@ -710,7 +710,7 @@ final class DogSprites {
         case .dachshund: centers = puppy ? ((158, 133), (158, 133)) : ((171, 125), (171, 125))
         case .mastiff: centers = puppy ? ((156, 99), (148, 120)) : ((161, 93), (166, 103))
         case .greatDane: centers = puppy ? ((161, 94), (142, 104)) : ((163, 95), (152, 76))
-        case .blueHeelerMix, .cat: return .zero
+        case .blueHeelerMix, .borzoi, .cat: return .zero
         }
         let (x, y) = frame == .runReach ? centers.reach : centers.gather
         return CGPoint(x: x / 2 - 48, y: 96 - y / 2)

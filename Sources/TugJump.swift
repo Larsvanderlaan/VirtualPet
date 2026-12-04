@@ -43,6 +43,7 @@ struct TugJump {
         case .dachshund: pixel = puppy ? CGPoint(x: 51, y: 174) : CGPoint(x: 41, y: 174)
         case .mastiff: pixel = puppy ? CGPoint(x: 42, y: 175) : CGPoint(x: 30, y: 174)
         case .greatDane: pixel = puppy ? CGPoint(x: 32, y: 174) : CGPoint(x: 22, y: 173)
+        case .borzoi: pixel = puppy ? CGPoint(x: 47, y: 176) : CGPoint(x: 33, y: 176)
         case .cat: return CGPoint(x: 0, y: TugStance.pawLine)
         }
         return CGPoint(x: pixel.x / 2 - 48, y: 96 - pixel.y / 2)
