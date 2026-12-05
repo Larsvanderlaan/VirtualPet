@@ -11,7 +11,8 @@ struct CursorAmbush {
     private var nextInvitationAt = 0.0
     private var nextGlanceAt = 0.0
     private var noticedPointer = false
-    private var wiggle: Wiggle?
+    private var horizontalSweeps: Sweeps?
+    private var verticalSweeps: Sweeps?
 
     mutating func reaction(to pointer: CGPoint?, near dog: CGPoint, at time: Double,
                            canGlance: Bool, canInvite: Bool, canChase: Bool,
@@ -20,20 +21,23 @@ struct CursorAmbush {
         defer { previous = canGlance ? pointer.map { ($0, time) } : nil }
         guard let pointer else {
             noticedPointer = false
-            wiggle = nil
+            resetSweeps()
             return nil
         }
         let horizontal = abs(pointer.x - dog.x)
         let height = pointer.y - dog.y
         // Leave extra room before rearming so small movements at the edge don't repeat the glance.
         if horizontal > 170 || !(-24...175).contains(height) { noticedPointer = false }
-        if canInvite, time >= nextInvitationAt, horizontal <= 145, (0...145).contains(height) {
-            if wiggle == nil { wiggle = Wiggle(x: pointer.x) }
-            if wiggle?.sample(pointer.x, at: time) == true {
+        if canInvite, time >= nextInvitationAt, horizontal <= 165, (0...225).contains(height) {
+            if horizontalSweeps == nil { horizontalSweeps = Sweeps(extreme: pointer.x) }
+            if verticalSweeps == nil { verticalSweeps = Sweeps(extreme: pointer.y) }
+            let sideways = horizontalSweeps?.sample(pointer.x, at: time) == true
+            let upAndDown = verticalSweeps?.sample(pointer.y, at: time) == true
+            if sideways || upAndDown {
                 return beginChase(invited: true, at: time)
             }
         } else {
-            wiggle = nil
+            resetSweeps()
         }
         guard canGlance else { return nil }
 
@@ -49,11 +53,16 @@ struct CursorAmbush {
 
     private mutating func beginChase(invited: Bool, at time: Double) -> Reaction {
         nextChaseAt = time + 15 * 60
-        nextInvitationAt = time + 30
+        nextInvitationAt = time + (invited ? 14 : 30)
         nextGlanceAt = time + 8
         noticedPointer = true
-        wiggle = nil
+        resetSweeps()
         return .chase(invited: invited)
+    }
+
+    private mutating func resetSweeps() {
+        horizontalSweeps = nil
+        verticalSweeps = nil
     }
 
     private mutating func isNewDart(to pointer: CGPoint, at time: Double) -> Bool {
@@ -68,19 +77,19 @@ struct CursorAmbush {
         return true
     }
 
-    private struct Wiggle {
-        var x: CGFloat
+    private struct Sweeps {
+        var extreme: CGFloat
         var direction: CGFloat = 0
         var lastReversalAt = -Double.infinity
 
-        mutating func sample(_ pointerX: CGFloat, at time: Double) -> Bool {
-            let travel = pointerX - x
+        mutating func sample(_ position: CGFloat, at time: Double) -> Bool {
+            let travel = position - extreme
             if travel * direction > 0 {
-                x = pointerX
+                extreme = position
                 return false
             }
-            guard abs(travel) >= 45 else { return false }
-            x = pointerX
+            guard abs(travel) >= 38 else { return false }
+            extreme = position
             let reversed = direction != 0
             direction = travel > 0 ? 1 : -1
             guard reversed else { return false }
@@ -91,24 +100,51 @@ struct CursorAmbush {
     }
 
     struct Round {
-        static let bowDuration = 0.64
-        let bowEndsAt: Double
-        private let endsAt: Double
-        private let firstPauseUntil: Double
-        private var lastMotion: (point: CGPoint, time: Double)
+        enum Action: Equatable { case bow, watch, stalk, chase, pounce, finish }
 
-        init(pointer: CGPoint, at time: Double, invited: Bool = false, duration: Double = .random(in: 3...5)) {
+        static let bowDuration = 0.64
+        static let pounceDuration = 0.46
+        private let bowEndsAt: Double
+        private var endsAt: Double
+        private let firstPauseUntil: Double
+        private let invited: Bool
+        private var lastMotion: (point: CGPoint, time: Double)
+        private var lastRetreatAt = -Double.infinity
+        private var pounced = false
+
+        init(pointer: CGPoint, at time: Double, invited: Bool = false, duration: Double? = nil) {
+            self.invited = invited
             bowEndsAt = time + Self.bowDuration
-            endsAt = bowEndsAt + duration
+            endsAt = bowEndsAt + (duration ?? .random(in: invited ? 4...6 : 3...5))
             firstPauseUntil = invited ? bowEndsAt + 0.55 : time
             lastMotion = (pointer, time)
         }
 
-        mutating func shouldContinue(pointer: CGPoint, dog: CGPoint, at time: Double) -> Bool {
+        mutating func end(at time: Double) { endsAt = time }
+
+        mutating func action(for pointer: CGPoint?, near dog: CGPoint, reach: CGSize, at time: Double) -> Action {
+            guard let pointer, shouldContinue(pointer: pointer, dog: dog, at: time) else { return .finish }
+            guard time >= bowEndsAt else { return .bow }
+            guard invited else { return .chase }
+
+            let distance = abs(pointer.x - dog.x)
+            let height = pointer.y - dog.y
+            if height > reach.height + 30 { return .watch }
+            if !pounced, distance <= reach.width, height <= reach.height, time - lastMotion.time >= 0.16 {
+                pounced = true
+                return .pounce
+            }
+            if distance >= reach.width + 34, time - lastRetreatAt < 0.30 { return .chase }
+            return distance > reach.width * 0.74 ? .stalk : .watch
+        }
+
+        private mutating func shouldContinue(pointer: CGPoint, dog: CGPoint, at time: Double) -> Bool {
+            let height = pointer.y - dog.y
             guard time < endsAt, abs(pointer.x - dog.x) < 230,
-                  (0...150).contains(pointer.y - dog.y) else { return false }
-            let movement = max(abs(pointer.x - lastMotion.point.x), abs(pointer.y - lastMotion.point.y))
-            if movement >= 4 { lastMotion = (pointer, time) }
+                  height >= 0, height <= (invited ? 245 : 150) else { return false }
+            let sideways = abs(pointer.x - lastMotion.point.x)
+            if sideways >= 4, abs(pointer.x - dog.x) > abs(lastMotion.point.x - dog.x) { lastRetreatAt = time }
+            if max(sideways, abs(pointer.y - lastMotion.point.y)) >= 4 { lastMotion = (pointer, time) }
             return time < max(firstPauseUntil, lastMotion.time + 0.70)
         }
 

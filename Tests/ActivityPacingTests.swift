@@ -87,36 +87,63 @@ struct ActivityPacingTests {
                        canGlance: index == 0, canInvite: canInvite)
             }
         }
-        precondition(wiggle(1, offsets: [60, 78, 60, 78]) == [.glance], "Small movements are just a glance")
+        precondition(wiggle(1, offsets: [-10, 10, -10, 10]) == [.glance], "Short petting strokes don't invite a chase")
         precondition(wiggle(3, offsets: [50, 80, 110, 140]).isEmpty, "One-way movement isn't a play invitation")
         precondition(wiggle(5, interval: 1).isEmpty, "Slow reversals don't start a chase")
-        precondition(wiggle(10, y: 180).isEmpty, "A high cursor doesn't start a chase")
+        precondition(wiggle(10, y: 260).isEmpty, "Movement far above the dog is out of range")
         precondition(sample(nil, at: 10.9) == nil)
         precondition(wiggle(11, canInvite: false) == [.glance], "A glance can be available when chasing is disabled")
         ambush = CursorAmbush()
         precondition(wiggle(13) == [.glance, .chase(invited: true)] && rolls == 3,
                      "A deliberate invitation works during a glance and outside ambient pacing")
         precondition(wiggle(22).isEmpty, "An invited chase has its own cooldown")
-        precondition(wiggle(45) == [.chase(invited: true)] && rolls == 3,
+        precondition(wiggle(28) == [.chase(invited: true)] && rolls == 3,
                      "Deliberate invitations don't wait for the spontaneous chase cooldown")
+        ambush = CursorAmbush()
+        precondition(wiggle(50, y: 195) == [.chase(invited: true)], "A sideways sweep above the dog invites play")
+        ambush = CursorAmbush()
+        let vertical = [180.0, 235, 180, 235].enumerated().compactMap { index, height in
+            sample(410, at: 55 + Double(index) * 0.2, y: height, canInvite: true)
+        }
+        precondition(vertical == [.chase(invited: true)], "A vertical tease above the dog invites play")
 
         let pointer = CGPoint(x: 480, y: 85)
+        let reach = CGSize(width: 50, height: 75)
         var round = CursorAmbush.Round(pointer: pointer, at: 100, duration: 4)
-        precondition(round.shouldContinue(pointer: pointer, dog: floorDog, at: 100.65))
-        precondition(!round.shouldContinue(pointer: pointer, dog: floorDog, at: 100.71))
-        precondition(!round.shouldContinue(pointer: CGPoint(x: 630, y: 85), dog: floorDog, at: 100.3))
-        precondition(!round.shouldContinue(pointer: CGPoint(x: 480, y: 176), dog: floorDog, at: 100.3))
+        precondition(round.action(for: CGPoint(x: 630, y: 85), near: floorDog, reach: reach, at: 100.3) == .finish)
+        precondition(round.action(for: CGPoint(x: 480, y: 176), near: floorDog, reach: reach, at: 100.3) == .finish)
+        precondition(round.action(for: pointer, near: floorDog, reach: reach, at: 100.65) == .chase)
+        precondition(round.action(for: pointer, near: floorDog, reach: reach, at: 100.71) == .finish)
+
+        round = CursorAmbush.Round(pointer: pointer, at: 100, duration: 4)
         for beat in 1...9 {
             let next = CGPoint(x: beat.isMultiple(of: 2) ? 480 : 495, y: 85)
-            precondition(round.shouldContinue(pointer: next, dog: floorDog, at: 100 + Double(beat) / 2))
+            let action = round.action(for: next, near: floorDog, reach: reach, at: 100 + Double(beat) / 2)
+            precondition(action == (beat == 1 ? .bow : .chase))
         }
         precondition(round.pace(distance: 100, at: 104.60) < 95, "Ease off before the chase expires")
-        precondition(!round.shouldContinue(pointer: pointer, dog: floorDog, at: 104.65))
+        precondition(round.action(for: pointer, near: floorDog, reach: reach, at: 104.65) == .finish)
 
-        var invited = CursorAmbush.Round(pointer: pointer, at: 200, invited: true, duration: 4)
-        precondition(invited.shouldContinue(pointer: pointer, dog: floorDog, at: 200.90),
-                     "An invited dog has time to take a few steps after the bow")
-        precondition(!invited.shouldContinue(pointer: pointer, dog: floorDog, at: 201.20))
+        let high = CGPoint(x: 480, y: 200)
+        let close = CGPoint(x: 432, y: 75)
+        var invited = CursorAmbush.Round(pointer: high, at: 200, invited: true, duration: 4)
+        precondition(invited.action(for: high, near: floorDog, reach: reach, at: 200.35) == .bow)
+        precondition(invited.action(for: high, near: floorDog, reach: reach, at: 200.65) == .watch)
+        precondition(invited.action(for: pointer, near: floorDog, reach: reach, at: 200.75) == .stalk)
+        precondition(invited.action(for: CGPoint(x: 520, y: 85), near: floorDog, reach: reach, at: 200.88) == .chase)
+        precondition(invited.action(for: close, near: floorDog, reach: reach, at: 200.97) == .watch)
+        precondition(invited.action(for: close, near: floorDog, reach: reach, at: 201.16) == .pounce)
+        precondition(invited.action(for: close, near: floorDog, reach: reach, at: 201.30) == .watch,
+                     "A stationary cursor doesn't get pounced on repeatedly")
+        precondition(invited.action(for: close, near: floorDog, reach: reach, at: 201.70) == .finish)
+
+        let aboveShortDog = CGPoint(x: 428, y: 95)
+        invited = CursorAmbush.Round(pointer: aboveShortDog, at: 300, invited: true, duration: 4)
+        let shortDogReach = CGSize(width: 40, height: 45)
+        precondition(invited.action(for: aboveShortDog, near: floorDog, reach: shortDogReach, at: 300.7) == .watch,
+                     "A shorter dog watches a cursor it can't reach")
+        invited.end(at: 300.8)
+        precondition(invited.action(for: close, near: floorDog, reach: reach, at: 300.8) == .finish)
     }
 
     private static func testTreatTrail() {
