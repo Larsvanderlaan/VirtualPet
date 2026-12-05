@@ -19,8 +19,10 @@ const calendarDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "
 const interval = 45_000;
 const batchLimit = 25;
 const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+const iPhone = /iPhone|iPod/.test(navigator.userAgent);
 const notices = typeof BroadcastChannel === "function" ? new BroadcastChannel("virtualpet-game") : null;
 let state = initialState();
+let stateLoaded = false;
 let newStatus = "Saved on this device.";
 let lostSession = false;
 let authInProgress = false;
@@ -144,6 +146,10 @@ function render() {
       "Adopt a dog or bring yours over from your Mac.";
   }
   get("welcome").hidden = !!pet;
+  const installWelcome = get("install-welcome");
+  if (installWelcome) {
+    installWelcome.hidden = !(stateLoaded && iPhone && !standalone && !state.linked && !state.dogs.length);
+  }
   get("controls").hidden = !pet;
   target.hidden = !pet || !!pet.quiet;
   target.setAttribute("aria-label", pet ? "Pet " + pet.name : "Pet your dog");
@@ -520,6 +526,7 @@ async function start() {
     });
   }
   state = await transact();
+  stateLoaded = true;
   render();
   if (state.linked) {
     syncSoon(0);
