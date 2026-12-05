@@ -17,7 +17,7 @@ Pawalong is free and runs on macOS 13 or later on Apple silicon or Intel.
 
 If your Mac asks for Apple’s free Command Line Tools, install them once and click **Run** again when Apple finishes. The installer window shows the download and build, and you can close Script Editor while it works.
 
-**Install the prebuilt app**
+**Install the prebuilt app (includes in-app updates)**
 
 1. On the [releases page](https://github.com/Larsvanderlaan/VirtualPet/releases), download the newest macOS app ZIP.
 2. Unzip it and drag the app to **Applications**. Open it and click the paw in your menu bar.
@@ -51,8 +51,10 @@ After verification passes, unzip `VirtualPet-source.zip` and run `bash install-v
 
 - **If your menu has Check for Updates…**, open the paw menu, click the **Settings** gear, and choose **Check for Updates…**. When an update is available, choose **Install Update**. Pawalong downloads the update, replaces the app in Applications, and reopens it.
 - **To switch an older installation to in-app updates**, quit Pawalong and install the latest prebuilt version with in-app updates from [Releases](https://github.com/Larsvanderlaan/VirtualPet/releases). In Finder, replace the copy in your Applications folder. If you are upgrading from VirtualPet, remove the old **VirtualPet.app** bundle after installing **Pawalong.app**.
-- **If you used Script Editor**, quit the app from the paw menu, then [download the current installer](https://github.com/Larsvanderlaan/VirtualPet/raw/refs/heads/main/Install-VirtualPet.scpt), open it, and click **Run → Install**.
-- **If you used Terminal**, quit the app from the paw menu, grab a fresh [source ZIP](https://github.com/Larsvanderlaan/VirtualPet/archive/refs/heads/main.zip), and follow the Terminal installation steps again.
+- **If you prefer to keep installing from source with Script Editor**, quit the app from the paw menu, then [download the current installer](https://github.com/Larsvanderlaan/VirtualPet/raw/refs/heads/main/Install-VirtualPet.scpt), open it, and click **Run → Install**.
+- **If you prefer to keep installing from source with Terminal**, quit the app from the paw menu, grab a fresh [source ZIP](https://github.com/Larsvanderlaan/VirtualPet/archive/refs/heads/main.zip), and follow the Terminal installation steps again.
+
+The Script Editor and Terminal installers build from source and do not include **Check for Updates…**. Rerunning either one over the prebuilt app replaces its updater. If you want in-app updates, install the prebuilt app once, then update from the paw menu.
 
 Updating keeps all your dogs, progress, and friends. The installer upgrades VirtualPet to Pawalong; your save stays in `~/Library/Application Support/VirtualPet`. The app also keeps a private local snapshot before a new build or day first changes an existing save.
 
