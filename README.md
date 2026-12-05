@@ -49,8 +49,8 @@ After verification passes, unzip `VirtualPet-source.zip` and run `bash install-v
 
 ## Update Pawalong
 
-- **If you downloaded the prebuilt app**, quit the app, then install the new copy from [Releases](https://github.com/Larsvanderlaan/VirtualPet/releases) in Applications. If you are upgrading to Pawalong, remove the old **VirtualPet.app** bundle after installing **Pawalong.app**.
-- **If your menu has Check for Updates…**, open the paw menu, click the **Settings** gear, and choose **Check for Updates…**.
+- **If your menu has Check for Updates…**, open the paw menu, click the **Settings** gear, and choose **Check for Updates…**. When an update is available, choose **Install Update**. Pawalong downloads the update, replaces the app in Applications, and reopens it.
+- **To switch an older installation to in-app updates**, quit Pawalong and install the latest prebuilt version with in-app updates from [Releases](https://github.com/Larsvanderlaan/VirtualPet/releases). In Finder, replace the copy in your Applications folder. If you are upgrading from VirtualPet, remove the old **VirtualPet.app** bundle after installing **Pawalong.app**.
 - **If you used Script Editor**, quit the app from the paw menu, then [download the current installer](https://github.com/Larsvanderlaan/VirtualPet/raw/refs/heads/main/Install-VirtualPet.scpt), open it, and click **Run → Install**.
 - **If you used Terminal**, quit the app from the paw menu, grab a fresh [source ZIP](https://github.com/Larsvanderlaan/VirtualPet/archive/refs/heads/main.zip), and follow the Terminal installation steps again.
 

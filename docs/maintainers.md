@@ -59,6 +59,16 @@ The [Verified source download workflow](https://github.com/Larsvanderlaan/Virtua
 
 On macOS, run `python3 scripts/compile-graphical-installer.py Install-VirtualPet.scpt` whenever you change `install-virtualpet.applescript` or `installer-worker.applescript`. Commit the regenerated script with the source changes so the download works as a single file.
 
+## Publish free Mac builds with in-app updates
+
+The **macOS app download** workflow can ship an ad hoc signed build that checks for updates from **Paw menu → Settings → Check for Updates…**. Sparkle verifies both the feed and the download with the release public key. The first download still follows the usual macOS steps for opening a non-notarized app.
+
+Generate a dedicated key once with `bin/generate_keys --account com.virtualpet.desktop` from the [full Sparkle release archive](https://github.com/sparkle-project/Sparkle/releases/tag/2.10.1). Keep the original key in your Mac’s Keychain and back it up privately. In the GitHub repository’s **Settings → Secrets and variables → Actions**, add `PAWALONG_UPDATE_PUBLIC_KEY` as a repository variable with the printed public key. Use `bin/generate_keys --account com.virtualpet.desktop -x PRIVATE_KEY_FILE` to export the signing key into a private directory and set the repository secret `PAWALONG_UPDATE_SIGNING_KEY` from that file. Remove the export after securing a backup. Keep the key pair stable across releases.
+
+Increase both version fields in `Info.plist` for a new release. Run **macOS app download** on `main` to publish a signed release after setting up the keys, or let a version bump trigger it. The workflow attaches the verified ZIP and feed to the stable GitHub release. Pawalong fetches `releases/latest/download/appcast.xml`, so keep the latest stable release a Pawalong Mac release with that asset. Builds published before key setup use the existing preview channel.
+
+For a release smoke test, use a Mac with a writable **Applications** folder and a test dog. Open the preceding updater-enabled build, choose **Check for Updates…**, then install the available update. Confirm the app reopens with the new version and the same dog. Check again to confirm that Pawalong reports it is up to date. Repeat on macOS 13 and a current macOS before relying on the updater for distribution.
+
 ## Package a notarized release
 
 Install a **Developer ID Application** certificate and its private key in the release Mac’s keychain. Store the notary credentials in a [`notarytool` keychain profile](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow). Set `VIRTUALPET_DEVELOPER_ID` to the certificate’s full identity and `VIRTUALPET_NOTARY_PROFILE` to the profile name.
