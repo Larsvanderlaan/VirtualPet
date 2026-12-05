@@ -1516,7 +1516,7 @@ final class Desktop {
     private var playNeedsLanding: Bool {
         switch game {
         case .tug: return true
-        case .cursor: return home.pose == .pounce && now < home.until
+        case .cursor, .cursorAmbush: return home.pose == .pounce && (now < home.until || home.target != nil)
         default: return false
         }
     }
@@ -1531,6 +1531,9 @@ final class Desktop {
             game = .tug(round)
         } else if case .cursor(_, let spontaneous) = game, playNeedsLanding {
             game = .cursor(until: now, spontaneous: spontaneous)
+        } else if case .cursorAmbush(var round) = game, playNeedsLanding {
+            round.end(at: now)
+            game = .cursorAmbush(round)
         } else { endSoloPlay() }
     }
 
@@ -1644,24 +1647,48 @@ final class Desktop {
                 home.act(.pounce, for: 0.55, now: timestamp)
             }
         case .cursorAmbush(var round):
+            if home.pose == .pounce && (timestamp < home.until || home.target != nil) { return }
             let pointer = NSEvent.mouseLocation
-            guard pet.chasesCursorAutomatically, NSEvent.pressedMouseButtons == 0,
-                  !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-                  screen.visibleFrame.contains(pointer),
-                  round.shouldContinue(pointer: pointer, dog: CGPoint(x: home.x, y: floor), at: timestamp) else {
-                settleAfterPlay(at: timestamp)
-                return
-            }
+            let available = pet.chasesCursorAutomatically && NSEvent.pressedMouseButtons == 0
+                && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && screen.visibleFrame.contains(pointer)
+            let canvas = home.canvas
+            let reach = CGSize(width: 53 * PuppyArt.spriteGrowth(for: canvas.breed, stage: canvas.stage),
+                               height: 73 * PuppyArt.spriteHeightGrowth(for: canvas.breed, stage: canvas.stage))
+            let action = round.action(for: available ? pointer : nil, near: CGPoint(x: home.x, y: floor),
+                                      reach: reach, at: timestamp)
             self.game = .cursorAmbush(round)
-            guard timestamp >= round.bowEndsAt else { return }
-            let gap = pointer.x - home.x
-            let target = clamp(home.x + (gap < 0 ? -1 : 1) * max(0, abs(gap) - 38), on: screen)
-            let distance = abs(target - home.x)
-            if distance > 6 {
-                let pace = round.pace(distance: distance, at: timestamp)
-                home.move(to: target, speed: pace, seconds: 0.1, traveling: pace >= 95 ? .run : .walk)
-            } else if home.target != nil {
-                home.act(.idle, for: 0.15, now: timestamp)
+            let offset = pointer.x - home.x
+            let direction: CGFloat = offset < 0 ? -1 : 1
+            switch action {
+            case .finish:
+                settleAfterPlay(at: timestamp)
+            case .bow:
+                break
+            case .watch:
+                watchCursor(offset: offset, at: timestamp)
+            case .pounce:
+                if abs(offset) >= 12 { canvas.facing = direction }
+                let duration = CursorAmbush.Round.pounceDuration
+                let lunge = min(18, max(0, abs(offset) - reach.width * 0.55))
+                let landing = clamp(home.x + direction * lunge, on: screen)
+                let travel = abs(landing - home.x)
+                home.act(.pounce, for: duration, now: timestamp)
+                if travel > 1 {
+                    home.move(to: landing, speed: travel / duration, then: .curious,
+                              seconds: 0.45, traveling: .pounce)
+                }
+            case .stalk, .chase:
+                let stop = action == .stalk ? reach.width * 0.68 : 38
+                let target = clamp(home.x + direction * max(0, abs(offset) - stop), on: screen)
+                let distance = abs(target - home.x)
+                if distance > 6 {
+                    let pace = action == .stalk ? min(72, max(34, distance * 2.8))
+                        : round.pace(distance: distance, at: timestamp)
+                    home.move(to: target, speed: pace, then: .curious, seconds: 0.45,
+                              traveling: pace >= 95 ? .run : .walk)
+                } else {
+                    watchCursor(offset: offset, at: timestamp)
+                }
             }
         case .tug(let round):
             stepTug(round, on: screen, floor: floor, at: timestamp, delta: delta)
@@ -1824,6 +1851,13 @@ final class Desktop {
         let tired = playEffort >= 1.2
         finishSoloPlay()
         home.act(tired ? .pant : .happy, for: tired ? 3.2 : 1.5, now: time)
+    }
+
+    private func watchCursor(offset: CGFloat, at time: Double) {
+        if abs(offset) >= 12 { home.canvas.facing = offset < 0 ? -1 : 1 }
+        if home.target != nil || home.pose != .curious || time >= home.until {
+            home.act(.curious, for: 0.85, now: time)
+        }
     }
 
     private func reactToCursor(on screen: NSScreen, floor: CGFloat, at time: Double,
