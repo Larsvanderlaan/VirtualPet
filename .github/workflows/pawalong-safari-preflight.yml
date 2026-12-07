@@ -1,0 +1,68 @@
+name: Pawalong Mobile Safari preflight
+on:
+  push:
+    branches: [pawalong/safari-preflight-72]
+permissions:
+  contents: read
+jobs:
+  first-visit:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 91df78d436ffcd73ecd81b3db95e882f2e67f0bc
+          persist-credentials: false
+      - name: Prepare static site and verify iPhone Safari welcome screen
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          xcodebuild -version
+          npm --prefix Mobile run prepare-assets
+          mkdir -p evidence
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory Mobile/public >evidence/server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..15}; do
+            if curl -fsS http://127.0.0.1:4173/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:4173/manifest.json -o /dev/null
+          xcrun simctl list devices available -j >evidence/simulators.json
+          udid=$(python3 -c 'import json; d=json.load(open("evidence/simulators.json"))["devices"]; candidates=[(tuple(map(int,k.rsplit("iOS-",1)[1].split("-"))),v["name"],v["udid"]) for k,vs in d.items() if "iOS-" in k for v in vs if v.get("isAvailable") and v["name"].startswith("iPhone")]; print(sorted(candidates,key=lambda x:(x[0], "Pro" not in x[1] and "Plus" not in x[1]),reverse=True)[0][2])')
+          echo "Simulator: $udid"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl status_bar "$udid" override --time '9:41' --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100
+          xcrun simctl openurl "$udid" http://127.0.0.1:4173/
+          for i in {1..30}; do
+            if grep -q 'GET /app.js.*200' evidence/server.log; then break; fi
+            sleep 1
+          done
+          sleep 4
+          xcrun simctl io "$udid" screenshot evidence/pawalong-safari.png
+          grep 'GET /app.js.*200' evidence/server.log
+          cat > "$RUNNER_TEMP/pawalong-ocr.swift" <<'SWIFT'
+          import Foundation
+          import Vision
+          let url = URL(fileURLWithPath: CommandLine.arguments[1])
+          let request = VNRecognizeTextRequest()
+          request.recognitionLevel = .accurate
+          try VNImageRequestHandler(url: url).perform([request])
+          for observation in request.results ?? [] {
+              if let candidate = observation.topCandidates(1).first { print(candidate.string) }
+          }
+          SWIFT
+          xcrun swift "$RUNNER_TEMP/pawalong-ocr.swift" evidence/pawalong-safari.png | tee evidence/screenshot-text.txt
+          grep -Eiq 'Add to Home Screen' evidence/screenshot-text.txt
+          grep -Eiq 'Adopt' evidence/screenshot-text.txt
+          grep -Eiq 'Link' evidence/screenshot-text.txt
+      - name: Save screenshot and fixture logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pawalong-mobile-safari
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
