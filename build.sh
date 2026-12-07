@@ -4,6 +4,18 @@ set -euo pipefail
 project="$(cd "$(dirname "$0")" && pwd)"
 destination="${1:-$project/build/Pawalong.app}"
 architecture="$(uname -m)"
+minimum_macos=13.0
+
+if ! sdk_version="$(xcrun --sdk macosx --show-sdk-version 2>/dev/null)" ||
+   [[ ! "$sdk_version" =~ ^([0-9]+)(\.[0-9]+)*$ ]] ||
+   (( BASH_REMATCH[1] < ${minimum_macos%%.*} )) ||
+   ! sdk="$(xcrun --sdk macosx --show-sdk-path 2>/dev/null)" ||
+   ! swiftc="$(xcrun --sdk macosx --find swiftc 2>/dev/null)"; then
+    printf '%s\n' 'Pawalong needs newer Apple developer tools to build from source.' \
+        'Download the prebuilt Pawalong-macOS.zip: https://github.com/Larsvanderlaan/VirtualPet/releases/latest/download/Pawalong-macOS.zip' >&2
+    exit 1
+fi
+
 if [[ "${2:-}" == "--universal" ]]; then
     architectures=(arm64 x86_64)
 else
@@ -88,7 +100,7 @@ PY
 fi
 # Some Command Line Tools upgrades leave two definitions of SwiftBridging.
 # Hide the redundant map for this build without editing the installed toolchain.
-swift_include="$(dirname "$(dirname "$(xcrun --find swiftc)")")/include/swift"
+swift_include="$(dirname "$(dirname "$swiftc")")/include/swift"
 overlay=()
 if [[ -f "$swift_include/module.modulemap" && -f "$swift_include/bridging.modulemap" ]] &&
    [[ "$(grep -E '^module ' "$swift_include/module.modulemap")" == 'module SwiftBridging {' ]] &&
@@ -112,7 +124,8 @@ fi
 executables=()
 for target in "${architectures[@]}"; do
     binary="$build/VirtualPet-$target"
-    xcrun swiftc -O -j 2 ${overlay[@]+"${overlay[@]}"} ${updater[@]+"${updater[@]}"} -swift-version 5 -target "$target-apple-macos13.0" \
+    xcrun --sdk macosx swiftc -O -j 2 ${overlay[@]+"${overlay[@]}"} ${updater[@]+"${updater[@]}"} \
+        -swift-version 5 -sdk "$sdk" -target "$target-apple-macos$minimum_macos" \
         -module-cache-path "$build/modules-$target" "$project"/Sources/*.swift -o "$binary" &
     if [[ ${#executables[@]} == 0 ]]; then
         first_pid=$!
