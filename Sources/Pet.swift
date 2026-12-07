@@ -393,7 +393,7 @@ struct Pet: Codable {
         collectedTricks = collection
         return true
     }
-    var exploresWindows: Bool { windowPerches ?? true }
+    var exploresWindows: Bool { kind == .cat && (windowPerches ?? true) }
     func habitRewards(_ habit: Habit) -> Int { habits?[habit.rawValue] ?? 0 }
 
     mutating func reward(_ habit: Habit) {
