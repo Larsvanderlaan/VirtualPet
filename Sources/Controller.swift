@@ -170,7 +170,7 @@ final class Controller: ObservableObject {
 
     func tricksToShow(for dogID: UUID?) -> [Trick] {
         sendingDog(dogID).pet.masteredTricks.filter {
-            $0 != .tailChase && (!$0.isCollectible || inbox.collectibleTricks == true)
+            $0 != .sit && $0 != .tailChase && (!$0.isCollectible || inbox.collectibleTricks == true)
         }
     }
     var canToss: Bool {
@@ -241,6 +241,9 @@ final class Controller: ObservableObject {
             if resting { self?.clearReward() }
         }
         desktop.onHabit = { [weak self] habit in self?.notice(habit) }
+        desktop.home.onSitWaitEnded = { [weak self] in
+            if self?.pendingTrick == .sit { self?.clearReward() }
+        }
         desktop.onSoloPlay = { [weak self] game in
             self?.soloPlay = game
             if game == nil { self?.walkEnding = false }
@@ -354,8 +357,11 @@ final class Controller: ObservableObject {
         desktop.comeHome()
         clearReward()
         let learned = pet.mastered(trick)
-        desktop.cue(trick, learned: learned)
-        if learned {
+        guard desktop.cue(trick, learned: learned) else { return }
+        if trick == .sit {
+            pendingTrick = .sit
+            note = ""
+        } else if learned {
             note = "\(pet.name) knows \(trick.label.lowercased())."
         } else {
             pendingTrick = trick
@@ -419,6 +425,18 @@ final class Controller: ObservableObject {
 
     func reward() {
         guard !isQuiet, !desktop.isResting else { clearReward(); return }
+        if pendingTrick == .sit {
+            guard desktop.rewardSit() else { clearReward(); return }
+            clearReward()
+            if pet.mastered(.sit) {
+                note = "Good dog!"
+            } else {
+                pet.reward(.sit)
+                note = pet.mastered(.sit) ? "\(pet.name) learned to sit!" : "Good dog! One practice rewarded."
+                save()
+            }
+            return
+        }
         guard let deadline, Date() <= deadline else { clearReward(); return }
         let trick = pendingTrick
         let habit = pendingHabit
@@ -1226,11 +1244,13 @@ final class Controller: ObservableObject {
     }
 
     private func clearReward() {
+        let cancelSit = pendingTrick == .sit
         preview?.cancel()
         preview = nil
         deadline = nil
         pendingTrick = nil
         pendingHabit = nil
+        if cancelSit { desktop.cancelSitWait() }
     }
 
     private func notice(_ habit: Habit) {
@@ -1251,7 +1271,7 @@ final class Controller: ObservableObject {
 
     private func clickDog() {
         if !isQuiet && !desktop.isResting && !isInVisit && pendingHabit == nil
-            && pendingTrick == nil && soloPlay == nil && !aimingFetch {
+            && pendingTrick == nil && soloPlay == nil && !aimingFetch && desktop.home.pose != .sit {
             cue(.come)
         }
         clickAction?()

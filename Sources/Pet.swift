@@ -133,7 +133,7 @@ enum DogLook: String, Codable, CaseIterable {
 }
 
 enum Trick: String, CaseIterable, Codable, Identifiable {
-    case come, spin
+    case sit, come, spin
     case tailChase = "tail-chase"
     case bow
     case highFive = "high-five"
@@ -142,6 +142,7 @@ enum Trick: String, CaseIterable, Codable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
+        case .sit: return "Sit"
         case .come: return "Come here"
         case .spin: return "Spin"
         case .tailChase: return "Tail chase"
@@ -377,7 +378,7 @@ struct Pet: Codable {
     var availableTricks: [Trick] { Trick.allCases.filter(canPractice) }
     var masteredTricks: [Trick] { availableTricks.filter(mastered) }
     func canPractice(_ trick: Trick) -> Bool {
-        if trick == .tailChase { return kind == .dog }
+        if trick == .sit || trick == .tailChase { return kind == .dog }
         return !trick.isCollectible || trick.rawValue == specialtyTrick || collectedTricks?.contains(trick.rawValue) == true
     }
 

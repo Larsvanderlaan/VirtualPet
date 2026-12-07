@@ -37,6 +37,14 @@ final class DogSprites {
     private let restFrames = NSCache<NSNumber, SleepArt>()
     private let masks = NSCache<NSNumber, Mask>()
     private let bracingFrames = NSCache<NSNumber, CGImage>()
+    private let sitFrames = NSCache<NSNumber, CGImage>()
+    let sitFit: DogSitArt.Fit?
+    private lazy var seatedImage = sitFit.flatMap { DogSitArt.seated(from: self[.paw], fit: $0) }
+    private lazy var seatedLandmarks: DogSitArt.PoseLandmarks? = {
+        guard let seatedImage, let sitFit else { return nil }
+        return DogSitArt.PoseLandmarks(image: seatedImage, muzzle: sitFit.muzzle, seated: true)
+    }()
+    private lazy var standingLandmarks = DogSitArt.PoseLandmarks(image: self[.idle], muzzle: standingMouth, seated: false)
     private let walkAtlas = NSCache<NSString, CGImage>()
     private let walkFrames = NSCache<NSNumber, CGImage>()
     private let motionAtlas = NSCache<NSString, CGImage>()
@@ -75,6 +83,8 @@ final class DogSprites {
         self.name = cacheName
         self.breed = breed
         self.gait = breed.gait
+        sitFit = DogSitArt.fit(for: breed, puppy: puppy)
+        sitFrames.countLimit = 25
         bowls.countLimit = 24
         self.isLargeDog = breed.largeDogGait != nil
         yorkieJaw = breed == .yorkie ? YorkieJaw() : nil
@@ -481,6 +491,28 @@ final class DogSprites {
         return image
     }
 
+    func sittingArt(_ frame: DogSit.Frame) -> CGImage? {
+        let position = Int((frame.seated * 20).rounded())
+        if position == 0 { return self[.idle] }
+        guard let seatedImage, let seatedLandmarks, let standingLandmarks, let sitFit else { return nil }
+        let bite = Int((frame.bite * 5).rounded())
+        let wag = Int((frame.wag * 3).rounded())
+        if position == 20 && bite == 0 && wag == 0 { return seatedImage }
+        let key = NSNumber(value: (position * 6 + bite) * 7 + wag + 3)
+        if let cached = sitFrames.object(forKey: key) { return cached }
+        let image: CGImage?
+        if position < 20 {
+            image = DogSitArt.transition(standing: self[.idle], seated: seatedImage,
+                                         amount: CGFloat(position) / 20, from: standingLandmarks, to: seatedLandmarks)
+        } else {
+            let swish = wag == 0 ? seatedImage
+                : DogSitArt.wag(seatedImage, amount: CGFloat(wag) / 3, forepaw: seatedLandmarks.forepaw) ?? seatedImage
+            image = bite == 0 ? swish : face.chewing(swish, at: sitFit.muzzle, amount: CGFloat(bite) / 5)
+        }
+        if let image { sitFrames.setObject(image, forKey: key) }
+        return image
+    }
+
     func tugJumpArt(phase: CGFloat, rearPaw: CGPoint, muzzle: CGPoint) -> CGImage {
         let steps: CGFloat = 48
         let index = Int((phase * steps).rounded())
@@ -621,7 +653,7 @@ final class DogSprites {
         let acting = (0.16...0.86).contains(phase)
         switch pose {
         case .idle, .shy, .happy: return idle(at: time, visitor: visitor)
-        case .pant, .lonely, .chew: return .idle
+        case .pant, .lonely, .chew, .sit: return .idle
         case .excited:
             guard time != 1 else { return .idle }
             let wag = sin(time * 2 * .pi * 3) * sin(.pi * phase)
