@@ -1475,8 +1475,10 @@ struct CarePanel: View {
             Menu("Behavior") {
                 Button("Make this \(app.pet.possessivePronoun) favorite spot") { app.favoriteHere() }
                     .disabled(app.isQuiet)
-                Toggle("Window perches", isOn: Binding(get: { app.pet.exploresWindows },
-                                                      set: { if app.pet.exploresWindows != $0 { app.toggleWindowPerches() } }))
+                if app.pet.kind == .cat {
+                    Toggle("Window perches", isOn: Binding(get: { app.pet.exploresWindows },
+                                                          set: { if app.pet.exploresWindows != $0 { app.toggleWindowPerches() } }))
+                }
                 Toggle("Show pet and bed at bedtime", isOn: Binding(get: { app.pet.showsBedtimePet },
                                                                     set: { if app.pet.showsBedtimePet != $0 { app.toggleBedtimeVisibility() } }))
                 Toggle("Bark sounds", isOn: Binding(get: { app.pet.barkSounds == true },
