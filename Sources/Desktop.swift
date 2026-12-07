@@ -2063,8 +2063,7 @@ final class Desktop {
         }
         pacing.begin(.walk)
         let temperament = pet.temperament
-        let interest = pet.kind == .dog ? 0.10 + 0.34 * temperament.curious : 0.19 + 0.18 * temperament.curious
-        if pet.exploresWindows && ledge == nil && Double.random(in: 0...1) < interest,
+        if pet.exploresWindows && ledge == nil && Double.random(in: 0...1) < 0.19 + 0.18 * temperament.curious,
            let candidate = WindowLedge.visible(on: screen).first {
             approachingLedge = candidate
             home.move(to: candidate.hold(home.x), speed: 110, traveling: .walk)
