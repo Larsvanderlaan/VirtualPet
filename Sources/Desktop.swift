@@ -38,6 +38,9 @@ final class DogWindow {
     private var nextPeekAt = 0.0
     private var mouseAtDoor = false
     private let reduceMotion: () -> Bool
+    private var sit: DogSit?
+    private var sitTreatAvailable = false
+    var onSitWaitEnded: (() -> Void)?
 
     var isResting: Bool {
         rest != nil || departedBed != nil || (canvas.breed == .cat && pose == .sleep && target == nil
@@ -63,6 +66,7 @@ final class DogWindow {
     }
 
     func act(_ pose: Pose, for seconds: Double, now: Double) {
+        clearSit()
         self.pose = pose
         duration = seconds
         until = now + seconds
@@ -75,6 +79,7 @@ final class DogWindow {
 
     func move(to x: CGFloat, speed: CGFloat, then pose: Pose = .idle, seconds: Double = 1,
               traveling: Pose = .run, facing: CGFloat? = nil, slowArrival: Bool = false) {
+        clearSit()
         clearRest()
         arrivalFacing = facing
         self.slowArrival = slowArrival
@@ -86,6 +91,39 @@ final class DogWindow {
         arrival = pose
         arrivalDuration = seconds
         travelPose = traveling
+    }
+
+    func beginSit(at time: Double) {
+        act(.sit, for: .infinity, now: time)
+        sit = DogSit()
+        sitTreatAvailable = true
+    }
+
+    func rewardSit(at time: Double) -> Bool {
+        sit?.giveTreat(at: time) == true
+    }
+
+    func cancelSit(at time: Double) {
+        if sit != nil { act(.idle, for: 0, now: time) }
+    }
+
+    func cancelSitWait(at time: Double) {
+        if sit?.awaitsTreat(at: time) == true { cancelSit(at: time) }
+    }
+
+    private func clearSit() {
+        if sit != nil {
+            pose = .idle
+            until = 0
+        }
+        sit = nil
+        finishSitWait()
+    }
+
+    private func finishSitWait() {
+        guard sitTreatAvailable else { return }
+        sitTreatAvailable = false
+        onSitWaitEnded?()
     }
 
     func goToBed(at bedX: CGFloat, for seconds: Double, now: Double, alreadyTuckedIn: Bool = false,
@@ -228,6 +266,17 @@ final class DogWindow {
     func draw(floor: CGFloat, now: Double, delta: Double, bedFloor: CGFloat? = nil,
               allowsClick: Bool = true, airborne: Bool = false) {
         let reduced = reduceMotion()
+        canvas.sit = nil
+        if var sit, !airborne {
+            sit.start(at: now)
+            self.sit = sit
+            if let frame = sit.frame(at: now, reduced: reduced) {
+                canvas.sit = frame
+                if !sit.awaitsTreat(at: now) { finishSitWait() }
+            } else {
+                act(.idle, for: 0.5, now: now)
+            }
+        }
         var current = pose
         canvas.walkStep = guidedWalkStep
         if let target {
@@ -358,7 +407,7 @@ final class DogWindow {
                 }
             }
         } else { canvas.rest = nil }
-        canvas.phase = reduced && (current == .stretch || current == .bow)
+        canvas.phase = current == .sit || (reduced && (current == .stretch || current == .bow))
             ? 0.5 : min(1, max(0, (now - until + duration) / duration))
         let settleTime = startsSettled || reduced ? 0 : rest?.settleDuration ?? 0
         canvas.sleepElapsed = current == .sleep && !isLeavingBed
@@ -651,8 +700,10 @@ final class Desktop {
         timer = clock
     }
 
-    func cue(_ trick: Trick, learned: Bool) {
-        guard let screen, !pet.quiet, !home.isResting, game == nil else { return }
+    @discardableResult
+    func cue(_ trick: Trick, learned: Bool) -> Bool {
+        guard let screen, !pet.quiet, !home.isResting, game == nil else { return false }
+        if trick == .sit && (pet.kind != .dog || isVisiting || guest != nil || placement != nil) { return false }
         pacing.begin(.interaction)
         approachingLedge = nil
         stopVisitScene()
@@ -663,6 +714,12 @@ final class Desktop {
         nextWalk = now + 5
         nextHabit = max(nextHabit, now + 7)
         switch trick {
+        case .sit:
+            ledge = nil
+            let offset = NSEvent.mouseLocation.x - home.x
+            if abs(offset) >= 12 { home.canvas.facing = offset < 0 ? -1 : 1 }
+            pettingGesture = PettingGesture()
+            home.beginSit(at: now)
         case .come:
             ledge = nil
             let x = clamp(NSEvent.mouseLocation.x, on: screen)
@@ -680,6 +737,16 @@ final class Desktop {
             home.act(learned || trick != .rollOver ? trick.pose : .stretch, for: 1.35, now: now)
             home.say(learned ? trick.label : "Trying!", for: 1.6, now: now)
         }
+        return true
+    }
+
+    func rewardSit() -> Bool {
+        guard !isVisiting, guest == nil, game == nil, !pet.quiet, !home.isResting else { return false }
+        return home.rewardSit(at: now)
+    }
+
+    func cancelSitWait() {
+        home.cancelSitWait(at: now)
     }
 
     @discardableResult
@@ -822,7 +889,7 @@ final class Desktop {
 
     var canShowDelivery: Bool {
         screen != nil && !pet.quiet && !isVisiting && guest == nil && courier == nil && game == nil
-            && refreshment == nil && placement == nil && !home.isResting
+            && refreshment == nil && placement == nil && !home.isResting && home.pose != .sit
     }
 
     func deliver(_ delivery: DogDelivery, onArrival: @escaping () -> Void, open: @escaping () -> Void) {
@@ -955,7 +1022,7 @@ final class Desktop {
     }
 
     func showTrick(_ trick: Trick) {
-        guard let guest, !departing, !home.isResting, !guest.isResting, let screen else { return }
+        guard trick != .sit, let guest, !departing, !home.isResting, !guest.isResting, let screen else { return }
         cancelVisitRoutine()
         if trick == .come {
             let side: CGFloat = guest.x <= home.x ? -1 : 1
@@ -1542,6 +1609,7 @@ final class Desktop {
     }
 
     private func start(_ game: Game, kind: SoloPlay, countsAsAttention: Bool = true) {
+        home.cancelSit(at: now)
         pacing.begin(.play)
         sendCourierHome()
         clearPlayPlacement()
@@ -1918,7 +1986,7 @@ final class Desktop {
     }
 
     private func detectPetting(at timestamp: Double, floor: CGFloat) {
-        guard !home.isResting, !toyWindow.isBeingDragged else { pettingGesture = PettingGesture(); return }
+        guard !home.isResting, home.pose != .sit, !toyWindow.isBeingDragged else { pettingGesture = PettingGesture(); return }
         let mouse = NSEvent.mouseLocation
         let base = homeFloor ?? floor
         let height: CGFloat = home.pose == .bellyRub ? 55 : 77
@@ -2203,7 +2271,7 @@ final class Desktop {
             considerToy(on: screen, floor: floor, at: timestamp)
         }
         let ambientReady = pacing.canStart(at: timestamp, busy: busy)
-        if !reactToCursor(on: screen, floor: floor, at: timestamp, available: !engaged, ambientReady: ambientReady),
+        if !reactToCursor(on: screen, floor: floor, at: timestamp, available: !engaged && home.pose != .sit, ambientReady: ambientReady),
            timestamp >= nextWalk && game == nil && ambientReady {
             let height = pet.hunger()
             let temperament = pet.temperament
@@ -2339,6 +2407,7 @@ final class Desktop {
 private extension Trick {
     var pose: Pose {
         switch self {
+        case .sit: return .sit
         case .come: return .play
         case .spin: return .spin
         case .tailChase: return .tailChase

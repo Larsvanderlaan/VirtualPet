@@ -7,6 +7,7 @@ import CoreText
 struct BedtimeTests {
     @MainActor static func main() throws {
         try testMotion()
+        testSit()
         if CommandLine.arguments.dropFirst().first == "--headless" {
             if CommandLine.arguments.count > 2 {
                 try renderPreviews(at: URL(fileURLWithPath: CommandLine.arguments[2]))
@@ -16,6 +17,7 @@ struct BedtimeTests {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         let base = ProcessInfo.processInfo.systemUptime
+        testSitWindow(at: base)
         var count = 0
         for breed in Breed.allCases where breed != .cat {
             let dog = DogWindow(reduceMotion: { false })
@@ -143,6 +145,71 @@ struct BedtimeTests {
             }
         }
         print("Wake motion checks passed: \(count) breed/stage/pose combinations.")
+    }
+
+    static func testSit() {
+        let start = 20.0
+        let seatedAt = start + DogSit.settle
+        let timesOutAt = seatedAt + DogSit.wait
+        var sit = DogSit()
+        sit.start(at: start)
+        precondition(sit.frame(at: start, reduced: false)?.seated == 0)
+        precondition(sit.frame(at: start, reduced: true)?.seated == 1)
+        precondition(sit.frame(at: seatedAt + 1, reduced: false)?.seated == 1)
+        precondition(sit.awaitsTreat(at: timesOutAt - 0.01))
+        precondition(!sit.giveTreat(at: timesOutAt), "An expired sit must not give practice credit")
+        precondition((sit.frame(at: timesOutAt + 0.2, reduced: false)?.seated ?? 0) > 0)
+        precondition(sit.frame(at: timesOutAt + DogSit.rise + 0.01, reduced: false) == nil)
+
+        sit = DogSit()
+        precondition(sit.giveTreat(at: start))
+        precondition(!sit.giveTreat(at: start + 0.1), "A sit must accept only one treat")
+        sit.start(at: start + 2)
+        let landsAt = seatedAt + 2
+        let rewardFrame = sit.frame(at: landsAt + 0.36, reduced: false)
+        precondition(rewardFrame?.seated == 1 && (rewardFrame?.bite ?? 0) > 0)
+        precondition(sit.frame(at: landsAt + DogSit.eat + DogSit.rise + 0.01, reduced: false) == nil)
+
+        var dog = Pet()
+        precondition(dog.availableTricks.first == .sit)
+        for _ in 0..<4 { dog.reward(.sit) }
+        precondition(dog.progress(.sit) == 3 && dog.mastered(.sit))
+        for breed in Breed.allCases where breed != .cat {
+            for stage in 0...2 {
+                guard let sprites = DogSprites.forPet(breed, stage: stage) else {
+                    preconditionFailure("Missing sprites for \(breed)/\(stage)")
+                }
+                for frame in [DogSit.Frame(seated: 0.5), DogSit.Frame(seated: 1),
+                              DogSit.Frame(seated: 1, treatAge: 0.36)] {
+                    let image = sprites.sittingArt(frame)
+                    precondition(image.flatMap(DogSprites.Silhouette.init) != nil,
+                                 "Missing sit art for \(breed)/\(stage)")
+                }
+            }
+        }
+        print("Sit timing, one-treat reward, saved practice, and artwork checks passed.")
+    }
+
+    @MainActor static func testSitWindow(at start: Double) {
+        let dog = DogWindow(reduceMotion: { false })
+        var waitsEnded = 0
+        dog.onSitWaitEnded = { waitsEnded += 1 }
+        dog.beginSit(at: start)
+        dog.draw(floor: 12, now: start, delta: 1 / 30, airborne: true)
+        precondition(dog.canvas.sit == nil, "A dog must land before starting to sit")
+        dog.draw(floor: 3, now: start + 1, delta: 1 / 30)
+        let reward = start + 2
+        precondition(dog.rewardSit(at: reward))
+        dog.cancelSitWait(at: reward)
+        dog.draw(floor: 3, now: reward + 0.36, delta: 1 / 30)
+        precondition(dog.canvas.sit?.seated == 1 && (dog.canvas.sit?.bite ?? 0) > 0)
+        precondition(waitsEnded == 1)
+        dog.draw(floor: 3, now: reward + DogSit.eat + DogSit.rise + 1, delta: 1 / 30)
+        precondition(dog.pose == .idle)
+        dog.beginSit(at: reward + 3)
+        dog.move(to: 450, speed: 100)
+        precondition(dog.pose == .idle && dog.target == 450 && waitsEnded == 2)
+        dog.window.orderOut(nil)
     }
 
     @MainActor static func renderPreviews(at directory: URL) throws {

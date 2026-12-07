@@ -607,7 +607,7 @@ struct CarePanel: View {
                                 }
                                 Spacer()
                                 button(app.pet.mastered(trick) ? "Cue" : "Practice",
-                                       icon: trick == .come ? "hand.wave" : "arrow.clockwise") { app.cue(trick) }
+                                       icon: trick == .sit ? "pawprint" : trick == .come ? "hand.wave" : "arrow.clockwise") { app.cue(trick) }
                                     .accessibilityLabel("\(app.pet.mastered(trick) ? "Cue" : "Practice") \(trick.label)")
                                     .disabled(!app.canPlaySolo || app.aimingFetch)
                             }
@@ -1429,7 +1429,7 @@ struct CarePanel: View {
     private var activeActions: some View {
         HStack(spacing: 8) {
             if let trick = app.pendingTrick {
-                Label(trick.label, systemImage: "sparkles")
+                Label(trick == .sit ? "Waiting for a treat" : trick.label, systemImage: "sparkles")
                     .font(.system(size: 11, weight: .medium))
             } else if let habit = app.pendingHabit {
                 Label(habit.name(for: app.pet.kind), systemImage: "heart")
