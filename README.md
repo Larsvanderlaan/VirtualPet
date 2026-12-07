@@ -10,21 +10,21 @@ Raise a dog on your Mac desktop. Feed them, play together, pick out a bed, and s
 
 Pawalong is free and runs on macOS 13 or later on Apple silicon or Intel.
 
-**Install without Terminal**
-
-1. [Download the Pawalong installer](https://github.com/Larsvanderlaan/VirtualPet/raw/refs/heads/main/Install-VirtualPet.scpt) and double-click it in Finder.
-2. Click **Run ▶** in Script Editor. The installer opens Pawalong after setup. Click the paw in the menu bar to see your pet.
-
-If your Mac asks for Apple’s free Command Line Tools, install them once and click **Run** again when Apple finishes. The installer window shows the download and build, and you can close Script Editor while it works.
-
 **Install the prebuilt app (includes in-app updates)**
 
-1. On the [releases page](https://github.com/Larsvanderlaan/VirtualPet/releases), download the newest macOS app ZIP.
+1. [Download Pawalong-macOS.zip](https://github.com/Larsvanderlaan/VirtualPet/releases/latest/download/Pawalong-macOS.zip).
 2. Unzip it and drag the app to **Applications**. Open it and click the paw in your menu bar.
 
 The prebuilt app is ad hoc signed. If macOS blocks it, confirm that it came from the official GitHub release, then use **System Settings → Privacy & Security → Open Anyway**.
 
-**Install from Terminal**
+**Build from source with Script Editor**
+
+1. [Download the Pawalong source installer](https://github.com/Larsvanderlaan/VirtualPet/raw/refs/heads/main/Install-VirtualPet.scpt) and double-click it in Finder.
+2. Click **Run ▶** in Script Editor. The installer opens Pawalong after setup. Click the paw in the menu bar to see your pet.
+
+Source builds require Apple’s Command Line Tools with a macOS 13 or newer SDK. Use the prebuilt ZIP if the installer reports older developer tools. The installer window shows the download and build, and you can close Script Editor while it works.
+
+**Build from source with Terminal**
 
 1. [Download the latest source ZIP](https://github.com/Larsvanderlaan/VirtualPet/archive/refs/heads/main.zip) and unzip it.
 2. Open **Terminal**. Type `bash` followed by a space, drag **install-virtualpet.sh** from the unzipped folder into Terminal, and press **Return**.

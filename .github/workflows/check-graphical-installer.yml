@@ -2,6 +2,7 @@ name: Check the graphical installer
 on:
   pull_request:
     paths:
+      - build.sh
       - install-virtualpet.applescript
       - installer-worker.applescript
       - scripts/compile-graphical-installer.py

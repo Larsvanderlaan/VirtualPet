@@ -200,8 +200,19 @@ on prepareApplication()
 end prepareApplication
 
 on retryAfterFailure(failure)
+	if failure contains "Pawalong needs newer Apple developer tools to build from source." then
+		if my showAlert("Pawalong found older Apple developer tools", "Download the prebuilt ZIP, unzip it, and move Pawalong to Applications. It runs on Intel and Apple silicon Macs with macOS 13 or later.", "Download Pawalong", "Close", true) then
+			my openPrebuiltDownload()
+		end if
+		return false
+	end if
 	return my showAlert("Pawalong couldn’t finish installing", failure, "Try Again", "Close", true)
 end retryAfterFailure
+
+on openPrebuiltDownload()
+	set downloadURL to current application's NSURL's URLWithString:"https://github.com/Larsvanderlaan/VirtualPet/releases/latest/download/Pawalong-macOS.zip"
+	current application's NSWorkspace's sharedWorkspace()'s openURL:downloadURL
+end openPrebuiltDownload
 
 
 on showAlert(heading, details, firstButton, secondButton, isWarning)

@@ -75,19 +75,23 @@ replacement_handlers = {
     "showAlert": """on showAlert(heading, details, firstButton, secondButton, isWarning)
 	if not (current application's NSThread's isMainThread() as boolean) then error "Worker alert is off the main thread"
 	my recordTrace(heading)
+	if heading is "Pawalong found older Apple developer tools" then
+		my recordTrace(firstButton)
+		return firstButton is "Download Pawalong"
+	end if
+	if heading is "Pawalong couldn’t finish installing" then
+		my recordTrace(details)
+		if details contains "test build failed" and not didRetry then
+			set didRetry to true
+			return true
+		end if
+		my recordTrace("stopped")
+	end if
 	return false
 end showAlert""",
     "showProgress": 'on showProgress(stageText)\n\tmy recordTrace(stageText)\nend showProgress',
     "openInstalledApp": 'on openInstalledApp(destinationFolder)\n\tmy recordTrace("opened")\nend openInstalledApp',
-    "retryAfterFailure": """on retryAfterFailure(failure)
-	my recordTrace(failure)
-	if failure contains "test build failed" and not didRetry then
-		set didRetry to true
-		return true
-	end if
-	my recordTrace("stopped")
-	return false
-end retryAfterFailure""",
+    "openPrebuiltDownload": 'on openPrebuiltDownload()\n\tmy recordTrace("opened prebuilt download")\nend openPrebuiltDownload',
 }
 for handler, replacement in replacement_handlers.items():
     worker, count = re.subn(
@@ -145,6 +149,26 @@ tools_prompt = "Install Apple’s Command Line Tools"
 assert wait_until_reported(missing_tools, tools_prompt).splitlines() == [tools_prompt]
 assert not (missing_tools / "Pawalong.app").exists()
 
+old_sdk_fixture = root / "Old SDK source.zip"
+with zipfile.ZipFile(old_sdk_fixture, "w") as archive:
+    archive.write("build.sh", "VirtualPet-fixture/build.sh")
+    archive.writestr("VirtualPet-fixture/xcrun", """#!/bin/bash
+test "$*" = '--sdk macosx --show-sdk-version' || exit 1
+printf '10.15.6\\n'
+""")
+    archive.writestr("VirtualPet-fixture/install-virtualpet.sh", """set -eu
+source_dir="$(dirname "$0")"
+chmod +x "$source_dir/xcrun"
+PATH="$source_dir:$PATH" /bin/bash "$source_dir/build.sh" "$1/Pawalong.app"
+""")
+old_sdk = launch(old_sdk_fixture, "Older compiler tools")
+old_sdk_trace = wait_until_reported(old_sdk, "opened prebuilt download")
+assert old_sdk_trace.splitlines()[-3:] == [
+    "Pawalong found older Apple developer tools", "Download Pawalong", "opened prebuilt download",
+]
+assert old_sdk_trace.count("Downloading Pawalong…") == 1
+assert not (old_sdk / "Pawalong.app").exists()
+
 failed = launch(root / "missing.zip", "Expected failure")
 failure_trace = wait_until_reported(failed, "stopped")
 assert "Check your internet connection" in failure_trace
@@ -165,4 +189,4 @@ retry_trace = wait_until_reported(retried, "opened")
 assert retry_trace.count("Downloading Pawalong…") == 2
 assert "test build failed" in retry_trace
 assert (retried / "Pawalong.app").is_dir()
-print("The detached installer opened Pawalong automatically and handled missing tools and retry.")
+print("The detached installer opened Pawalong, offered the prebuilt ZIP for an old SDK, and handled missing tools and retry.")
