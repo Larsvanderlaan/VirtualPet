@@ -28,7 +28,7 @@ jobs:
             if curl -fsS http://127.0.0.1:4173/ -o /dev/null; then break; fi
             sleep 1
           done
-          curl -fsS http://127.0.0.1:4173/manifest.json -o /dev/null
+          curl -fsS http://127.0.0.1:4173/manifest.webmanifest -o /dev/null
           xcrun simctl list devices available -j >evidence/simulators.json
           udid=$(python3 -c 'import json; d=json.load(open("evidence/simulators.json"))["devices"]; candidates=[(tuple(map(int,k.rsplit("iOS-",1)[1].split("-"))),v["name"],v["udid"]) for k,vs in d.items() if "iOS-" in k for v in vs if v.get("isAvailable") and v["name"].startswith("iPhone")]; print(sorted(candidates,key=lambda x:(x[0], "Pro" not in x[1] and "Plus" not in x[1]),reverse=True)[0][2])')
           echo "Simulator: $udid"
