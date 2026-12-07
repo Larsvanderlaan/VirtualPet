@@ -28,17 +28,12 @@ jobs:
           /usr/bin/grep -Fq 'on startInstaller' "$RUNNER_TEMP/installer.txt"
           /usr/bin/osadecompile Install-VirtualPet.scpt > "$RUNNER_TEMP/checked-in-installer.txt"
           /usr/bin/diff -u "$RUNNER_TEMP/installer.txt" "$RUNNER_TEMP/checked-in-installer.txt"
-      - name: Exercise the background launch and archive installation
-        shell: bash
-        run: python3 Tests/check_graphical_installer.py "$RUNNER_TEMP"
-      - name: Check the live GitHub download
+      - name: Exercise the detached installer and the current release
         shell: bash
         run: |
-          url="$(/usr/bin/sed -n 's/^property latestSource : "\([^"]*\)"/\1/p' install-virtualpet.applescript)"
-          /usr/bin/curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
-            --connect-timeout 15 --max-time 90 --output "$RUNNER_TEMP/live-source.zip" "$url"
-          /usr/bin/ditto -x -k "$RUNNER_TEMP/live-source.zip" "$RUNNER_TEMP/live-source"
-          set -- "$RUNNER_TEMP/live-source"/VirtualPet-*
-          test "$#" -eq 1
-          test -f "$1/install-virtualpet.sh"
-          /bin/bash -n "$1/install-virtualpet.sh"
+          url="$(/usr/bin/sed -n 's/^property latestRelease : "\([^"]*\)"/\1/p' install-virtualpet.applescript)"
+          curl_options=(--fail --location --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 120 --retry 2)
+          archive="$RUNNER_TEMP/Pawalong-macOS.zip"
+          /usr/bin/curl "${curl_options[@]}" --output "$archive" "$url"
+          /usr/bin/curl "${curl_options[@]}" --output "$archive.sha256" "$url.sha256"
+          python3 Tests/check_graphical_installer.py "$RUNNER_TEMP" "$archive"
