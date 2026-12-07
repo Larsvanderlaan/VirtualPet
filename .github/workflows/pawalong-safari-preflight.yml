@@ -34,7 +34,6 @@ jobs:
           echo "Simulator: $udid"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
-          xcrun simctl status_bar "$udid" override --time '9:41' --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100
           xcrun simctl openurl "$udid" http://127.0.0.1:4173/
           for i in {1..30}; do
             if grep -q 'GET /app.js.*200' evidence/server.log; then break; fi
