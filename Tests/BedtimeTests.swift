@@ -8,6 +8,7 @@ struct BedtimeTests {
     @MainActor static func main() throws {
         try testMotion()
         testSit()
+        try testFriendsProfile()
         if CommandLine.arguments.dropFirst().first == "--headless" {
             if CommandLine.arguments.count > 2 {
                 try renderPreviews(at: URL(fileURLWithPath: CommandLine.arguments[2]))
@@ -188,6 +189,23 @@ struct BedtimeTests {
             }
         }
         print("Sit timing, one-treat reward, saved practice, and artwork checks passed.")
+    }
+
+    static func testFriendsProfile() throws {
+        var dog = Pet()
+        dog.practice = Dictionary(uniqueKeysWithValues: Trick.allCases.map { ($0.rawValue, 3) })
+        dog.collectedTricks = Set(Trick.collectible.map(\.rawValue))
+        let practice = dog.practice
+        let details = DogDetails(pet: dog)
+        precondition(details.tricks == ["come", "spin", "bow", "high-five", "roll-over"],
+                     "Local cues must not break profile validation on existing relays")
+        let payload = try JSONSerialization.data(withJSONObject: details.values)
+        let sent = try JSONDecoder().decode(DogDetails.self, from: payload)
+        precondition(sent == details)
+        let saved = try JSONDecoder().decode(Pet.self, from: JSONEncoder().encode(dog))
+        precondition(saved.practice == practice && saved.mastered(.sit) && saved.mastered(.tailChase),
+                     "Filtering the shared profile must preserve local training")
+        print("Friends profile compatibility and Sit training preservation checks passed.")
     }
 
     @MainActor static func testSitWindow(at start: Double) {

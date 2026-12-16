@@ -54,7 +54,9 @@ struct DogDetails: Codable, Equatable {
         breed = (supported ? appearance : .mixed).rawValue
         stage = pet.stage
         temperament = pet.temperament.labels
-        tricks = pet.masteredTricks.filter { $0 != .tailChase }.map(\.rawValue)
+        // Existing relays accept only these shared tricks; keep newer local cues out of the profile.
+        let sharedTricks: [Trick] = [.come, .spin, .bow, .highFive, .rollOver]
+        tricks = pet.masteredTricks.filter { sharedTricks.contains($0) }.map(\.rawValue)
         gender = pet.kind == .dog ? pet.dogGender : nil
     }
 
