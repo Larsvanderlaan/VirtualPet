@@ -472,7 +472,7 @@ struct CarePanel: View {
         let partner = app.localPlaydate?.guest.pet.name ?? remoteName ?? "a friend"
         return HStack(spacing: 6) {
             Button {
-                open(app.localPlaydate != nil ? .play : .friends)
+                open(.play)
             } label: {
                 Label("\(app.pet.name) & \(partner)", systemImage: "pawprint")
                     .font(.system(size: 11, weight: .semibold))
@@ -589,12 +589,19 @@ struct CarePanel: View {
 
     private var play: some View {
         Group {
-            if let visit = app.localPlaydate {
+            if app.liveVisit != nil {
+                card {
+                    section("Live playdate games")
+                    liveControls
+                }
+            } else if let visit = app.localPlaydate {
                 localPlaydateCard(visit)
+            } else if let visit = app.playing {
+                visitCard(visit)
             } else {
                 soloPlay
             }
-            if app.pet.kind == .dog { toys }
+            if app.pet.kind == .dog && !app.isInVisit { toys }
             card {
                 DisclosureGroup(isExpanded: $tricksExpanded) {
                     VStack(alignment: .leading, spacing: 9) {
@@ -1354,23 +1361,39 @@ struct CarePanel: View {
         }
     }
 
-    private var visitActivityPicker: some View {
-        HStack(spacing: 8) {
-            Picker("Activity", selection: Binding<VisitActivity?>(get: { app.selectedActivity }, set: {
-                if let activity = $0 { app.choose(activity) }
-            })) {
-                Text("Choose an activity").tag(nil as VisitActivity?)
-                ForEach(app.availableVisitActivities) { activity in
-                    Text(activity.label).tag(Optional(activity))
+    private var sharedVisitGames: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if app.resting {
+                Text("Let the dogs finish resting, or wake them to play.")
+                    .fixedSize(horizontal: false, vertical: true)
+                button(app.waking ? "Waking…" : "Wake up", icon: "sun.max") { app.wakeDog() }
+                    .disabled(app.waking)
+            }
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    visitGame(.fetch, label: "Throw ball", icon: "tennisball")
+                    visitGame(.tug, label: "Tug together", icon: "hand.draw")
+                }
+                HStack(spacing: 8) {
+                    visitGame(.play, label: "Play together", icon: "pawprint")
+                    visitGame(.nap, label: "Nap together", icon: "moon.zzz")
+                }
+                HStack(spacing: 8) {
+                    visitGame(.sniff, label: "Say hello", icon: "heart")
+                    visitGame(.space, label: "Give space", icon: "leaf")
                 }
             }
-            .labelsHidden()
-            .accessibilityLabel("Visit activity")
-            if let activity = app.selectedActivity, activity != .fetch || app.liveVisit == nil {
-                button("Again", icon: "arrow.clockwise") { app.choose(activity) }
-                    .accessibilityLabel("Repeat visit activity")
-            }
+            .disabled(app.isQuiet || app.resting || app.busy)
+            Text("Solo games, walks and toys are available again after the playdate.")
+                .font(.system(size: 11))
+                .foregroundStyle(forest)
+                .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private func visitGame(_ activity: VisitActivity, label: String, icon: String) -> some View {
+        quickAction(label, icon: icon) { app.choose(activity) }
+            .disabled(!app.availableVisitActivities.contains(activity))
     }
 
     private func localPlaydateCard(_ visit: LocalPlaydate) -> some View {
@@ -1379,7 +1402,7 @@ struct CarePanel: View {
             Text(visit.message)
                 .font(.system(size: 11))
                 .fixedSize(horizontal: false, vertical: true)
-            visitActivityPicker
+            sharedVisitGames
             button("End playdate", icon: "stop.circle") { app.finishLocalPlaydate() }
         }
     }
@@ -1389,16 +1412,17 @@ struct CarePanel: View {
             section("Visiting with \(visit.senderName)")
             Text(app.greeting(visit)).font(.system(size: 11))
                 .fixedSize(horizontal: false, vertical: true)
-            if let trick = visit.showcase {
-                button("Watch \(trick.label.lowercased())", icon: "sparkles") { app.showTrick() }
-            }
-            visitActivityPicker
-                .disabled(app.busy)
             if app.liveVisit?.id == visit.id {
                 liveControls
-            } else if app.offersLive {
-                button("Start live playdate", icon: "tennisball") { Task { await app.joinPlaydate(visit) } }
-                    .disabled(app.busy || app.liveVisit != nil)
+            } else {
+                if let trick = visit.showcase {
+                    button("Watch \(trick.label.lowercased())", icon: "sparkles") { app.showTrick() }
+                }
+                sharedVisitGames
+                if app.offersLive {
+                    button("Start live playdate", icon: "tennisball") { Task { await app.joinPlaydate(visit) } }
+                        .disabled(app.busy || app.liveVisit != nil)
+                }
             }
             HStack(spacing: 6) {
                 Text("Send home with").font(.system(size: 10))
@@ -1419,10 +1443,14 @@ struct CarePanel: View {
                 .font(.system(size: 11))
                 .foregroundStyle(forest)
             HStack {
-                button("Toss ball", icon: "tennisball", primary: true) { Task { await app.tossBall() } }
+                button("Throw ball", icon: "tennisball", primary: true) { Task { await app.tossBall() } }
                     .disabled(!app.canToss)
                 button("Leave live playdate", icon: nil) { app.leavePlaydate() }
             }
+            Text("Take turns throwing the ball. Both dogs chase it on both screens. Other games are not synchronized in live playdates yet.")
+                .font(.system(size: 11))
+                .foregroundStyle(forest)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
