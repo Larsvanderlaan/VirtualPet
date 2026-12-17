@@ -1,5 +1,5 @@
 from pathlib import Path
-import re, runpy, subprocess, sys, time, zipfile
+import hashlib, os, plistlib, re, runpy, shutil, subprocess, sys, time
 
 root = Path(sys.argv[1])
 compile_installer = runpy.run_path("scripts/compile-graphical-installer.py")["compile_installer"]
@@ -58,36 +58,33 @@ worker = Path("installer-worker.applescript").read_text()
 worker = worker.replace("--proto '=https' --proto-redir '=https'", "--proto '=file'")
 worker = worker.replace(
     "on run arguments\n",
-    'property recordedTrace : ""\nproperty tracePath : missing value\nproperty didRetry : false\n\non run arguments\n'
+    'property recordedTrace : ""\nproperty tracePath : missing value\nproperty fixtureURL : missing value\n\non run arguments\n'
+    '\tset fixtureURL to item 1 of arguments\n'
     '\tset tracePath to (item 2 of arguments) & "/trace"\n',
-)
-worker = worker.replace(
-    "on commandStatus(programPath, programArguments)\n",
-    """on commandStatus(programPath, programArguments)
-	set destination to (current application's NSString's stringWithString:tracePath)'s stringByDeletingLastPathComponent() as text
-	if programPath is "/usr/bin/xcode-select" and (current application's NSFileManager's defaultManager()'s fileExistsAtPath:(destination & "/missing-tools")) as boolean then
-		return 1
-	end if
-""",
-    1,
 )
 replacement_handlers = {
     "showAlert": """on showAlert(heading, details, firstButton, secondButton, isWarning)
 	if not (current application's NSThread's isMainThread() as boolean) then error "Worker alert is off the main thread"
 	my recordTrace(heading)
+	if heading is "Pawalong couldn’t finish installing" then
+		my recordTrace(details)
+		if details contains "checksum did not match" then
+			set manager to current application's NSFileManager's defaultManager()
+			set replacement to current application's NSURL's URLWithString:(fixtureURL & ".correct.sha256")
+			set checksum to current application's NSURL's URLWithString:(fixtureURL & ".sha256")
+			if (manager's fileExistsAtPath:(replacement's |path|())) as boolean then
+				manager's removeItemAtURL:checksum |error|:(missing value)
+				return (manager's moveItemAtURL:replacement toURL:checksum |error|:(missing value)) as boolean
+			end if
+		end if
+		my recordTrace("stopped")
+	end if
 	return false
 end showAlert""",
-    "showProgress": 'on showProgress(stageText)\n\tmy recordTrace(stageText)\nend showProgress',
+    "showProgress": ('on showProgress(stageText)\n\tmy recordTrace(stageText)\n'
+                     '\tif stageText is "Downloading Pawalong…" then delay 2\nend showProgress'),
     "openInstalledApp": 'on openInstalledApp(destinationFolder)\n\tmy recordTrace("opened")\nend openInstalledApp',
-    "retryAfterFailure": """on retryAfterFailure(failure)
-	my recordTrace(failure)
-	if failure contains "test build failed" and not didRetry then
-		set didRetry to true
-		return true
-	end if
-	my recordTrace("stopped")
-	return false
-end retryAfterFailure""",
+    "existingAppIsRunning": 'on existingAppIsRunning(destinationFolder)\n\treturn false\nend existingAppIsRunning',
 }
 for handler, replacement in replacement_handlers.items():
     worker, count = re.subn(
@@ -116,53 +113,85 @@ def wait_until_reported(destination, terminal_state):
     log = (destination / "worker.log").read_text()
     raise AssertionError(f"Installer did not reach {terminal_state!r}. Worker output: {log}")
 
-def launch(archive, name, *, missing_tools=False):
+def launch(archive, name, *, updating=False):
     destination = root / name
     destination.mkdir()
-    if missing_tools:
-        (destination / "missing-tools").touch()
-    subprocess.run(["/usr/bin/osascript", compiled, archive.as_uri(), destination], check=True, timeout=4)
+    if updating:
+        (destination / "Pawalong.app").mkdir()
+        (destination / "Pawalong.app" / "old").touch()
+    env = dict(os.environ, DEVELOPER_DIR=str(root / "no-developer-tools"))
+    subprocess.run(["/usr/bin/osascript", compiled, archive.as_uri(), destination],
+                   check=True, timeout=4, env=env)
     return destination
 
-fixture = root / "Fixture source.zip"
-with zipfile.ZipFile(fixture, "w") as archive:
-    archive.writestr("VirtualPet-fixture/install-virtualpet.sh", """set -eu
-sleep 5
-mkdir -p "$1/Pawalong.app"
-printf installed > "$1/Pawalong.app/marker"
-""")
+fixture_app = root / "Fixture" / "Pawalong.app"
+executable = fixture_app / "Contents" / "MacOS" / "VirtualPet"
+executable.parent.mkdir(parents=True)
+with (fixture_app / "Contents" / "Info.plist").open("wb") as plist:
+    plistlib.dump({"CFBundleIdentifier": "com.virtualpet.desktop", "CFBundleExecutable": "VirtualPet",
+                   "CFBundlePackageType": "APPL"}, plist)
+subprocess.run(["/usr/bin/clang", "-x", "c", "-", "-o", executable],
+               input=b"int main(void) { return 0; }", check=True)
+subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", fixture_app], check=True)
+fixture = root / "Fixture release.zip"
+subprocess.run(["/usr/bin/ditto", "-c", "-k", "--keepParent", fixture_app, fixture], check=True)
+digest = hashlib.sha256(fixture.read_bytes()).hexdigest()
+fixture.with_suffix(".zip.sha256").write_text(f"{digest}  Pawalong-macOS.zip\n")
+
+def check_install(destination):
+    app = destination / "Pawalong.app"
+    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], check=True)
+    subprocess.run(["/usr/bin/xattr", "-p", "com.apple.quarantine", app], check=True, capture_output=True)
+
 destination = launch(fixture, "Test Applications' folder")
-assert not (destination / "Pawalong.app").exists(), "Launcher waited for the build"
+assert not (destination / "Pawalong.app").exists(), "Launcher waited for the install"
 trace = wait_until_reported(destination, "opened")
 assert trace.splitlines() == [
-    "Downloading Pawalong…", "Preparing the download…", "Building and installing Pawalong…",
+    "Downloading Pawalong…", "Verifying the download…", "Installing Pawalong…",
     "opened",
 ]
-assert (destination / "Pawalong.app/marker").read_text() == "installed"
+check_install(destination)
 
-missing_tools = launch(fixture, "Missing compiler tools", missing_tools=True)
-tools_prompt = "Install Apple’s Command Line Tools"
-assert wait_until_reported(missing_tools, tools_prompt).splitlines() == [tools_prompt]
-assert not (missing_tools / "Pawalong.app").exists()
+updated = launch(fixture, "Existing Pawalong", updating=True)
+wait_until_reported(updated, "opened")
+check_install(updated)
+assert not (updated / "Pawalong.app/old").exists()
+
+old_tools = root / "Older compiler tools"
+old_tools.mkdir()
+xcrun = old_tools / "xcrun"
+xcrun.write_text("#!/bin/bash\ntest \"$*\" = '--sdk macosx --show-sdk-version' || exit 1\nprintf '10.15.6\\n'\n")
+xcrun.chmod(0o755)
+source_build = subprocess.run(["/bin/bash", "build.sh", old_tools / "Pawalong.app"], capture_output=True,
+                              text=True, env=dict(os.environ, PATH=f"{old_tools}:{os.environ['PATH']}"))
+assert source_build.returncode == 1
+assert "Pawalong needs newer Apple developer tools" in source_build.stderr
 
 failed = launch(root / "missing.zip", "Expected failure")
 failure_trace = wait_until_reported(failed, "stopped")
 assert "Check your internet connection" in failure_trace
 assert "opened" not in failure_trace.splitlines()
 
-retry_fixture = root / "Retry source.zip"
-with zipfile.ZipFile(retry_fixture, "w") as archive:
-    archive.writestr("VirtualPet-fixture/install-virtualpet.sh", """set -eu
-if [ ! -f "$1/first-attempt" ]; then
-    touch "$1/first-attempt"
-    printf 'test build failed' >&2
-    exit 1
-fi
-mkdir -p "$1/Pawalong.app"
-""")
+bad_fixture = root / "Invalid release.zip"
+shutil.copyfile(fixture, bad_fixture)
+bad_fixture.with_suffix(".zip.sha256").write_text(f"{'0' * 64}  Pawalong-macOS.zip\n")
+bad_update = launch(bad_fixture, "Invalid update", updating=True)
+assert "checksum did not match" in wait_until_reported(bad_update, "stopped")
+assert (bad_update / "Pawalong.app/old").is_file()
+
+retry_fixture = root / "Retry release.zip"
+shutil.copyfile(bad_fixture, retry_fixture)
+shutil.copyfile(bad_fixture.with_suffix(".zip.sha256"), retry_fixture.with_suffix(".zip.sha256"))
+shutil.copyfile(fixture.with_suffix(".zip.sha256"), retry_fixture.with_suffix(".zip.correct.sha256"))
 retried = launch(retry_fixture, "Successful retry")
 retry_trace = wait_until_reported(retried, "opened")
 assert retry_trace.count("Downloading Pawalong…") == 2
-assert "test build failed" in retry_trace
-assert (retried / "Pawalong.app").is_dir()
-print("The detached installer opened Pawalong automatically and handled missing tools and retry.")
+assert "checksum did not match" in retry_trace
+check_install(retried)
+
+if len(sys.argv) == 3:
+    live = launch(Path(sys.argv[2]).resolve(), "Official Pawalong release")
+    wait_until_reported(live, "opened")
+    check_install(live)
+
+print("The detached installer verified and installed the release without developer tools, handled updates and retry, and kept macOS quarantine.")

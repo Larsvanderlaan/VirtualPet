@@ -6,7 +6,7 @@ property stageLabel : missing value
 property stageProgress : missing value
 
 on run arguments
-	set sourceURL to item 1 of arguments
+	set releaseURL to item 1 of arguments
 	set destinationFolder to item 2 of arguments
 	set scratchFolder to item 3 of arguments
 
@@ -24,14 +24,13 @@ on run arguments
 
 	repeat
 		try
-			my installFromGitHub(sourceURL, destinationFolder, scratchFolder)
+			my installRelease(releaseURL, destinationFolder, scratchFolder)
 			my closeProgress()
 			exit repeat
 		on error failure
 			my closeProgress()
-			my removePath(scratchFolder & "/source")
-			my removePath(scratchFolder & "/VirtualPet.zip")
-			if not my retryAfterFailure(failure) then
+			my removePath(scratchFolder & "/unpacked")
+			if not my showAlert("Pawalong couldn’t finish installing", failure, "Try Again", "Close", true) then
 				my removePath(scratchFolder)
 				return
 			end if
@@ -50,77 +49,87 @@ on checkRequirements(destinationFolder)
 		return false
 	end if
 
-	if my commandStatus("/usr/bin/xcode-select", {"-p"}) is not 0 then
-		if my showAlert("Install Apple’s Command Line Tools", "Pawalong needs these free Apple tools for setup. After Apple finishes, return here and click Run again.", "Install Apple Tools", "Cancel", false) then
-			if my commandStatus("/usr/bin/xcode-select", {"--install"}) is not 0 then
-				my showAlert("Check the Apple installer", "If the Apple installer is already open, let it finish and then click Run again.", "Close", "", true)
-			end if
-		end if
+	if my existingAppIsRunning(destinationFolder) then
+		my showAlert("Quit Pawalong first", "Quit the app from the paw menu, then return here and click Run again.", "Close", "", true)
 		return false
 	end if
-
-	set fileManager to current application's NSFileManager's defaultManager()
-	set appPath to destinationFolder & "/Pawalong.app"
-	set legacyPath to destinationFolder & "/VirtualPet.app"
-	if ((fileManager's fileExistsAtPath:appPath) as boolean) or ((fileManager's fileExistsAtPath:legacyPath) as boolean) then
-		set checkCommand to "/usr/bin/pgrep -u \"$(/usr/bin/id -u)\" -x VirtualPet"
-		if my commandStatus("/bin/sh", {"-c", checkCommand}) is 0 then
-			my showAlert("Quit VirtualPet first", "Quit the app from the paw menu, then return here and click Run again.", "Close", "", true)
-			return false
-		end if
-	end if
-
 	return true
 end checkRequirements
 
-on commandStatus(programPath, programArguments)
-	set processTask to current application's NSTask's alloc()'s init()
-	set discardOutput to current application's NSFileHandle's fileHandleWithNullDevice()
-	processTask's setLaunchPath:programPath
-	processTask's setArguments:programArguments
-	processTask's setStandardOutput:discardOutput
-	processTask's setStandardError:discardOutput
-	processTask's |launch|()
-	processTask's waitUntilExit()
-	return (processTask's terminationStatus()) as integer
-end commandStatus
+on existingAppIsRunning(destinationFolder)
+	set fileManager to current application's NSFileManager's defaultManager()
+	set appPath to destinationFolder & "/Pawalong.app"
+	set legacyPath to destinationFolder & "/VirtualPet.app"
+	if not ((fileManager's fileExistsAtPath:appPath) as boolean) and not ((fileManager's fileExistsAtPath:legacyPath) as boolean) then return false
+	set runningApps to current application's NSRunningApplication's runningApplicationsWithBundleIdentifier:"com.virtualpet.desktop"
+	return ((runningApps's |count|()) as integer) > 0
+end existingAppIsRunning
 
-on installFromGitHub(sourceURL, destinationFolder, scratchFolder)
-	set sourceFolder to scratchFolder & "/source"
-	set archivePath to scratchFolder & "/VirtualPet.zip"
+on installRelease(releaseURL, destinationFolder, scratchFolder)
+	set unpackedFolder to scratchFolder & "/unpacked"
+	set archivePath to scratchFolder & "/Pawalong-macOS.zip"
+	set checksumPath to archivePath & ".sha256"
 	set logPath to scratchFolder & "/install.log"
 
 	my showProgress("Downloading Pawalong…")
-	set downloadCommand to "/usr/bin/curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 180 --retry 2 --retry-max-time 30 --output " & quoted form of archivePath & " " & quoted form of sourceURL
+	set curlCommand to "/usr/bin/curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 180 --retry 2 --retry-max-time 30 --output "
 	try
-		my runStage(downloadCommand, logPath)
+		my runStage(curlCommand & quoted form of archivePath & " " & quoted form of releaseURL, logPath)
+		my runStage(curlCommand & quoted form of checksumPath & " " & quoted form of (releaseURL & ".sha256"), logPath)
 	on error failure
 		error "Check your internet connection, then click Try Again." & return & return & failure
 	end try
 
-	my showProgress("Preparing the download…")
+	my showProgress("Verifying the download…")
+	set appPath to unpackedFolder & "/Pawalong.app"
+	set quotedApp to quoted form of appPath
+	set verifyCommand to "set -e" & linefeed & "actual=$(/usr/bin/shasum -a 256 " & quoted form of archivePath & ")" & linefeed
+	set verifyCommand to verifyCommand & "expected=$(/usr/bin/awk 'NR == 1 {print $1}' " & quoted form of checksumPath & ")" & linefeed
+	set verifyCommand to verifyCommand & "test \"${actual%% *}\" = \"$expected\" || { printf '%s\\n' 'The download checksum did not match.' >&2; exit 1; }" & linefeed
+	set verifyCommand to verifyCommand & "/usr/bin/ditto -x -k " & quoted form of archivePath & " " & quoted form of unpackedFolder & linefeed
+	set verifyCommand to verifyCommand & "test -d " & quotedApp & linefeed & "test ! -L " & quotedApp & linefeed
+	set verifyCommand to verifyCommand & "/usr/bin/codesign --verify --deep --strict -R='identifier \"com.virtualpet.desktop\"' " & quotedApp
 	try
-		my runStage("/usr/bin/ditto -x -k " & quoted form of archivePath & " " & quoted form of sourceFolder, logPath)
+		my runStage(verifyCommand, logPath)
 	on error failure
-		error "The download could not be opened. Click Try Again to download a fresh copy." & return & return & failure
+		error "Pawalong couldn’t verify the download. Click Try Again to download a fresh copy." & return & return & failure
 	end try
 
-	my showProgress("Building and installing Pawalong…")
-	set installCommand to "set -- " & quoted form of sourceFolder & "/VirtualPet-*" & linefeed
-	set installCommand to installCommand & "if [ \"$#\" -ne 1 ] || [ ! -f \"$1/install-virtualpet.sh\" ]; then "
-	set installCommand to installCommand & "printf '%s\\n' 'The GitHub download was incomplete.' >&2; exit 1; fi" & linefeed
-	set installCommand to installCommand & "/bin/bash \"$1/install-virtualpet.sh\" " & quoted form of destinationFolder
+	my showProgress("Installing Pawalong…")
+	my installApp(appPath, releaseURL, destinationFolder)
+end installRelease
+
+on installApp(appPath, releaseURL, destinationFolder)
+	set manager to current application's NSFileManager's defaultManager()
+	set {ok, failure} to manager's createDirectoryAtPath:destinationFolder withIntermediateDirectories:true attributes:(missing value) |error|:(reference)
+	if not (ok as boolean) then error (failure's localizedDescription() as text)
+	set destinationURL to current application's NSURL's fileURLWithPath:destinationFolder isDirectory:true
+	set targetURL to destinationURL's URLByAppendingPathComponent:"Pawalong.app" isDirectory:true
+	-- Stage on the destination volume so an update can replace the old bundle atomically.
+	set {stagingURL, failure} to manager's URLForDirectory:(current application's NSItemReplacementDirectory) inDomain:(current application's NSUserDomainMask) appropriateForURL:destinationURL create:true |error|:(reference)
+	if stagingURL is missing value then error (failure's localizedDescription() as text)
 	try
-		my runStage(installCommand, logPath)
-	on error failure
-		if failure contains "Quit the app from the paw menu" or failure contains "Quit VirtualPet from the paw menu" then
-			error "Quit the app from the paw menu, then click Try Again."
-		else if failure contains "already being installed" then
-			error "Another Pawalong install is still running. Wait for it to finish before trying again."
+		set stagedApp to stagingURL's URLByAppendingPathComponent:"Pawalong.app" isDirectory:true
+		set incomingURL to current application's NSURL's fileURLWithPath:appPath isDirectory:true
+		set {ok, failure} to manager's copyItemAtURL:incomingURL toURL:stagedApp |error|:(reference)
+		if not (ok as boolean) then error (failure's localizedDescription() as text)
+		-- Keep the normal macOS first-launch assessment for downloads.
+		set quarantine to current application's NSDictionary's dictionaryWithObjects:{"Pawalong Installer", "LSQuarantineTypeOtherDownload", (current application's NSURL's URLWithString:releaseURL)} forKeys:{"LSQuarantineAgentName", "LSQuarantineType", "LSQuarantineDataURL"}
+		set {ok, failure} to stagedApp's setResourceValue:quarantine forKey:(current application's NSURLQuarantinePropertiesKey) |error|:(reference)
+		if not (ok as boolean) then error (failure's localizedDescription() as text)
+		if my existingAppIsRunning(destinationFolder) then error "Quit Pawalong from the paw menu, then click Try Again."
+		if (manager's fileExistsAtPath:(targetURL's |path|())) as boolean then
+			set {ok, failure} to manager's replaceItemAtURL:targetURL withItemAtURL:stagedApp backupItemName:(missing value) options:(current application's NSFileManagerItemReplacementUsingNewMetadataOnly) resultingItemURL:(missing value) |error|:(reference)
+		else
+			set {ok, failure} to manager's moveItemAtURL:stagedApp toURL:targetURL |error|:(reference)
 		end if
-		error "Check that Apple’s Command Line Tools are installed and this Mac has free disk space. Then click Try Again." & return & return & failure
+		if not (ok as boolean) then error (failure's localizedDescription() as text)
+	on error failure number errorNumber
+		manager's removeItemAtURL:stagingURL |error|:(missing value)
+		error failure number errorNumber
 	end try
-end installFromGitHub
+	manager's removeItemAtURL:stagingURL |error|:(missing value)
+end installApp
 
 on runStage(toolCommand, logPath)
 	set stageCommand to "exec >" & quoted form of logPath & " 2>&1" & linefeed & toolCommand
@@ -199,11 +208,6 @@ on prepareApplication()
 	installerApp's finishLaunching()
 end prepareApplication
 
-on retryAfterFailure(failure)
-	return my showAlert("Pawalong couldn’t finish installing", failure, "Try Again", "Close", true)
-end retryAfterFailure
-
-
 on showAlert(heading, details, firstButton, secondButton, isWarning)
 	my prepareApplication()
 	set installAlert to current application's NSAlert's alloc()'s init()
@@ -220,7 +224,9 @@ on openInstalledApp(destinationFolder)
 	set appURL to current application's NSURL's fileURLWithPath:(destinationFolder & "/Pawalong.app")
 	set workspace to current application's NSWorkspace's sharedWorkspace()
 	if not (workspace's openURL:appURL) as boolean then
-		my showAlert("Pawalong is installed", "In Finder, choose Go → Go to Folder and enter " & destinationFolder & ". Then open Pawalong.", "Done", "", false)
+		if my showAlert("Pawalong is installed", "Open Pawalong from Finder. If macOS blocks the first launch, choose Open Anyway in System Settings → Privacy & Security.", "Show in Finder", "Done", false) then
+			workspace's activateFileViewerSelectingURLs:{appURL}
+		end if
 	end if
 end openInstalledApp
 

@@ -152,10 +152,38 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  intel-launch:
+    name: Launch the packaged app on an Intel Mac
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: Pawalong-macOS-download
+          path: download
+      - name: Verify the ZIP and launch Pawalong
+        shell: bash
+        working-directory: download
+        run: |
+          test "$(uname -m)" = x86_64
+          /usr/bin/shasum -a 256 -c Pawalong-macOS.zip.sha256
+          /usr/bin/ditto -x -k Pawalong-macOS.zip "$RUNNER_TEMP/intel-launch"
+          app="$RUNNER_TEMP/intel-launch/Pawalong.app"
+          /usr/bin/codesign --verify --deep --strict "$app"
+          VIRTUALPET_HOME="$RUNNER_TEMP/intel-pet" "$app/Contents/MacOS/VirtualPet" > launch.log 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true; wait "$app_pid" 2>/dev/null || true' EXIT
+          sleep 8
+          if ! kill -0 "$app_pid" 2>/dev/null; then
+            cat launch.log
+            exit 1
+          fi
+
   publish:
     name: Publish the verified macOS download
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: build
+    needs: [build, intel-launch]
     runs-on: ubuntu-latest
     permissions:
       contents: write
