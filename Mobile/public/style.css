@@ -218,6 +218,7 @@ h1 {
 .room[data-sleep="true"] .window span:nth-child(3) { background: #fcf0da; }
 .care { margin-top: 15px; }
 .welcome, .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.welcome-install { grid-column: 1 / -1; margin: 0 0 3px; font-size: 14px; line-height: 1.45; color: var(--muted); }
 .actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .primary, .secondary, .control, .text-button {
   min-height: 44px;
